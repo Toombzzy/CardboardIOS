@@ -130,6 +130,10 @@ namespace ProjectBootstrap
                 videos.Add(new CardboardXR.Demos.YouTube.YouTubeDemo.Video { Id = "sample", Title = title });
             Call(youTube, "ShowRecents");
             Render(camera, Path.Combine(folder, "youtube.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Keyboard);
+            Render(camera, Path.Combine(folder, "youtube-keyboard.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Site);
+            Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
         static Camera PreviewCamera()

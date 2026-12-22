@@ -221,7 +221,14 @@ namespace CardboardXR.Stereo
             "Raise it if the view trails your head, lower it if it overshoots", 0f, 100f, 5f, () => 30f,
             v => Number(v, "0") + " ms", "predictionMs");
 
-        // Controls.
+        public static readonly VisionSetting PinchCamera = Choice(VisionPage.Speed, "pinchCamera", "Pinch camera",
+            "Images a second to look for pinches in, with 6DoF off. Lower keeps the phone cooler", new[] { 15f, 30f }, 30f,
+            v => Number(v, "0") + "/s");
+
+        // Controls, with a row below them showing whether the hand and its pinches are seen (VisionPanel).
+        public static readonly VisionSetting PinchSensitivity = Choice(VisionPage.Controls, "pinchSensitivity", "Pinch sensitivity",
+            "Raise it if pinches are missed, lower it if things click by themselves", new[] { 0f, 1f, 2f }, 1f,
+            v => v < 0.5f ? "Low" : v < 1.5f ? "Normal" : "High");
         public static readonly VisionSetting HandHint = Toggle(VisionPage.Controls, "handHint", "Raise hand reminder",
             "Says so when the camera can't see a hand to pinch with", true);
         public static readonly VisionSetting ShowHand = Toggle(VisionPage.Controls, "showHand", "Show my hand",

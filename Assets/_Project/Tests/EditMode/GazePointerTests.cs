@@ -192,6 +192,38 @@ namespace CardboardXR.Stereo.Tests
             Assert.IsNull(pointer.Target);
         }
 
+        [Test]
+        public void APinchStillClicksAButtonTheGazeJustLeft()
+        {
+            var pointer = CreatePointer();
+            var canvas = CreateWorldCanvas(new Vector3(0f, 0f, 2f));
+            var image = CreateGraphic<Image>(canvas, "Button", new Vector2(200f, 200f));
+            var clicks = 0;
+            image.gameObject.AddComponent<Button>().onClick.AddListener(() => clicks++);
+            pointer.UpdateGaze();
+            Assert.AreSame(image.gameObject, pointer.Target);
+
+            canvas.transform.position = new Vector3(0f, 5f, 2f);
+            pointer.UpdateGaze();
+            Assert.IsNull(pointer.Target);
+            Assert.AreSame(image.gameObject, pointer.PinchTarget);
+            pointer.ClickPinchTarget();
+            Assert.AreEqual(1, clicks);
+            Assert.IsNull(pointer.PinchTarget, "only once");
+        }
+
+        [Test]
+        public void APinchClicksTheButtonBeingLookedAt()
+        {
+            var pointer = CreatePointer();
+            var canvas = CreateWorldCanvas(new Vector3(0f, 0f, 2f));
+            var clicks = 0;
+            CreateGraphic<Image>(canvas, "Button", new Vector2(200f, 200f)).gameObject.AddComponent<Button>().onClick.AddListener(() => clicks++);
+            pointer.UpdateGaze();
+            pointer.ClickPinchTarget();
+            Assert.AreEqual(1, clicks);
+        }
+
         GazePointer CreatePointer() => Track(new GameObject("Head")).AddComponent<GazePointer>();
 
         GameObject CreateCube(Vector3 position)

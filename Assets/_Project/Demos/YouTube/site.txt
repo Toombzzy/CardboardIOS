@@ -1,0 +1,29 @@
+// Added to YouTube's own site (CardboardXRYouTube.mm), which the app shows as a picture on a panel in
+// the room: does what looking and pinching there asks for. Text by name, as eyes.txt is.
+(() => {
+"use strict";
+if (window.ytvrTap) return;
+const field = e => e?.closest?.("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]") ?? null;
+// Presses what's at a point, given as shares of the page's view from its top left. Says "type" for a text field.
+window.ytvrTap = (across, down) => {
+  const x = across * innerWidth, y = down * innerHeight, e = document.elementFromPoint(x, y);
+  if (!e) return "";
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0 };
+  const touch = { ...at, pointerId: 1, pointerType: "touch", isPrimary: true };
+  e.dispatchEvent(new PointerEvent("pointerdown", touch)); e.dispatchEvent(new MouseEvent("mousedown", at));
+  e.dispatchEvent(new PointerEvent("pointerup", touch)); e.dispatchEvent(new MouseEvent("mouseup", at));
+  if (e.click) e.click(); else e.dispatchEvent(new MouseEvent("click", at));
+  return field(e) ? "type" : "";
+};
+// Whether something pressed has put the page's cursor in a text field.
+window.ytvrTyping = () => { const f = field(document.activeElement); f?.blur(); return f ? "type" : ""; };
+// Scrolls by a share of the view's height: what's in the middle if it scrolls by itself, or the page.
+window.ytvrScroll = (share, smooth) => {
+  const by = { top: share * innerHeight, behavior: smooth ? "smooth" : "instant" };
+  for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement)
+    if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollBy(by); return; }
+  scrollBy(by);
+};
+// Videos play on the big screen, not here.
+document.addEventListener("play", e => e.target.pause?.(), true);
+})();

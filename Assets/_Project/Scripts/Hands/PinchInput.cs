@@ -42,6 +42,9 @@ namespace CardboardXR.Hands
         // Whether pinching clicks: always, unless the "pinch 0" launch option says otherwise.
         public bool IsOn => m_On;
 
+        // Whether a hand is in view, in either mode, for the settings menu to show.
+        public static bool HandSeen { get; private set; }
+
         void Awake()
         {
             m_On = LaunchOptions.GetInt("pinch", 1) != 0;
@@ -58,6 +61,7 @@ namespace CardboardXR.Hands
         {
             m_Fusion.ModeChanging -= OnModeChanging;
             m_Sensor.enabled = false;
+            HandSeen = false;
         }
 
         void OnModeChanging(HeadPoseFusion.Mode next)
@@ -78,6 +82,7 @@ namespace CardboardXR.Hands
             var handSeen = threeDof
                 ? m_Sensor.enabled && m_Sensor.SeesHand
                 : m_Tracker.isActiveAndEnabled && m_Tracker.IsTracking;
+            HandSeen = handSeen;
             if (m_Gaze.Reticle != null)
                 m_Gaze.Reticle.HandSeen = handSeen;
 

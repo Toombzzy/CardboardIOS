@@ -51,6 +51,36 @@ namespace CardboardXR.Interaction
         // What the gaze is on: a collider's GameObject or a Graphic's, or null.
         public GameObject Target => m_Target;
 
+        // How long a button counts for a pinch after the gaze slips off it, in seconds.
+        public const float k_PinchMemorySeconds = 0.25f;
+        GameObject m_LeftButton;
+        float m_LeftAt = float.NegativeInfinity;
+
+        // What a pinch is meant for: the target, or a button the gaze left just now if it isn't on
+        // another. Head jitter at a button's edge, and the nod that comes with a pinch, lost clicks.
+        public GameObject PinchTarget =>
+            !IsButton(m_Target) && m_LeftButton != null && m_LeftButton.activeInHierarchy && IsButton(m_LeftButton) &&
+            Time.unscaledTime - m_LeftAt <= k_PinchMemorySeconds ? m_LeftButton : m_Target;
+
+        static bool IsButton(GameObject target) =>
+            target != null && target.GetComponentInParent<Selectable>() != null && IsInteractive(target);
+
+        // Presses and releases PinchTarget, for a pinch.
+        public void ClickPinchTarget()
+        {
+            var target = PinchTarget;
+            if (target == m_Target)
+            {
+                TriggerDown();
+                TriggerUp();
+                return;
+            }
+            m_LeftButton = null;
+            var handler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(target);
+            Debug.Log($"[Gaze] Clicked {handler.name}, which the gaze had just left");
+            ExecuteEvents.Execute(handler, EventData, ExecuteEvents.pointerClickHandler);
+        }
+
         // The distance to the target along the ray, or the maximum distance when there's none.
         public float TargetDistance { get; private set; }
 
@@ -259,6 +289,11 @@ namespace CardboardXR.Interaction
             if (target == m_Target)
                 return;
 
+            if (IsButton(m_Target))
+            {
+                m_LeftButton = m_Target;
+                m_LeftAt = Time.unscaledTime;
+            }
             var shared = SharedAncestor(m_Target, target);
             for (var t = m_Target != null ? m_Target.transform : null; t != null && t != shared; t = t.parent)
                 ExecuteEvents.Execute(t.gameObject, eventData, ExecuteEvents.pointerExitHandler);

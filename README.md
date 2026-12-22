@@ -193,11 +193,19 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   far each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
   3D depth, the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
-  rate, hand tracking rate and head prediction. *Controls*: the hand reminder, the drawn hand, the
+  rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
+  live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
   hold to recenter and the wall warning. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
-  screen's light, and the edge fade apply in the viewer view, and not to YouTube's player.
+  screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,
+  read when a video starts.
+- **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on. *Recent* lists what you watched last;
+  *Browse* shows YouTube's site: look and pinch to press, or pinch and move your hand to scroll (in
+  6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
+  asks for the microphone the first time. *By touch* shows the site full screen, for signing in. While
+  a video plays, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
+  pinch and move your hand to move the screen.
 - **Surfaces** are found by the lobby's scan at launch, which runs until it finds nothing new. When
   6DoF starts again later (after the 360 Video, say) a shorter scan runs until the floor is found,
   to save CPU for the hand models; the Cube Sandbox scans the whole room if the lobby's didn't.

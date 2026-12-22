@@ -62,6 +62,14 @@ namespace CardboardXR.UI
             ["speed"] = 0xe9e4,
             ["remove"] = 0xe15b,
             ["add"] = 0xe145,
+            ["search"] = 0xe8b6,
+            ["mic"] = 0xe029,
+            ["keyboard"] = 0xe312,
+            ["backspace"] = 0xe14a,
+            ["arrow_back"] = 0xe5c4,
+            ["keyboard_arrow_up"] = 0xe316,
+            ["keyboard_arrow_down"] = 0xe313,
+            ["history"] = 0xe889,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

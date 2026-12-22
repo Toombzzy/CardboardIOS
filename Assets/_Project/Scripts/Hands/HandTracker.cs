@@ -111,11 +111,10 @@ namespace CardboardXR.Hands
         [Tooltip("Camera images are scaled down to at most this width for the models.")]
         [SerializeField] int m_MaxImageWidth = 640;
         [Tooltip("While no hand is tracked, the palm detector runs at most this often, in seconds.")]
-        [SerializeField] float m_SearchInterval = 0.2f;
+        [SerializeField] float m_SearchInterval = 0.12f;
         [Tooltip("While a hand is tracked, the landmarker runs at most this often, in seconds; 0 runs it on every image.")]
         [SerializeField] float m_TrackInterval;
-        [SerializeField, Range(0f, 1f)] float m_MinPalmScore = 0.5f;
-        [SerializeField, Range(0f, 1f)] float m_MinHandPresence = 0.5f;
+        [SerializeField, Range(0f, 1f)] float m_MinPalmScore = 0.4f;
 
         public bool IsTracking { get; private set; }
 
@@ -195,6 +194,8 @@ namespace CardboardXR.Hands
         Vector2 m_FocalLength;
         Vector2 m_PrincipalPoint;
         HandRegion? m_Region;
+        // Follows the hand through a few poor images.
+        readonly HandGrace m_Grace = new();
         bool m_Running;
         bool m_LoopActive;
         bool m_WasPaused;
@@ -650,12 +651,12 @@ namespace CardboardXR.Hands
                     return true;
                 if (!PalmDecoder.TryDecodeBest(m_Boxes, m_Scores, m_Anchors, m_MinPalmScore, out var palm))
                 {
-                    m_NextSearch = Time.unscaledTime + m_SearchInterval;
-                    Lose();
+                    Miss();
                     return true;
                 }
                 m_Region = HandRegion.FromPalm(palm, letterbox);
-                m_Acquiring = true;
+                // One found again after a poor image is still the hand being followed.
+                m_Acquiring = !m_Grace.Following;
             }
 
             var region = m_Region.Value;
@@ -684,9 +685,9 @@ namespace CardboardXR.Hands
                 presence = PalmDecoder.Sigmoid(presence);
             m_PresenceSum += presence;
             m_Handedness = handedness;
-            if (presence < m_MinHandPresence)
+            if (presence < m_Grace.MinPresence)
             {
-                Lose();
+                Miss();
                 return true;
             }
 
@@ -770,6 +771,7 @@ namespace CardboardXR.Hands
             }
             m_Acquiring = false;
             m_DroppingStray = false;
+            m_Grace.Hit();
             m_Fits++;
             m_FitErrorSum += fitError;
             // Only fresh estimates: a collapsed shape's depth is carried over from an earlier image.
@@ -921,6 +923,23 @@ namespace CardboardXR.Hands
             }
         }
 
+        // This image shows no usable hand. One being followed is given a few more (HandGrace), staying
+        // where it was last placed meanwhile.
+        void Miss()
+        {
+            var next = m_Grace.Miss(Time.unscaledTime);
+            if (next == HandGrace.Next.Lost)
+            {
+                m_NextSearch = Time.unscaledTime + m_SearchInterval;
+                Lose();
+                return;
+            }
+            if (next == HandGrace.Next.Search)
+                m_Region = null;
+            // Without the wait between searches: the hand was there a moment ago.
+            m_NextSearch = 0f;
+        }
+
         void Lose()
         {
             if (IsTracking || m_Region != null)
@@ -936,6 +955,7 @@ namespace CardboardXR.Hands
         {
             IsTracking = false;
             m_Region = null;
+            m_Grace.Reset();
             foreach (var filter in m_JointFilters)
                 filter.Reset();
             m_DepthFilter.Reset();

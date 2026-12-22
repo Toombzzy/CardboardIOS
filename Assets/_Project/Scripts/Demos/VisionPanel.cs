@@ -58,6 +58,9 @@ namespace CardboardXR.Demos
         readonly Dictionary<VisionPage, M3Button> m_Tabs = new();
         readonly List<Row> m_Rows = new();
         TMP_Text m_Hint;
+        // Whether the hand and its pinches are seen, under the Controls settings.
+        TMP_Text m_HandCheck;
+        const float k_PinchShownSeconds = 0.6f;
         M3Button m_ResetAll;
         VisionPage m_Page;
         bool m_Built;
@@ -88,6 +91,14 @@ namespace CardboardXR.Demos
         {
             if (m_ConfirmUntil > 0f && Time.unscaledTime > m_ConfirmUntil)
                 StopConfirming();
+            if (m_HandCheck == null || !m_HandCheck.isActiveAndEnabled)
+                return;
+            var pinched = Time.unscaledTime - PinchRouter.LastPinch < k_PinchShownSeconds;
+            var text = pinched ? "Pinch!" : PinchInput.HandSeen ? "Hand in view" : "No hand in view";
+            if (m_HandCheck.text == text)
+                return;
+            m_HandCheck.text = text;
+            m_HandCheck.color = pinched || PinchInput.HandSeen ? M3Theme.Primary : M3Theme.OnSurfaceVariant;
         }
 
         // The Settings button.
@@ -175,7 +186,21 @@ namespace CardboardXR.Demos
             var settings = VisionSettings.OnPage(page);
             for (var i = 0; i < settings.Count; i++)
                 m_Rows.Add(BuildRow(group, settings[i], size.y / 2f - k_RowHeight / 2f - i * k_RowHeight));
+            if (page == VisionPage.Controls)
+                BuildHandCheck(group, size.y / 2f - k_RowHeight / 2f - settings.Count * k_RowHeight);
             return group;
+        }
+
+        // A live row, for finding where to hold the hand and trying the sensitivity.
+        void BuildHandCheck(RectTransform page, float y)
+        {
+            var x = -k_RowsWidth / 2f;
+            M3.Text("Hand Check Title", page, "Hand check", M3Theme.Type.LabelLarge, new Vector2(x + k_TitleWidth / 2f, y),
+                new Vector2(k_TitleWidth, k_RowHeight), alignment: TextAlignmentOptions.Left);
+            const float width = 240f;
+            m_HandCheck = M3.Text("Hand Check", page, "No hand in view", M3Theme.Type.LabelLarge,
+                new Vector2(x + k_TitleWidth + 8f + width / 2f, y), new Vector2(width, k_RowHeight), M3Theme.OnSurfaceVariant,
+                TextAlignmentOptions.Left);
         }
 
         // Title | minus, slider, plus | value; or the title and an on/off button.

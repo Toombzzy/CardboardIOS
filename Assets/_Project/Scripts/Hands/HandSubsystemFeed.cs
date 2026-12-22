@@ -62,6 +62,12 @@ namespace CardboardXR.Hands
         const float k_EdgeMargin = 0.03f;
         int m_OpenResults;
         int m_PinchResult = -1;
+        // How squarely a side of the hand faces the camera, and how squarely it must for the image's
+        // gap to start a pinch, on k_CloseResults results in a row.
+        const float k_MinSide = 0.3f;
+        const int k_CloseResults = 2;
+        float m_Side;
+        int m_CloseResults;
         bool m_LoggedEdge;
         // Whether a pinch was held back during this turn, to log it once.
         bool m_LoggedTurn;
@@ -171,9 +177,8 @@ namespace CardboardXR.Hands
             {
                 m_LastResult = m_Tracker.ResultCount;
                 UpdateSide();
-                var landmarks = m_Tracker.ImageLandmarks;
-                m_Turn.Update(PalmGesture.Facing(landmarks[PalmGesture.k_Wrist], landmarks[PalmGesture.k_IndexKnuckle],
-                    landmarks[PalmGesture.k_PinkyKnuckle], m_Tracker.HandednessScore >= 0.5f), Time.unscaledTime);
+                m_Side = HandTurnGate.Side(m_Tracker.ImageLandmarks);
+                m_Turn.Update(m_Side, Time.unscaledTime);
             }
             UpdatePinch();
             LogStatus();
@@ -183,8 +188,9 @@ namespace CardboardXR.Hands
         // fingers hide each other and collapse that shape: the tracker then reuses the last one it
         // trusted, whose fingertips are still together, and a hand that has opened goes on reading as
         // pinched. The gap in the image over the palm's width there comes straight from the 2D
-        // landmarks, which survive that, so it ends a pinch on its own. It only ever opens a pinch,
-        // never closes one, since it's the noisier of the two when the hand is edge-on.
+        // landmarks, which survive that, so it ends a pinch on its own. It starts one too, but only
+        // while the shape has collapsed, as pinching itself can make it do, and with the hand well away
+        // from edge-on, where the image's gap is the noisier of the two.
         //
         // And only after a collapse. While the shape still fits, it's the better witness: pressing
         // the fingertips together hides one behind the other, and on the iPhone the image then
@@ -201,8 +207,21 @@ namespace CardboardXR.Hands
             {
                 m_OpenResults = 0;
                 if (!m_Tracker.ShapeFits)
+                {
+                    if (!newResult)
+                        return;
+                    var closes = m_Tracker.PinchRatio < PinchGap.CloseRatio && !m_Turn.IsTurning && Mathf.Abs(m_Side) > k_MinSide;
+                    m_CloseResults = closes ? m_CloseResults + 1 : 0;
+                    if (m_CloseResults < k_CloseResults)
+                        return;
+                    m_CloseResults = 0;
+                    Debug.Log($"[Hands] Pinched by the image, {m_Tracker.PinchRatio:F2} of the palm's width; the 3D shape had collapsed");
+                    m_Pinch.Update(0f);
                     return;
-                var wouldClose = m_Tracker.PinchDistance < m_PinchDistance;
+                }
+                m_CloseResults = 0;
+                var scale = PinchGap.DistanceScale;
+                var wouldClose = m_Tracker.PinchDistance < m_PinchDistance * scale;
                 if (wouldClose && m_Turn.IsTurning)
                 {
                     if (!m_LoggedTurn)
@@ -211,7 +230,7 @@ namespace CardboardXR.Hands
                 }
                 else
                 {
-                    m_Pinch.Update(m_Tracker.PinchDistance);
+                    m_Pinch.Update(m_Tracker.PinchDistance / scale);
                 }
                 if (!m_Turn.IsTurning)
                     m_LoggedTurn = false;
@@ -220,7 +239,7 @@ namespace CardboardXR.Hands
 
             // Pinched: whether this result says the fingers have opened, by the 3D shape while it fits,
             // by the image's gap once it has collapsed.
-            var opens = m_Tracker.ShapeFits ? m_Tracker.PinchDistance > m_ReleaseDistance : m_Tracker.PinchRatio > m_OpenRatio;
+            var opens = m_Tracker.ShapeFits ? m_Tracker.PinchDistance > m_ReleaseDistance * PinchGap.DistanceScale : m_Tracker.PinchRatio > m_OpenRatio;
             if (m_Tracker.ShapeFits && !opens && m_Tracker.PinchRatio > m_OpenRatio)
                 m_IgnoredOpens++;
             if (!opens)

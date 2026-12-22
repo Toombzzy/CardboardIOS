@@ -113,6 +113,14 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void JitterAtAFastCameraRateIsntATurn()
+        {
+            var gate = new HandTurnGate();
+            for (var i = 0; i < 30; i++)
+                Assert.IsFalse(gate.Update(i % 2 == 0 ? 0.6f : 0.75f, i / 30f));
+        }
+
+        [Test]
         public void AGapInReadingsIsntATurn()
         {
             var gate = new HandTurnGate();

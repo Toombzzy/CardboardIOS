@@ -88,33 +88,49 @@ namespace CardboardXR.Hands
     // frames, and that read as a pinch: on the Pixel, turning the hand to summon settings clicked
     // Apps seven times in six seconds. A real pinch keeps the hand's turn steady. Turning counts from
     // k_TurnRate (facing per second, which runs -1 to 1) and for k_HoldSeconds after, since the false
-    // pinch can come just as the turn ends.
+    // pinch can come just as the turn ends. The rate is over k_Window seconds: between one image and
+    // the next, the reading's jitter alone passed it, and held back real pinches. The last
+    // step must be that fast too, so the hold starts when the turn ends, not when the window has passed.
     public class HandTurnGate
     {
         public const float k_TurnRate = 2f;
         public const float k_HoldSeconds = 0.25f;
 
-        float m_LastFacing;
-        float m_LastTime = float.NegativeInfinity;
+        public const float k_Window = 0.15f;
+
+        // Readings from the last k_Window seconds and the one before them, oldest first.
+        readonly System.Collections.Generic.List<(float time, float facing)> m_Readings = new();
         float m_TurningUntil = float.NegativeInfinity;
 
         public bool IsTurning { get; private set; }
 
+        // Which side of the hand faces the camera, for Update: PalmGesture.Facing as if it were always
+        // a right hand. A turn changes it the same way for either hand, while the model wavering over
+        // which hand it is would look like the hand flipping over.
+        public static float Side(System.Collections.Generic.IReadOnlyList<Vector2> landmarks) =>
+            PalmGesture.Facing(landmarks[PalmGesture.k_Wrist], landmarks[PalmGesture.k_IndexKnuckle],
+                landmarks[PalmGesture.k_PinkyKnuckle], true);
+
         // A reading of the facing at a time, in seconds; returns whether the hand is turning.
         public bool Update(float facing, float time)
         {
-            var interval = time - m_LastTime;
-            if (interval > 0f && interval < 0.5f && Mathf.Abs(facing - m_LastFacing) / interval > k_TurnRate)
+            // Too long a gap says nothing about a turn.
+            if (m_Readings.Count > 0 && time - m_Readings[^1].time >= 0.5f)
+                m_Readings.Clear();
+            while (m_Readings.Count > 1 && time - m_Readings[1].time >= k_Window)
+                m_Readings.RemoveAt(0);
+            if (m_Readings.Count > 0 && Fast(m_Readings[0], k_Window) && Fast(m_Readings[^1], 1e-4f))
                 m_TurningUntil = time + k_HoldSeconds;
-            m_LastFacing = facing;
-            m_LastTime = time;
+            bool Fast((float time, float facing) from, float shortest) =>
+                Mathf.Abs(facing - from.facing) / Mathf.Max(time - from.time, shortest) > k_TurnRate;
+            m_Readings.Add((time, facing));
             IsTurning = time < m_TurningUntil;
             return IsTurning;
         }
 
         public void Reset()
         {
-            m_LastTime = float.NegativeInfinity;
+            m_Readings.Clear();
             m_TurningUntil = float.NegativeInfinity;
             IsTurning = false;
         }

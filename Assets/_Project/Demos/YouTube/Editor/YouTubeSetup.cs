@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace ProjectBootstrap
 {
-    // YouTube: only the demo itself, with the page it shows. Its panel is made as it runs, and the rest is in web views.
+    // YouTube: only the demo itself, with the page it shows and the scripts for its web views. Its panel is made as it runs.
     class YouTubeSetup : DemoSetup
     {
         public override string Name => "YouTube";
@@ -20,27 +20,32 @@ namespace ProjectBootstrap
         {
             Id = "youtube",
             Title = "YouTube",
-            Description = "Watch YouTube on a big screen. Pick a recent video by looking and pinching, or take the phone out to find a new one.",
+            Description = "Watch YouTube on a big screen. Search by typing or speaking, or browse the site, all by looking and pinching.",
             Tagline = "YouTube on a big screen in front of you",
             Icon = "play_arrow",
             Tint = new Color(0.72f, 0.16f, 0.16f),
-            Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.On, Hands = Need.On },
+            // Whatever is on already: starting the camera's tracking for it was most of the wait.
+            Requirements = new DemoRequirements(),
         };
 
         public override void BuildScene(string folder)
         {
-            var page = AssetDatabase.LoadAssetAtPath<TextAsset>($"{folder}/player.html");
-            if (page == null)
-                Debug.LogError($"[YouTube] Missing {folder}/player.html");
             var demo = new GameObject("YouTube Demo").AddComponent<YouTubeDemo>();
             var serialized = new SerializedObject(demo);
-            serialized.FindProperty("m_Page").objectReferenceValue = page;
+            foreach (var (field, file) in new[] { ("m_Page", "player.html"), ("m_Eyes", "eyes.txt"), ("m_Site", "site.txt") })
+            {
+                var text = AssetDatabase.LoadAssetAtPath<TextAsset>($"{folder}/{file}");
+                if (text == null)
+                    Debug.LogError($"[YouTube] Missing {folder}/{file}");
+                serialized.FindProperty(field).objectReferenceValue = text;
+            }
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
     }
 
-    // Links WebKit, which CardboardXRYouTube.mm uses and Unity doesn't.
-    class YouTubeLinkWebKit : IPostprocessBuildWithReport
+    // Links what CardboardXRYouTube.mm uses and Unity doesn't, and says why the app wants the microphone:
+    // iOS closes an app that asks without saying.
+    class YouTubeIosBuild : IPostprocessBuildWithReport
     {
         public int callbackOrder => 1;
 
@@ -53,9 +58,17 @@ namespace ProjectBootstrap
                 return;
             var project = new PBXProject();
             project.ReadFromFile(path);
-            project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), "WebKit.framework", false);
+            foreach (var framework in new[] { "WebKit", "Speech", "AVFoundation", "CoreMotion" })
+                project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), framework + ".framework", false);
             project.WriteToFile(path);
-            Debug.Log("[YouTube] WebKit linked");
+
+            var plistPath = Path.Combine(report.summary.outputPath, "Info.plist");
+            var plist = new PlistDocument();
+            plist.ReadFromFile(plistPath);
+            plist.root.SetString("NSMicrophoneUsageDescription", "The microphone hears what you say when you search YouTube by voice.");
+            plist.root.SetString("NSSpeechRecognitionUsageDescription", "Speech recognition turns what you say into a YouTube search.");
+            plist.WriteToFile(plistPath);
+            Debug.Log("[YouTube] WebKit, Speech and AVFoundation linked; microphone and speech recognition explained");
         }
     }
 }

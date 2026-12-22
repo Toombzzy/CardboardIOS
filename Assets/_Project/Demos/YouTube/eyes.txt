@@ -1,0 +1,339 @@
+// Runs inside YouTube's own player (CardboardXRYouTube.mm adds it to every frame; player.html talks to
+// it) and draws the video it's playing for both eyes, over it. One player for two eyes means they
+// always see the same moment, which two players side by side couldn't promise. Each point of the
+// screen is traced through the lens to what's seen there, by the same rule as Unity's own picture
+// (LensDistortion.cs, Distortion.shader), so the lens and picture settings mean the same in both.
+// It draws when player.html says, once a frame: a page inside another is held to 30 frames a second
+// by itself. Not JavaScript by name, since Unity only takes text files by a few extensions.
+(() => {
+"use strict";
+if (window === top || !/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname) || window.ytvrEyes) return;
+window.ytvrEyes = true;
+const tell = message => top.postMessage({ ytvr: message.kind, ...message }, "*");
+
+const VERTEX = `#version 300 es
+in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec2 px;           // the canvas, in pixels
+uniform vec2 size;         // the screen, in meters
+uniform float lens, spacing, height, depth, stereo, zoom;
+uniform vec4 fov;          // tangents: outer, inner, bottom, top
+uniform vec4 k0, k1;       // distortion coefficients
+uniform mat3 head;         // from the head to the room the picture is in
+uniform float far;
+uniform vec4 picture, panel, caption;   // middle, then half the size, in meters; no size when hidden
+uniform vec4 grade;
+uniform float edgeFade, dotSize, dotShown;
+uniform vec3 dotColor;
+uniform sampler2D video, panelMap, captionMap;
+out vec4 color;
+float bend(float r2) {
+  float f = 1., p = 1.;
+  for (int i = 0; i < 4; i++) { p *= r2; f += k0[i] * p; }
+  for (int i = 0; i < 4; i++) { p *= r2; f += k1[i] * p; }
+  return f;
+}
+// How much of a pixel is inside the rectangle, so its edge doesn't crawl as the head turns.
+float inside(vec2 q, vec2 soft) { vec2 d = (1. - abs(q)) / max(soft, vec2(1e-5)); return clamp(min(d.x, d.y) + .5, 0., 1.); }
+vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+vec3 display(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+void main() {
+  vec2 at = gl_FragCoord.xy / px;
+  float side = 0.;
+  vec2 tangent, edge = vec2(1.);
+  if (stereo > .5) {
+    side = at.x < .5 ? -1. : 1.;
+    tangent = (at * size - vec2((size.x + side * spacing) / 2., height)) / lens;
+    tangent *= bend(dot(tangent, tangent));
+    vec2 low = -vec2(side < 0. ? fov.x : fov.y, fov.z), high = vec2(side < 0. ? fov.y : fov.x, fov.w);
+    edge = (tangent - low) / (high - low);
+  } else {
+    tangent = (at * 2. - 1.) * vec2(px.x / px.y, 1.) * zoom;
+  }
+  vec3 ray = head * vec3(tangent, -1.);
+  vec3 eye = head * vec3(side * spacing / 2. * depth, 0., 0.);
+  vec2 hit = (eye + ray * ((-far - eye.z) / min(ray.z, -1e-4))).xy;
+  bool ahead = ray.z < -.02;
+  vec2 q = (hit - picture.xy) / max(picture.zw, vec2(1e-5)), qp = (hit - panel.xy) / max(panel.zw, vec2(1e-5)),
+    qc = (hit - caption.xy) / max(caption.zw, vec2(1e-5));
+  vec2 sq = fwidth(q), sp = fwidth(qp), sc = fwidth(qc);
+  vec2 flip = vec2(.5, -.5);
+  vec3 rgb = vec3(0.);
+  vec3 v = texture(video, q * flip + .5).rgb;
+  vec4 c = texture(captionMap, qc * flip + .5), m = texture(panelMap, qp * flip + .5);
+  if (ahead) {
+    if (picture.z > 0.) rgb = v * inside(q, sq);
+    if (caption.z > 0.) { float a = inside(qc, sc); rgb = rgb * (1. - c.a * a) + c.rgb * a; }
+    if (panel.z > 0.) { float a = inside(qp, sp); rgb = rgb * (1. - m.a * a) + m.rgb * a; }
+  }
+  if (dotShown > 0.) {
+    // As far away as the buttons, or it would be seen double on them.
+    float r = length(tangent + vec2(side * spacing / 2. * depth / far, 0.)) / dotSize, soft = fwidth(r);
+    rgb = mix(rgb, vec3(0.), .5 * dotShown * smoothstep(1.5 + soft, 1.5 - soft, r));
+    rgb = mix(rgb, dotColor, dotShown * smoothstep(1. + soft, 1. - soft, r));
+  }
+  if (grade != vec4(1., 1., 1., 0.)) {
+    rgb = linear(rgb) * grade.x;
+    rgb *= vec3(1. + .25 * grade.w, 1., 1. - .25 * grade.w);
+    rgb = (rgb - .214) * grade.y + .214;
+    rgb = display(max(vec3(0.), mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, grade.z)));
+  }
+  if (stereo > .5) {
+    vec2 in2 = min(edge, 1. - edge);
+    if (min(in2.x, in2.y) < 0.) rgb = vec3(0.);
+    if (edgeFade > 0.) { vec2 s = smoothstep(vec2(0.), vec2(.35 * edgeFade), in2); rgb = display(linear(rgb) * s.x * s.y); }
+  }
+  color = vec4(rgb, 1.);
+}`;
+const HAND_VERTEX = `#version 300 es
+in vec2 p; in vec3 c; out vec3 tint; void main() { tint = c; gl_Position = vec4(p, 0., 1.); }`;
+const HAND_FRAGMENT = `#version 300 es
+precision mediump float; in vec3 tint; out vec4 color; void main() { color = vec4(tint, 1.); }`;
+
+let set = null, canvas = null, gl = null, main = null, handProgram = null, quad = null, handBuffer = null, at = {};
+let video = null, newFrame = false, watched = null, lastTime = -1, hasFrame = false, told = false, failed = false;
+const maps = {};
+
+function program(vertex, fragment, names) {
+  const p = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, source); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  names.forEach((name, i) => gl.bindAttribLocation(p, i, name));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+function map(name, unit) {
+  const t = maps[name] = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.uniform1i(gl.getUniformLocation(main, name), unit);
+}
+function build() {
+  canvas = document.createElement("canvas");
+  canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;pointer-events:none;background:#000";
+  document.documentElement.append(canvas);
+  gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "high-performance" });
+  if (!gl) throw new Error("no WebGL 2");
+  canvas.addEventListener("webglcontextlost", () => fail(new Error("the picture's context was lost")));
+  main = program(VERTEX, FRAGMENT, ["p"]);
+  handProgram = program(HAND_VERTEX, HAND_FRAGMENT, ["p", "c"]);
+  quad = gl.createBuffer(); handBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.useProgram(main);
+  map("video", 0); map("panelMap", 1); map("captionMap", 2);
+  at = new Proxy({}, { get: (known, name) => known[name] ??= gl.getUniformLocation(main, name) });
+}
+function fail(error) {
+  if (failed) return;
+  failed = true;
+  canvas?.remove();
+  tell({ kind: "fail", why: String(error?.message || error) });
+}
+
+// The player's video. It can be swapped for another element, so this looks again.
+function findVideo() {
+  const found = document.querySelector("video");
+  if (found === watched) return;
+  watched = video = found; hasFrame = false; lastTime = -1;
+  if (!video?.requestVideoFrameCallback) return;
+  const mine = video, next = () => { if (mine !== watched) return; newFrame = true; mine.requestVideoFrameCallback(next); };
+  mine.requestVideoFrameCallback(next);
+}
+function upload() {
+  if (!video || video.readyState < 2 || !video.videoWidth) return;
+  const fresh = video.requestVideoFrameCallback ? newFrame || !hasFrame : video.currentTime !== lastTime;
+  if (!fresh) return;
+  newFrame = false; lastTime = video.currentTime;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, maps.video);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+  hasFrame = true;
+  if (!told) { told = true; tell({ kind: "drawing" }); }
+}
+
+// ---------- the buttons and words, drawn flat and then put in the room ----------
+const FONT = "-apple-system,system-ui,Roboto,sans-serif";
+function flat(name, unit, width, height, draw) {
+  const c = flat[name] ??= document.createElement("canvas");
+  c.width = width; c.height = height;
+  const g = c.getContext("2d");
+  draw(g);
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, maps[name]);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+}
+function pill(g, x, y, w, h, r, color) { g.fillStyle = color; g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); g.fill(); }
+const clock = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60), t = String(s % 60).padStart(2, "0");
+  return m < 60 ? `${m}:${t}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${t}`; };
+const ICONS = {
+  play(g) { g.beginPath(); g.moveTo(-11, -17); g.lineTo(17, 0); g.lineTo(-11, 17); g.fill(); },
+  pause(g) { g.fillRect(-13, -16, 9, 32); g.fillRect(4, -16, 9, 32); },
+  less(g) { g.fillRect(-15, -3, 30, 6); },
+  more(g) { g.fillRect(-15, -3, 30, 6); g.fillRect(-3, -15, 6, 30); },
+  center(g) { g.beginPath(); g.arc(0, 0, 14, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, 5, 0, 7); g.fill(); },
+  close(g) { g.beginPath(); g.moveTo(-12, -12); g.lineTo(12, 12); g.moveTo(12, -12); g.lineTo(-12, 12); g.stroke(); },
+  back10(g) { g.font = `700 25px ${FONT}`; g.fillText("−10", 0, 1); },
+  ahead10(g) { g.font = `700 25px ${FONT}`; g.fillText("+10", 0, 1); },
+};
+// The app's own colors (M3Theme.cs). Laid out in the units player.html works the gaze in.
+function drawPanel(g, p) {
+  const s = 1.5;
+  g.scale(s, s); g.textAlign = "center"; g.textBaseline = "middle";
+  pill(g, 0, 0, p.width, p.height, 44, "#211F26");
+  const b = p.bar, share = p.length > 0 ? Math.min(1, p.time / p.length) : 0;
+  pill(g, b.x, b.y - 6, b.w, 12, 6, "#4A4458");
+  pill(g, b.x, b.y - 6, Math.max(12, b.w * share), 12, 6, "#D0BCFF");
+  g.fillStyle = "#D0BCFF"; g.beginPath(); g.arc(b.x + b.w * share, b.y, p.looked === "bar" ? 17 : 12, 0, 7); g.fill();
+  if (p.looked === "bar") { g.fillStyle = "#E6E0E9"; g.fillRect(b.x + b.w * p.along - 2, b.y - 18, 4, 36); }
+  g.font = `500 21px ${FONT}`; g.fillStyle = "#CAC4D0";
+  g.fillText(clock(p.looked === "bar" ? p.along * p.length : p.time), b.x / 2 + 4, b.y);
+  g.fillText(clock(p.length), p.width - b.x / 2 - 4, b.y);
+  p.buttons.forEach(({ icon, label }, i) => {
+    const x = p.row.x + (i + .5) * p.row.w, on = i === p.looked;
+    pill(g, x - 44, p.row.y + 6, 88, 56, 28, on ? "#D0BCFF" : "#4A4458");
+    g.save(); g.translate(x, p.row.y + 34);
+    g.fillStyle = g.strokeStyle = on ? "#381E72" : "#E8DEF8"; g.lineWidth = 5; g.lineCap = "round";
+    ICONS[icon]?.(g); g.restore();
+    g.font = `500 20px ${FONT}`; g.fillStyle = on ? "#E6E0E9" : "#CAC4D0"; g.fillText(label, x, p.row.y + 82);
+  });
+}
+function drawWords(g, words) {
+  const lines = words.split("\n").slice(-3);
+  g.font = `500 44px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
+  lines.forEach((line, i) => {
+    const y = 180 - (lines.length - i - .5) * 60, w = Math.min(1180, g.measureText(line).width + 40);
+    pill(g, 600 - w / 2, y - 30, w, 60, 10, "rgba(8,8,8,.75)");
+    g.fillStyle = "#fff"; g.fillText(line, 600, y, 1160);
+  });
+}
+// YouTube's captions, when the video has them on, as the words it shows.
+function captions() {
+  const lines = [...document.querySelectorAll(".caption-visual-line")].map(l => l.textContent.trim()).filter(Boolean);
+  return lines.join("\n");
+}
+let shownPanel = "", shownWords = "", spoken = "", nextLook = 0;
+
+// ---------- the hand: the app's 21 joints, colored by finger ----------
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+const FINGERS = [[1, 0, 0], [1, .5, 0], [1, .92, .016], [0, 1, 0], [.2, .4, 1]];
+const fingerColor = i => i === 0 ? [1, 1, 1] : FINGERS[(i - 1) >> 2];
+// Where on the screen (0 to 1) the lens shows a tangent: the trace above, solved the other way.
+function toScreen(x, y, side) {
+  if (!set.stereo) return [(x / set.zoom / (canvas.width / canvas.height) + 1) / 2, (y / set.zoom + 1) / 2];
+  const wanted = Math.hypot(x, y);
+  let r = wanted / 1.3;
+  for (let n = 0; n < 8 && wanted > 0; n++) {
+    let f = 1, d = 1, p = 1;
+    set.k.forEach((k, i) => { p *= r * r; f += k * p; d += k * p * (2 * i + 3); });
+    if (d <= .05) break;
+    r -= (r * f - wanted) / d;
+  }
+  const s = wanted > 0 ? r / wanted : 1;
+  return [(x * s * set.lens + (set.width + side * set.spacing) / 2) / set.width, (y * s * set.lens + set.height) / set.tall];
+}
+function drawHand(joints, pinching) {
+  const shape = [], aspect = canvas.width / canvas.height;
+  const triangle = (...a) => { for (const [x, y, c] of a) shape.push(x * 2 - 1, y * 2 - 1, ...c); };
+  for (const side of set.stereo ? [-1, 1] : [0]) {
+    const start = shape.length / 5;
+    const points = Array.from({ length: 21 }, (_, i) => {
+      const z = joints[i * 3 + 2];
+      if (z < .08) return null;
+      const x = joints[i * 3] - side * set.spacing / 2 * set.depth;
+      return [...toScreen(x / z, joints[i * 3 + 1] / z, side), (set.stereo ? set.lens / set.tall : .5 / set.zoom) / z];
+    });
+    for (const [a, b] of BONES) {
+      const p = points[a], q = points[b];
+      if (!p || !q) continue;
+      const c = b - a === 1 || a === 0 ? fingerColor(b) : [1, 1, 1];
+      const dx = (q[0] - p[0]) * aspect, dy = q[1] - p[1], n = Math.hypot(dx, dy) || 1, w = .003 * (p[2] + q[2]) / 2;
+      const ox = -dy / n * w / aspect, oy = dx / n * w;
+      const e = [[p[0] + ox, p[1] + oy, c], [p[0] - ox, p[1] - oy, c], [q[0] + ox, q[1] + oy, c], [q[0] - ox, q[1] - oy, c]];
+      triangle(e[0], e[1], e[2]); triangle(e[2], e[1], e[3]);
+    }
+    points.forEach((p, i) => {
+      if (!p) return;
+      const c = fingerColor(i), r = .006 * p[2] * (pinching && (i === 4 || i === 8) ? 2 : 1);
+      const rim = n => [p[0] + Math.cos(n * Math.PI / 6) * r / aspect, p[1] + Math.sin(n * Math.PI / 6) * r, c];
+      for (let n = 0; n < 12; n++) triangle([p[0], p[1], c], rim(n), rim(n + 1));
+    });
+    spans.push([side, start, shape.length / 5 - start]);
+  }
+  gl.useProgram(handProgram);
+  gl.bindBuffer(gl.ARRAY_BUFFER, handBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(shape), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 20, 8);
+  // Each eye keeps to its own half.
+  gl.enable(gl.SCISSOR_TEST);
+  for (const [side, start, count] of spans.splice(0)) {
+    const half = canvas.width / 2;
+    if (side) gl.scissor(side < 0 ? 0 : half, 0, half, canvas.height); else gl.scissor(0, 0, canvas.width, canvas.height);
+    gl.drawArrays(gl.TRIANGLES, start, count);
+  }
+  gl.disable(gl.SCISSOR_TEST); gl.disableVertexAttribArray(1);
+}
+const spans = [];
+
+function draw(f) {
+  const dpr = (window.devicePixelRatio || 1) * Math.min(1, set.sharpness), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  const now = performance.now();
+  if (now > nextLook) { nextLook = now + 200; findVideo(); spoken = captions(); }
+  if (f.video) upload(); else hasFrame = false;
+
+  const words = f.words || spoken;
+  if (words !== shownWords) { shownWords = words; if (words) flat("captionMap", 2, 1200, 190, g => drawWords(g, words)); }
+  const panel = f.panel ? JSON.stringify(f.panel) : "";
+  if (panel && panel !== shownPanel) { shownPanel = panel; flat("panelMap", 1, f.panel.width * 1.5, f.panel.height * 1.5, g => drawPanel(g, f.panel)); }
+
+  gl.useProgram(main);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform2f(at.px, w, h); gl.uniform2f(at.size, set.width, set.tall);
+  gl.uniform1f(at.lens, set.lens); gl.uniform1f(at.spacing, set.spacing); gl.uniform1f(at.height, set.height);
+  gl.uniform1f(at.depth, set.depth); gl.uniform1f(at.stereo, set.stereo ? 1 : 0); gl.uniform1f(at.zoom, set.zoom);
+  gl.uniform4fv(at.fov, set.fov);
+  const k = [...set.k, 0, 0, 0, 0, 0, 0, 0, 0];
+  gl.uniform4fv(at.k0, k.slice(0, 4)); gl.uniform4fv(at.k1, k.slice(4, 8));
+  gl.uniformMatrix3fv(at.head, true, f.head);
+  gl.uniform1f(at.far, f.far);
+  // The video keeps its own shape inside the picture's space.
+  let [halfW, halfH] = f.half;
+  if (hasFrame) { const a = video.videoWidth / video.videoHeight; if (a * halfH < halfW) halfW = a * halfH; else halfH = halfW / a; }
+  gl.uniform4f(at.picture, 0, 0, hasFrame ? halfW : 0, halfH);
+  gl.uniform4fv(at.panel, f.panel ? f.panelAt : [0, 0, 0, 0]);
+  const cw = Math.min(f.half[0] * .8, f.far * .55);
+  gl.uniform4f(at.caption, 0, f.words ? 0 : cw * 190 / 1200 - f.half[1] * .95, words ? cw : 0, cw * 190 / 1200);
+  gl.uniform4fv(at.grade, set.grade);
+  gl.uniform1f(at.edgeFade, set.edgeFade); gl.uniform1f(at.dotSize, .006 * set.pointer);
+  gl.uniform1f(at.dotShown, f.dot ? 1 : 0); gl.uniform3fv(at.dotColor, f.seen ? [.5, .83, 1] : [1, 1, 1]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (f.hand) drawHand(f.hand, f.pinching);
+}
+
+addEventListener("message", e => {
+  if (e.source !== top || failed) return;
+  const m = e.data;
+  try {
+    if (m?.ytvrSet) {
+      set = m.ytvrSet;
+      if (!canvas) build();
+      told = false; hasFrame = false;
+      tell({ kind: "ready" });
+    }
+    if (m?.ytvrFrame && set) draw(m.ytvrFrame);
+  } catch (error) { fail(error); }
+});
+})();

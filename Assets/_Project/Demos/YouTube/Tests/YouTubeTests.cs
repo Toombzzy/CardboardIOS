@@ -1,0 +1,123 @@
+using System.Collections.Generic;
+using CardboardXR.Stereo;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace CardboardXR.Demos.YouTube.Tests
+{
+    public class YouTubeTests
+    {
+        static readonly Vector2 k_Screen = new(0.1457f, 0.067f);
+
+        // eyes.txt traces each point of the screen by this rule; it must see what Unity's own lens
+        // correction shows there.
+        [TestCase(Eye.Left)]
+        [TestCase(Eye.Right)]
+        public void ThePlayersLensesMatchUnitys(Eye eye)
+        {
+            var viewer = ViewerParams.CardboardV1;
+            var set = YouTubeSettings.For(viewer, k_Screen, false);
+            var lens = new LensDistortion(viewer, k_Screen.x, k_Screen.y);
+            var side = eye == Eye.Left ? -1f : 1f;
+            foreach (var at in new[] { new Vector2(0.2f, 0.4f), new Vector2(0.3f, 0.7f), new Vector2(0.27f, 0.2f) })
+            {
+                var screen = eye == Eye.Left ? at : new Vector2(1f - at.x, at.y);
+                var tangent = (Vector2.Scale(screen, new Vector2(set.width, set.tall)) -
+                               new Vector2((set.width + side * set.spacing) / 2f, set.height)) / set.lens;
+                var r2 = tangent.sqrMagnitude;
+                var bend = 1f;
+                var power = 1f;
+                foreach (var k in set.k)
+                {
+                    power *= r2;
+                    bend += k * power;
+                }
+                tangent *= bend;
+                var low = -new Vector2(eye == Eye.Left ? set.fov[0] : set.fov[1], set.fov[2]);
+                var high = new Vector2(eye == Eye.Left ? set.fov[1] : set.fov[0], set.fov[3]);
+                var expected = lens.ScreenUvToTextureUv(screen, eye);
+                Assert.AreEqual(expected.x, (tangent.x - low.x) / (high.x - low.x), 1e-3f);
+                Assert.AreEqual(expected.y, (tangent.y - low.y) / (high.y - low.y), 1e-3f);
+            }
+        }
+
+        [Test]
+        public void SettingsAreValidForAScript()
+        {
+            var json = JsonUtility.ToJson(YouTubeSettings.For(ViewerParams.CardboardV1, k_Screen, true));
+            StringAssert.Contains("\"stereo\":false", json);
+            StringAssert.Contains("\"grade\":[", json);
+            StringAssert.DoesNotContain("NaN", json);
+            StringAssert.DoesNotContain("Infinity", json);
+        }
+
+        [Test]
+        public void SearchesAreSafeInAnAddress()
+        {
+            Assert.AreEqual("https://m.youtube.com/results?search_query=cats%20%26%20dogs%3F", YouTubeDemo.SearchAddress("cats & dogs?"));
+        }
+
+        [Test]
+        public void RecentVideosAreNewestFirstAndOnceEach()
+        {
+            var videos = new List<YouTubeDemo.Video>();
+            for (var i = 0; i < YouTubeDemo.k_MaxRecents + 2; i++)
+                YouTubeDemo.Remember(videos, $"v{i}", "");
+            YouTubeDemo.Remember(videos, "v4", "Again");
+            Assert.AreEqual(YouTubeDemo.k_MaxRecents, videos.Count);
+            Assert.AreEqual("v4", videos[0].Id);
+            Assert.AreEqual(1, videos.FindAll(v => v.Id == "v4").Count);
+        }
+
+        [Test]
+        public void LookingAtTheSiteGivesThePlaceFromItsTopLeft()
+        {
+            var picture = new GameObject("Site", typeof(RectTransform));
+            try
+            {
+                var rect = (RectTransform)picture.transform;
+                rect.sizeDelta = new Vector2(2f, 1f);
+                rect.position = new Vector3(0f, 0f, 2f);
+                Assert.IsTrue(SiteScreen.TryPoint(rect, new Ray(new Vector3(-0.5f, 0.25f, 0f), Vector3.forward), out var at));
+                Assert.AreEqual(0.25f, at.x, 1e-4f);
+                Assert.AreEqual(0.25f, at.y, 1e-4f);
+                Assert.IsFalse(SiteScreen.TryPoint(rect, new Ray(new Vector3(0f, 0.6f, 0f), Vector3.forward), out _), "above it");
+                Assert.IsFalse(SiteScreen.TryPoint(rect, new Ray(Vector3.zero, Vector3.back), out _), "behind");
+            }
+            finally
+            {
+                Object.DestroyImmediate(picture);
+            }
+        }
+
+        [Test]
+        public void TheKeyboardTypesAndSearches()
+        {
+            var parent = new GameObject("Keyboard", typeof(RectTransform));
+            try
+            {
+                var spoken = 0;
+                var keyboard = new SearchKeyboard((RectTransform)parent.transform, 214f, () => spoken++);
+                string searched = null;
+                keyboard.Submitted += text => searched = text;
+                keyboard.Submit();
+                Assert.IsNull(searched, "nothing typed");
+
+                foreach (var key in new[] { "Key c", "Key a", "Key t", "Key s", "Backspace", "Space" })
+                    parent.transform.Find(key).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                Assert.AreEqual("cat ", keyboard.Text);
+                parent.transform.Find("Search").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                Assert.AreEqual("cat", searched);
+                parent.transform.Find("Speak").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                Assert.AreEqual(1, spoken);
+
+                keyboard.Text = new string('a', 200);
+                Assert.AreEqual(SearchKeyboard.k_MaxLength, keyboard.Text.Length);
+            }
+            finally
+            {
+                Object.DestroyImmediate(parent);
+            }
+        }
+    }
+}

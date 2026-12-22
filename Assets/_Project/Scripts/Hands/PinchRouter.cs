@@ -55,6 +55,9 @@ namespace CardboardXR.Hands
         static IPinchHandler s_Claimed;
         static float s_LastClick = float.NegativeInfinity;
 
+        // When the last pinch closed, whatever it did, for showing the user that it was seen.
+        public static float LastPinch { get; private set; } = float.NegativeInfinity;
+
         // The current scene's taker of pinches, or null. Demos set it on entering and DemoManager
         // clears it on leaving.
         public static IPinchHandler Handler { get; set; }
@@ -82,9 +85,11 @@ namespace CardboardXR.Hands
         public static PinchRoute Begin(PinchSource source, GazePointer gaze, bool canGrab)
         {
             End();
-            var target = gaze.Target;
+            // A button just looked away from still counts: pinching nudges the head, and is seen a moment late.
+            var target = gaze.PinchTarget;
             var handler = Handler;
             var now = Time.unscaledTime;
+            LastPinch = now;
             var lockedOut = now - s_LastClick < k_ClickLockoutSeconds;
             var route = Order(!lockedOut && SettingsSummoner.TryConsumePinch(), SettingsSummoner.IsPanelOpen, IsButton(target),
                 handler != null ? () => handler.TryBeginPinch(target, source) : null,
@@ -97,8 +102,7 @@ namespace CardboardXR.Hands
                 case PinchRoute.Button:
                 case PinchRoute.Click:
                     Debug.Log($"[Pinch] {source} pinch: clicking {name}");
-                    gaze.TriggerDown();
-                    gaze.TriggerUp();
+                    gaze.ClickPinchTarget();
                     break;
                 case PinchRoute.Demo:
                     s_Claimed = handler;

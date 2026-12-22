@@ -30,15 +30,15 @@ MonoBehaviour:
       HideCorePanel: 0
   - Id: youtube
     Title: YouTube
-    Description: Watch YouTube on a big screen. Pick a recent video by looking and pinching, or take the phone out to find a new one.
+    Description: Watch YouTube on a big screen. Search by typing or speaking, or browse the site, all by looking and pinching.
     Tagline: YouTube on a big screen in front of you
     Icon: play_arrow
     Tint: {r: 0.72, g: 0.16, b: 0.16, a: 1}
     ScenePath: Assets/_Project/Demos/YouTube/YouTube.unity
     Requirements:
-      SixDof: 2
-      Passthrough: 2
-      Hands: 2
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
       ScanSurfaces: 0
       KeepPlacedObjects: 0
   - Id: video

@@ -1,21 +1,23 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using CardboardXR.Hands;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace CardboardXR.Demos.YouTube
 {
-    // YouTube on the phone itself. Its menu is a panel in the room, in passthrough, worked by looking and
-    // pinching like every other: recent videos, and Browse, which opens YouTube's site for the phone in
-    // the hand. A video plays in the dark on a large screen that stays in place.
-    // The site and the player are web views over Unity (CardboardXRYouTube.mm), since YouTube only plays
-    // in its own player. Unity keeps running under them for the hand, but draws nothing. While a
-    // video plays this sends the page the hand's joints, which it draws colored by finger as
-    // HandJointsView does, and the pinches, which show the video's buttons and press the one looked at.
+    // YouTube on the phone itself. Its menu is a panel in the room, worked by looking and pinching like
+    // every other: recent videos, YouTube's own site, and a keyboard or the microphone to search with. A
+    // video plays in the dark on a large screen that stays in place, drawn with the same lens and
+    // picture settings as everything else (YouTubeSettings).
+    // The site and the player are web views (CardboardXRYouTube.mm), since YouTube only plays in its own
+    // player. The site stays out of sight and its picture is shown on the panel (SiteScreen); it can also
+    // be used by touch, with the phone in the hand. The player covers Unity, which keeps running under it
+    // for the hand but draws nothing: this sends the page the hand's joints and the pinches. Both are
+    // loaded on entering, and whichever of 3DoF and 6DoF is on stays on, so that starting is quick.
     // iOS only. Logs [YouTube].
     public class YouTubeDemo : Demo, IPinchHandler
     {
@@ -39,22 +41,50 @@ namespace CardboardXR.Demos.YouTube
             Watching,
         }
 
-        public const int k_MaxRecents = 3;
+        // What the menu shows above its buttons.
+        public enum Page
+        {
+            Recent,
+            Site,
+            Keyboard,
+        }
+
+        public const int k_MaxRecents = 5;
         const int k_IdLength = 11;
         const string k_RecentsKey = "YouTube.Recents";
         // The web views draw the video; Unity only tracks the hand.
         const int k_WatchingFrameRate = 60;
-        const string k_Hint = "Look at a button and pinch. To find a new video, choose Browse and take the phone out.";
+        const string k_Hint = "Look at a button and pinch";
+        const string k_OnlyIPhone = "YouTube only works on an iPhone.";
 
-        [Tooltip("The page that shows the player once per eye (player.html).")]
+        // The menu, in dp: a page over a row of buttons. The site's picture keeps its web view's shape.
+        const float k_Width = 736f;
+        const float k_Padding = 16f;
+        const float k_PageHeight = 428f;
+        const float k_SiteWidth = 640f;
+        const float k_ToolbarHeight = 84f;
+        const float k_Height = 2f * k_Padding + k_PageHeight + k_ToolbarHeight;
+
+        [Tooltip("The page with the player (player.html).")]
         [SerializeField] TextAsset m_Page;
+        [Tooltip("Draws the player's video for both eyes (eyes.txt).")]
+        [SerializeField] TextAsset m_Eyes;
+        [Tooltip("Presses and scrolls YouTube's site (site.txt).")]
+        [SerializeField] TextAsset m_Site;
 
         CoreServices m_Core;
         RectTransform m_Panel;
         TMP_Text m_Hint;
         readonly List<(M3Button item, TMP_Text supporting)> m_Items = new();
+        readonly Dictionary<Page, RectTransform> m_Pages = new();
+        readonly Dictionary<Page, M3Button> m_Tabs = new();
+        SiteScreen m_SiteScreen;
+        SearchKeyboard m_Keyboard;
+        VoiceState m_Voice;
         Recents m_Recents = new();
         State m_State = State.Menu;
+        // What was on in Core before the web views covered it.
+        CoreState m_Before;
         int m_FrameRate;
         bool m_HandSent;
         readonly float[] m_Joints = new float[HandGeometry.JointCount * 3];
@@ -63,31 +93,47 @@ namespace CardboardXR.Demos.YouTube
         {
             m_Core = core;
             m_Recents = Load();
+            // Pinches in 6DoF come from hand tracking, which only runs there, so it's also ready if the
+            // user switches to it.
+            core.HandTracker.enabled = true;
             BuildPanel();
             ShowRecents();
+            PinchRouter.Handler = this;
+            YouTubeNative.Prepare(Text(m_Page), Text(m_Eyes), Text(m_Site), Settings());
             Debug.Log($"[YouTube] Ready, {m_Recents.Videos.Count} recent videos");
         }
 
         public override void OnDemoExit(CoreServices core)
         {
-            Native.Close();
+            YouTubeNative.Shutdown();
             // Core's own state is DemoManager's to put back; this only undoes what it doesn't know of.
             if (m_State != State.Menu)
                 RestoreCore();
             m_State = State.Menu;
         }
 
+        static string Text(TextAsset asset) => asset != null ? asset.text : "";
+
+        // As they are now: they may have been changed since the last video.
+        string Settings() =>
+            JsonUtility.ToJson(YouTubeSettings.For(m_Core.Rig.Viewer, ScreenMetrics.GetScreenSizeMeters(out _), m_Core.Rig.IsMono));
+
         void Update()
         {
             if (m_Core == null)
                 return;
-            var state = (State)Native.State();
+            var state = (State)YouTubeNative.State();
             if (state != m_State)
                 Switch(state);
+            var note = YouTubeNative.TakeNote();
+            if (note.Length > 0)
+                Debug.LogWarning($"[YouTube] {note}");
+            if (m_State == State.Menu)
+                UpdateMenu();
             if (m_State != State.Watching)
                 return;
             SendHand();
-            var playing = Native.TakePlaying();
+            var playing = YouTubeNative.TakePlaying();
             if (playing.Length > k_IdLength)
             {
                 Remember(m_Recents.Videos, playing[..k_IdLength], playing[k_IdLength..]);
@@ -95,6 +141,21 @@ namespace CardboardXR.Demos.YouTube
                 PlayerPrefs.Save();
                 Debug.Log("[YouTube] Playing");
             }
+        }
+
+        void UpdateMenu()
+        {
+            var picked = YouTubeNative.TakePicked();
+            if (picked.Length > 0)
+            {
+                Watch(picked);
+                return;
+            }
+            if (YouTubeNative.TakeTyping())
+                ShowPage(Page.Keyboard);
+            if (m_Core.HandRig.IsPinching && m_Core.HandTracker.IsTracking)
+                m_SiteScreen.Move(m_Core.HandTracker.PinchPoint);
+            UpdateVoice();
         }
 
         // Follows what the web views show.
@@ -106,19 +167,25 @@ namespace CardboardXR.Demos.YouTube
             if (next == State.Menu)
             {
                 RestoreCore();
-                m_Core.Apply(new CoreState(true, true, true));
-                var problem = Native.TakeProblem();
+                m_Core.Apply(m_Before);
+                PinchRouter.Handler = this;
+                var problem = YouTubeNative.TakeProblem();
+                m_Panel.gameObject.SetActive(true);
+                ShowRecents();
                 m_Hint.text = problem.Length > 0 ? problem : k_Hint;
                 if (problem.Length > 0)
+                {
                     Debug.LogWarning($"[YouTube] {problem}");
-                ShowRecents();
-                m_Panel.gameObject.SetActive(true);
+                    ShowPage(Page.Recent);
+                }
                 Place();
                 return;
             }
 
             if (previous == State.Menu)
             {
+                StopVoice();
+                m_Before = m_Core.State;
                 // Out of the gaze's way, which nobody can see now.
                 m_Panel.gameObject.SetActive(false);
                 m_Core.Settings.Close();
@@ -129,8 +196,7 @@ namespace CardboardXR.Demos.YouTube
             }
             // The camera's picture isn't drawn, and the hand isn't needed with the phone held in one.
             m_Core.Passthrough.Choose(false);
-            m_Core.HandTracker.enabled = next == State.Watching;
-            PinchRouter.Handler = next == State.Watching ? this : null;
+            m_Core.HandTracker.enabled = next == State.Watching && m_Before.Hands;
             m_HandSent = false;
         }
 
@@ -142,24 +208,38 @@ namespace CardboardXR.Demos.YouTube
             Application.targetFrameRate = m_FrameRate;
         }
 
-        // Every pinch goes to the page while a video plays: it knows what's looked at there.
+        // While a video plays, every pinch goes to the page, which knows what's looked at there. In the
+        // menu, those on the site's picture are for the site; buttons have had theirs already.
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source)
         {
-            Native.Pinch();
+            if (m_State == State.Watching)
+                YouTubeNative.Pinch();
+            if (m_State != State.Menu)
+                return true;
+            if (gazeTarget == null || gazeTarget.GetComponentInParent<SiteScreen>() == null)
+                return false;
+            var hand = source == PinchSource.Hand && m_Core.HandTracker.IsTracking;
+            m_SiteScreen.Begin(hand ? m_Core.HandTracker.PinchPoint : null);
             return true;
         }
 
-        public void EndPinch() { }
+        public void EndPinch()
+        {
+            if (m_State == State.Menu)
+                m_SiteScreen.End();
+        }
 
-        // The joints as the eyes see them: from the head, in meters.
+        // The joints as the eyes see them: from the head, in meters. Without them, as in 3DoF, whether the
+        // camera sees a hand.
         void SendHand()
         {
             var tracker = m_Core.HandTracker;
-            if (!tracker.IsTracking)
+            if (!tracker.isActiveAndEnabled || !tracker.IsTracking)
             {
-                if (m_HandSent)
-                    Native.Hand(null, false);
-                m_HandSent = false;
+                var seen = PinchInput.HandSeen;
+                if (m_HandSent != seen)
+                    YouTubeNative.Hand(null, seen);
+                m_HandSent = seen;
                 return;
             }
             for (var i = 0; i < HandGeometry.JointCount; i++)
@@ -169,41 +249,162 @@ namespace CardboardXR.Demos.YouTube
                 m_Joints[i * 3 + 1] = joint.y;
                 m_Joints[i * 3 + 2] = joint.z;
             }
-            Native.Hand(m_Joints, m_Core.HandRig.IsPinching);
+            YouTubeNative.Hand(m_Joints, m_Core.HandRig.IsPinching);
             m_HandSent = true;
         }
 
-        void Open(string video)
+        void Watch(string video)
         {
-            if (m_State != State.Menu)
+            if (m_State != State.Menu || !Available())
                 return;
-            var viewer = m_Core.Rig.Viewer;
-            var screen = ScreenMetrics.GetScreenSizeMeters(out _);
-            Debug.Log($"[YouTube] Opening {(video.Length > 0 ? "a recent video" : "the site")}: lenses " +
-                      $"{viewer.interLensDistance * 1000f:F0} mm apart, {viewer.screenToLensDistance * 1000f:F0} mm from a {screen.x * 1000f:F0} mm screen");
-            Native.Open(video, m_Page != null ? m_Page.text : "", viewer.interLensDistance * 1000f,
-                viewer.screenToLensDistance * 1000f, screen.x * 1000f);
-            if (Native.State() == 0)
-                m_Hint.text = "YouTube only works on an iPhone.";
+            StopVoice();
+            var settings = Settings();
+            Debug.Log($"[YouTube] Opening a video, drawn with {settings}");
+            YouTubeNative.Watch(video, settings);
+        }
+
+        // The site by touch, for signing in and anything else that's easier with a finger.
+        void Browse()
+        {
+            if (m_State == State.Menu && Available())
+                YouTubeNative.Browse(Settings());
+        }
+
+        void Search(string wanted)
+        {
+            StopVoice();
+            if (!Available())
+                return;
+            YouTubeNative.SiteOpen(SearchAddress(wanted));
+            ShowPage(Page.Site);
+        }
+
+        public static string SearchAddress(string wanted) =>
+            "https://m.youtube.com/results?search_query=" + Uri.EscapeDataString(wanted);
+
+        bool Available()
+        {
+            if (YouTubeNative.k_Available)
+                return true;
+            m_Hint.text = k_OnlyIPhone;
+            ShowPage(Page.Recent);
+            return false;
+        }
+
+        // Starts listening, or stops.
+        void Speak()
+        {
+            if (m_Voice == VoiceState.Listening)
+            {
+                StopVoice();
+                return;
+            }
+            if (!Available())
+                return;
+            ShowPage(Page.Keyboard);
+            m_Voice = VoiceState.Listening;
+            YouTubeNative.VoiceStart();
+            m_Keyboard.ShowListening("");
+        }
+
+        void UpdateVoice()
+        {
+            if (m_Voice != VoiceState.Listening)
+                return;
+            var state = YouTubeNative.Voice();
+            var text = YouTubeNative.VoiceText();
+            if (state == VoiceState.Listening)
+            {
+                m_Keyboard.ShowListening(text);
+                return;
+            }
+            StopVoice();
+            if (state == VoiceState.Done)
+            {
+                m_Keyboard.Text = text;
+                Search(m_Keyboard.Text);
+            }
+            else if (text.Length > 0)
+            {
+                m_Keyboard.ShowMessage(text);
+            }
+        }
+
+        void StopVoice()
+        {
+            if (m_Voice != VoiceState.Listening)
+                return;
+            m_Voice = VoiceState.Off;
+            YouTubeNative.VoiceStop();
+            m_Keyboard.ShowListening(null);
         }
 
         void BuildPanel()
         {
-            const float width = 480f;
-            const float itemHeight = 72f;
-            const float itemGap = 80f;
-            var height = 200f + k_MaxRecents * itemGap;
-            m_Panel = WorldUi.Panel("YouTube Panel", transform, new Vector2(width, height), M3Theme.k_PanelDistance);
-            var top = height / 2f;
-            m_Hint = M3.Text("Hint", m_Panel, k_Hint, M3Theme.Type.BodyLarge, new Vector2(0f, top - 60f), new Vector2(width - 48f, 72f));
-            M3.Button("Browse", m_Panel, "Browse YouTube", M3Button.Variant.Filled, new Vector2(0f, top - 136f), () => Open(""), "smartphone");
+            const float itemPitch = 72f;
+            m_Panel = WorldUi.Panel("YouTube Panel", transform, new Vector2(k_Width, k_Height), M3Theme.k_PanelDistance);
+            var top = k_Height / 2f - k_Padding;
+            foreach (Page page in Enum.GetValues(typeof(Page)))
+                m_Pages[page] = WorldUi.CreateGroup($"{page} Page", m_Panel);
+
+            var recent = m_Pages[Page.Recent];
+            m_Hint = M3.Text("Hint", recent, k_Hint, M3Theme.Type.BodyLarge, new Vector2(0f, top - 28f), new Vector2(k_Width - 64f, 56f));
             for (var i = 0; i < k_MaxRecents; i++)
             {
                 var index = i;
-                var y = top - 184f - itemHeight / 2f - i * itemGap;
-                m_Items.Add(M3.ListItem($"Recent {i}", m_Panel, "play_arrow", new Vector2(0f, y), width - 32f, () => Open(m_Recents.Videos[index].Id)));
+                var y = top - 56f - itemPitch / 2f - i * itemPitch;
+                m_Items.Add(M3.ListItem($"Recent {i}", recent, "play_arrow", new Vector2(0f, y), k_Width - 2f * k_Padding,
+                    () => Watch(m_Recents.Videos[index].Id)));
             }
+
+            // The site, with what a finger would do to it down its right.
+            var site = m_Pages[Page.Site];
+            var left = -k_Width / 2f + k_Padding;
+            var picture = new GameObject("Site", typeof(RectTransform), typeof(RawImage), typeof(SiteScreen));
+            var pictureRect = (RectTransform)picture.transform;
+            pictureRect.SetParent(site, false);
+            pictureRect.anchoredPosition = new Vector2(left + k_SiteWidth / 2f, top - k_PageHeight / 2f);
+            pictureRect.sizeDelta = new Vector2(k_SiteWidth, k_PageHeight);
+            m_SiteScreen = picture.GetComponent<SiteScreen>();
+            m_SiteScreen.Initialize(m_Core.Gaze != null ? m_Core.Gaze.transform : m_Core.Head);
+            var side = k_Width / 2f - k_Padding - M3Theme.k_Target / 2f;
+            var middle = top - k_PageHeight / 2f;
+            M3.IconButton("Back", site, "arrow_back", M3Button.Variant.Tonal, new Vector2(side, top - M3Theme.k_Target / 2f), () => YouTubeNative.SiteBack());
+            M3.IconButton("Up", site, "keyboard_arrow_up", M3Button.Variant.Tonal, new Vector2(side, middle + 34f), () => YouTubeNative.SiteScroll(-0.7f, true));
+            M3.IconButton("Down", site, "keyboard_arrow_down", M3Button.Variant.Tonal, new Vector2(side, middle - 34f), () => YouTubeNative.SiteScroll(0.7f, true));
+
+            m_Keyboard = new SearchKeyboard(m_Pages[Page.Keyboard], top, Speak);
+            m_Keyboard.Submitted += Search;
+
+            var tabs = new (string icon, string label, Page? page, UnityEngine.Events.UnityAction pressed)[]
+            {
+                ("history", "Recent", Page.Recent, () => ShowPage(Page.Recent)),
+                ("video_library", "Browse", Page.Site, () => ShowPage(Page.Site)),
+                ("search", "Search", Page.Keyboard, () => ShowPage(Page.Keyboard)),
+                ("mic", "Speak", null, Speak),
+                ("smartphone", "By touch", null, Browse),
+            };
+            var width = (k_Width - 2f * k_Padding) / tabs.Length;
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                var (icon, label, page, pressed) = tabs[i];
+                var tab = M3.ToolbarItem(label, m_Panel, icon, label,
+                    new Vector2(left + (i + 0.5f) * width, -k_Height / 2f + k_Padding + k_ToolbarHeight / 2f - 4f), width, pressed);
+                if (page.HasValue)
+                    m_Tabs[page.Value] = tab;
+            }
+            ShowPage(Page.Recent);
             Place();
+        }
+
+        void ShowPage(Page page)
+        {
+            if (page != Page.Keyboard)
+                StopVoice();
+            foreach (var (each, group) in m_Pages)
+                group.gameObject.SetActive(each == page);
+            foreach (var (each, tab) in m_Tabs)
+                tab.Selected = each == page;
         }
 
         void Place() => WorldUi.PlaceInFront(m_Panel, m_Core.Head, M3Theme.k_PanelDistance, M3Theme.k_PanelPitch);
@@ -236,37 +437,6 @@ namespace CardboardXR.Demos.YouTube
         {
             var saved = PlayerPrefs.GetString(k_RecentsKey, "");
             return string.IsNullOrEmpty(saved) ? new Recents() : JsonUtility.FromJson<Recents>(saved) ?? new Recents();
-        }
-
-        // Plugins/iOS/CardboardXRYouTube.mm. Elsewhere it's always closed.
-        static class Native
-        {
-#if UNITY_IOS && !UNITY_EDITOR
-            public static int State() => CardboardXR_YouTubeState();
-            public static void Open(string video, string page, float lensSpacing, float lensDistance, float screenLong) =>
-                CardboardXR_YouTubeOpen(video, page, lensSpacing, lensDistance, screenLong);
-            public static void Hand(float[] joints, bool pinching) => CardboardXR_YouTubeHand(joints, pinching ? 1 : 0);
-            public static void Pinch() => CardboardXR_YouTubePinch();
-            public static string TakeProblem() => CardboardXR_YouTubeTakeProblem() ?? "";
-            public static string TakePlaying() => CardboardXR_YouTubeTakePlaying() ?? "";
-            public static void Close() => CardboardXR_YouTubeClose();
-
-            [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
-            [DllImport("__Internal")] static extern void CardboardXR_YouTubeOpen(string video, string page, float lensSpacing, float lensDistance, float screenLong);
-            [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] joints, int pinching);
-            [DllImport("__Internal")] static extern void CardboardXR_YouTubePinch();
-            [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeProblem();
-            [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakePlaying();
-            [DllImport("__Internal")] static extern void CardboardXR_YouTubeClose();
-#else
-            public static int State() => 0;
-            public static void Open(string video, string page, float lensSpacing, float lensDistance, float screenLong) { }
-            public static void Hand(float[] joints, bool pinching) { }
-            public static void Pinch() { }
-            public static string TakeProblem() => "";
-            public static string TakePlaying() => "";
-            public static void Close() { }
-#endif
         }
     }
 }

@@ -1,0 +1,151 @@
+using System;
+using System.Runtime.InteropServices;
+using CardboardXR.Stereo;
+using UnityEngine;
+
+namespace CardboardXR.Demos.YouTube
+{
+    // What the web views need to draw as Unity does: the lenses, the screen and the user's settings, as
+    // StereoRig and the distortion shader use them. Sent as JSON; lengths in meters, angles as tangents.
+    [Serializable]
+    public class YouTubeSettings
+    {
+        public bool stereo;
+        public float width;
+        public float tall;
+        public float lens;
+        public float spacing;
+        // Of the lenses' centers above the bottom of the screen.
+        public float height;
+        // Outer, inner, bottom and top.
+        public float[] fov;
+        public float[] k;
+        public float depth;
+        // Half the phone view's height.
+        public float zoom;
+        // Brightness, contrast, color and warmth.
+        public float[] grade;
+        public float edgeFade;
+        public float pointer;
+        public float sharpness;
+        // In milliseconds.
+        public float prediction;
+        public bool showHand;
+
+        // viewer is as adjusted by the user (StereoRig.Viewer).
+        public static YouTubeSettings For(ViewerParams viewer, Vector2 screen, bool mono)
+        {
+            var lens = new LensDistortion(viewer, screen.x, screen.y);
+            var fov = lens.GetFieldOfView(Eye.Left);
+            return new YouTubeSettings
+            {
+                stereo = !mono,
+                width = screen.x,
+                tall = screen.y,
+                lens = viewer.screenToLensDistance,
+                spacing = viewer.interLensDistance,
+                height = lens.LensHeight,
+                fov = new[] { Mathf.Tan(fov.x), Mathf.Tan(fov.y), Mathf.Tan(fov.z), Mathf.Tan(fov.w) },
+                k = (float[])viewer.distortionCoefficients.Clone(),
+                depth = VisionSettings.Depth.Value / 100f,
+                zoom = Mathf.Tan(VisionSettings.PhoneZoom.Value * Mathf.Deg2Rad / 2f),
+                grade = new[]
+                {
+                    VisionSettings.Brightness.Value / 100f, VisionSettings.Contrast.Value / 100f,
+                    VisionSettings.Saturation.Value / 100f, VisionSettings.Warmth.Value / 100f,
+                },
+                edgeFade = VisionSettings.EdgeFade.Value / 100f,
+                pointer = VisionSettings.PointerSize.Value / 100f,
+                sharpness = VisionSettings.Sharpness.Value / 100f,
+                prediction = VisionSettings.Prediction.Value,
+                showHand = VisionSettings.ShowHand.On,
+            };
+        }
+    }
+
+    public enum VoiceState
+    {
+        Off,
+        Listening,
+        Done,
+        Failed,
+    }
+
+    // Plugins/iOS/CardboardXRYouTube.mm, which says what each does. Elsewhere there's no YouTube and no voice.
+    static class YouTubeNative
+    {
+        // The site's picture, in pixels.
+        public const int k_PictureWidth = 1280;
+        public const int k_PictureHeight = 856;
+
+#if UNITY_IOS && !UNITY_EDITOR
+        public const bool k_Available = true;
+        public static void Prepare(string page, string eyes, string site, string settings) => CardboardXR_YouTubePrepare(page, eyes, site, settings);
+        public static void Shutdown() => CardboardXR_YouTubeShutdown();
+        public static void Watch(string video, string settings) => CardboardXR_YouTubeWatch(video, settings);
+        public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
+        public static int State() => CardboardXR_YouTubeState();
+        public static void Hand(float[] joints, bool pinching) => CardboardXR_YouTubeHand(joints, pinching ? 1 : 0);
+        public static void Pinch() => CardboardXR_YouTubePinch();
+        public static string TakeProblem() => CardboardXR_YouTubeTakeProblem() ?? "";
+        public static string TakePlaying() => CardboardXR_YouTubeTakePlaying() ?? "";
+        public static string TakeNote() => CardboardXR_YouTubeTakeNote() ?? "";
+        public static string TakePicked() => CardboardXR_YouTubeTakePicked() ?? "";
+        public static bool TakeTyping() => CardboardXR_YouTubeTakeTyping() != 0;
+        public static void SiteOpen(string address) => CardboardXR_YouTubeSiteOpen(address);
+        public static void SiteTap(Vector2 at) => CardboardXR_YouTubeSiteTap(at.x, at.y);
+        public static void SiteScroll(float share, bool smooth) => CardboardXR_YouTubeSiteScroll(share, smooth ? 1 : 0);
+        public static void SiteBack() => CardboardXR_YouTubeSiteBack();
+        public static bool SitePicture(byte[] pixels) => CardboardXR_YouTubeSitePicture(pixels, pixels.Length) != 0;
+        public static void VoiceStart() => CardboardXR_VoiceStart();
+        public static void VoiceStop() => CardboardXR_VoiceStop();
+        public static VoiceState Voice() => (VoiceState)CardboardXR_VoiceState();
+        public static string VoiceText() => CardboardXR_VoiceText() ?? "";
+
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubePrepare(string page, string eyes, string site, string settings);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeShutdown();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeWatch(string video, string settings);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeBrowse(string settings);
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] joints, int pinching);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubePinch();
+        [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeProblem();
+        [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakePlaying();
+        [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeNote();
+        [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakePicked();
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeTakeTyping();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteOpen(string address);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteTap(float across, float down);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteScroll(float share, int smooth);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteBack();
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeSitePicture([Out] byte[] pixels, int capacity);
+        [DllImport("__Internal")] static extern void CardboardXR_VoiceStart();
+        [DllImport("__Internal")] static extern void CardboardXR_VoiceStop();
+        [DllImport("__Internal")] static extern int CardboardXR_VoiceState();
+        [DllImport("__Internal")] static extern string CardboardXR_VoiceText();
+#else
+        public const bool k_Available = false;
+        public static void Prepare(string page, string eyes, string site, string settings) { }
+        public static void Shutdown() { }
+        public static void Watch(string video, string settings) { }
+        public static void Browse(string settings) { }
+        public static int State() => 0;
+        public static void Hand(float[] joints, bool pinching) { }
+        public static void Pinch() { }
+        public static string TakeProblem() => "";
+        public static string TakePlaying() => "";
+        public static string TakeNote() => "";
+        public static string TakePicked() => "";
+        public static bool TakeTyping() => false;
+        public static void SiteOpen(string address) { }
+        public static void SiteTap(Vector2 at) { }
+        public static void SiteScroll(float share, bool smooth) { }
+        public static void SiteBack() { }
+        public static bool SitePicture(byte[] pixels) => false;
+        public static void VoiceStart() { }
+        public static void VoiceStop() { }
+        public static VoiceState Voice() => VoiceState.Off;
+        public static string VoiceText() => "";
+#endif
+    }
+}

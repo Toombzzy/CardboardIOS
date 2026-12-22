@@ -54,6 +54,9 @@ namespace CardboardXR.Stereo
         // (left, right, bottom, top).
         public Vector4 GetFieldOfView(Eye eye) => m_FieldOfView[(int)eye];
 
+        // Height of the lenses' centers above the bottom of the screen, in meters.
+        public float LensHeight => GetYEyeOffsetMeters();
+
         // Eye position in head space, in meters: half the lens separation to either side.
         public Vector3 GetEyeOffset(Eye eye) =>
             new((eye == Eye.Left ? -0.5f : 0.5f) * m_Viewer.interLensDistance, 0f, 0f);

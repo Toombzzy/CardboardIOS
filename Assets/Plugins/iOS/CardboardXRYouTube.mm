@@ -1,30 +1,56 @@
-// YouTube over the Unity view, for the YouTube demo (YouTubeDemo.cs): YouTube's own mobile site to
-// find a video in, and then a page (player.html) that shows YouTube's player once per eye as a screen
-// that stays in place as the head turns. Both are web views, because YouTube only plays in its own
-// player, and a web view's video can't be drawn into a Unity texture. Unity keeps running underneath,
-// without drawing: its hand tracking sends the hand's joints and pinches to the page, which draws them.
+// YouTube for the YouTube demo (YouTubeDemo.cs), in two web views, because YouTube only plays in its own
+// player:
+//   The site, to find a video in. It sits unseen under Unity's view, and Unity shows pictures of it on
+//   a panel in the room and passes on where the user looks and pinches (site.txt). It can also be
+//   brought to the front, to use by touch with the phone in the hand.
+//   The player (player.html), which covers Unity while a video plays and draws it for both eyes with
+//   the app's lens settings (eyes.txt). Unity keeps running underneath, without drawing: its hand
+//   tracking sends the hand's joints and pinches to the page.
+// Both are made when the demo starts and kept until it ends, so a video starts sooner. And speech, for
+// searching by voice. Everything here runs on the main thread, as Unity's scripts do, except where noted.
 
+#import <AVFoundation/AVFoundation.h>
 #import <CoreMotion/CoreMotion.h>
+#import <Speech/Speech.h>
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
 extern "C" UIViewController* UnityGetGLViewController();
 
-@interface CardboardXRYouTubeController : UIViewController <WKScriptMessageHandler, WKUIDelegate>
+typedef NS_ENUM(int, CardboardXRYouTubeState)
+{
+    CardboardXRYouTubeClosed = 0,
+    CardboardXRYouTubeBrowsing = 1,
+    CardboardXRYouTubeWatching = 2,
+};
+
+// The site's view in the room, in points, and how many pixels wide its pictures are.
+static const CGFloat k_SiteWidth = 640;
+static const CGFloat k_SiteHeight = 428;
+static const int k_PictureWidth = 1280;
+static const int k_PictureHeight = 856;
+// Between pictures of the site, in seconds: for a while after something happens there, and otherwise.
+static const NSTimeInterval k_BusyInterval = 0.12;
+static const NSTimeInterval k_IdleInterval = 1.0;
+static const NSTimeInterval k_BusySeconds = 2.5;
+
+// What Unity hasn't been told yet: why a video wouldn't play, what's playing (its id, then its title),
+// a line for the log, the video picked on the site, and whether a text field there was pressed.
+static NSString* s_Problem = nil;
+static NSString* s_Playing = nil;
+static NSString* s_Note = nil;
+static NSString* s_Picked = nil;
+static BOOL s_Typing = NO;
+
+@interface CardboardXRYouTubeController : UIViewController <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, copy) NSString* page;
-@property(nonatomic, copy) NSString* lenses;
-- (void)browse;
-- (void)close;
-- (void)watchVideo:(NSString*)video;
-- (void)sendHand:(const float*)joints pinching:(BOOL)pinching;
-- (void)sendPinch;
-- (BOOL)isWatching;
+@property(nonatomic, copy) NSString* eyes;
+@property(nonatomic, copy) NSString* site;
+@property(nonatomic, copy) NSString* settings;
+@property(nonatomic, readonly) CardboardXRYouTubeState state;
 @end
 
 static CardboardXRYouTubeController* s_Controller = nil;
-// What Unity hasn't been told yet: why a video wouldn't play, or what's playing (its id, then its title).
-static NSString* s_Problem = nil;
-static NSString* s_Playing = nil;
 
 // A script message handler is kept by the web view that is kept by the controller; this breaks the ring.
 @interface CardboardXRMessageRelay : NSObject <WKScriptMessageHandler>
@@ -42,11 +68,22 @@ static NSString* s_Playing = nil;
 {
     WKWebView* _browser;
     WKWebView* _player;
+    UIView* _bar;
     UIButton* _watch;
     UIButton* _back;
     CMMotionManager* _motion;
+    BOOL _observing;
     BOOL _sendingHead;
     BOOL _sendingHand;
+    // Goes up with each video, so a late answer about the last one is ignored.
+    int _watchCount;
+
+    // The site's latest picture, for Unity to copy, and whether it's new.
+    NSMutableData* _picture;
+    BOOL _pictureNew;
+    BOOL _takingPicture;
+    NSTimeInterval _pictureAt;
+    NSTimeInterval _busyUntil;
 }
 
 - (void)viewDidLoad
@@ -55,25 +92,339 @@ static NSString* s_Playing = nil;
     self.view.backgroundColor = UIColor.blackColor;
 }
 
+// ---------- made once ----------
+
+- (void)prepare
+{
+    [self preparePlayer];
+    [self prepareBrowser];
+}
+
+// Under Unity's view: a web view has to be in a window to run and to be pictured.
+- (void)hideWebView:(WKWebView*)view frame:(CGRect)frame
+{
+    [view removeFromSuperview];
+    view.translatesAutoresizingMaskIntoConstraints = YES;
+    view.autoresizingMask = UIViewAutoresizingNone;
+    view.frame = frame;
+    UIView* unity = UnityGetGLViewController().view;
+    UIView* host = unity.window != nil ? (UIView*)unity.window : unity.superview;
+    [host insertSubview:view atIndex:0];
+}
+
+- (void)preparePlayer
+{
+    WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
+    configuration.allowsInlineMediaPlayback = YES;
+    // The video starts by itself, with sound.
+    configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    CardboardXRMessageRelay* relay = [[CardboardXRMessageRelay alloc] init];
+    relay.target = self;
+    [configuration.userContentController addScriptMessageHandler:relay name:@"vr"];
+    // The settings are JSON from YouTubeDemo, which is also JavaScript.
+    NSString* setup = [NSString stringWithFormat:@"window.ytvrNative = %@;", self.settings];
+    [configuration.userContentController addUserScript:[[WKUserScript alloc]
+        initWithSource:setup injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    // In every frame: the one it's for is YouTube's, inside the page.
+    [configuration.userContentController addUserScript:[[WKUserScript alloc]
+        initWithSource:self.eyes injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
+
+    _player = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+    _player.navigationDelegate = self;
+    _player.opaque = NO;
+    _player.backgroundColor = UIColor.blackColor;
+    _player.scrollView.scrollEnabled = NO;
+    _player.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self hideWebView:_player frame:UnityGetGLViewController().view.bounds];
+    [self loadPlayerPage];
+}
+
+- (void)loadPlayerPage
+{
+    // YouTube's player wants to know which app it's in, as https://<app id> (error 153 otherwise).
+    NSString* app = [NSBundle.mainBundle.bundleIdentifier lowercaseString];
+    [_player loadHTMLString:self.page baseURL:[NSURL URLWithString:[@"https://" stringByAppendingString:app]]];
+}
+
+- (void)prepareBrowser
+{
+    WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
+    configuration.allowsInlineMediaPlayback = YES;
+    configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
+    [configuration.userContentController addUserScript:[[WKUserScript alloc]
+        initWithSource:self.site injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    _browser = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+    _browser.UIDelegate = self;
+    _browser.navigationDelegate = self;
+    _browser.allowsBackForwardNavigationGestures = YES;
+    [self hideBrowser];
+    // YouTube's site changes page without loading one, which only the address shows.
+    [_browser addObserver:self forKeyPath:@"URL" options:0 context:nil];
+    _observing = YES;
+    [self openSite:@"https://m.youtube.com/"];
+}
+
+- (void)hideBrowser
+{
+    [self hideWebView:_browser frame:CGRectMake(0, 0, k_SiteWidth, k_SiteHeight)];
+}
+
+- (void)shutdown
+{
+    [self close];
+    if (_observing)
+        [_browser removeObserver:self forKeyPath:@"URL"];
+    _observing = NO;
+    [_player.configuration.userContentController removeScriptMessageHandlerForName:@"vr"];
+    for (WKWebView* view in @[ _player, _browser ])
+    {
+        view.navigationDelegate = nil;
+        view.UIDelegate = nil;
+        [view stopLoading];
+        [view removeFromSuperview];
+    }
+    _player = nil;
+    _browser = nil;
+}
+
+// iOS stops a web view's process when memory runs short, which leaves it blank.
+- (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView
+{
+    if (webView == _browser)
+    {
+        [_browser reload];
+        return;
+    }
+    [self loadPlayerPage];
+    if (_state == CardboardXRYouTubeWatching)
+    {
+        s_Problem = @"The phone ran short of memory and stopped the video. Try it again.";
+        [self close];
+    }
+}
+
+// ---------- shown over Unity, or not ----------
+
+- (void)showOverUnity
+{
+    UIViewController* unity = UnityGetGLViewController();
+    if (self.parentViewController != nil)
+        return;
+    [unity addChildViewController:self];
+    self.view.frame = unity.view.bounds;
+    self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [unity.view addSubview:self.view];
+    [self didMoveToParentViewController:unity];
+}
+
+- (void)close
+{
+    if (_state == CardboardXRYouTubeClosed)
+        return;
+    _watchCount++;
+    _state = CardboardXRYouTubeClosed;
+    [_motion stopDeviceMotionUpdates];
+    _motion = nil;
+    _sendingHead = NO;
+    _sendingHand = NO;
+    [_player evaluateJavaScript:@"window.nativeStart && stop(); 0" completionHandler:nil];
+    [self hideWebView:_player frame:UnityGetGLViewController().view.bounds];
+    [_bar removeFromSuperview];
+    _bar = nil;
+    [self hideBrowser];
+    [self willMoveToParentViewController:nil];
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
+}
+
+// Touches the web views leave alone would otherwise go on to Unity, which would take them as clicks.
+- (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event {}
+- (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event {}
+- (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event {}
+- (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event {}
+
+// ---------- the site ----------
+
+- (void)openSite:(NSString*)address
+{
+    NSURL* url = [NSURL URLWithString:address];
+    if (url == nil)
+        return;
+    [_browser loadRequest:[NSURLRequest requestWithURL:url]];
+    [self siteBusy];
+}
+
+- (void)siteBusy
+{
+    _busyUntil = NSProcessInfo.processInfo.systemUptime + k_BusySeconds;
+}
+
+// The id of the video whose page the site is on, or nil.
+- (NSString*)videoId
+{
+    NSString* address = _browser.URL.absoluteString;
+    if (address == nil)
+        return nil;
+    NSRegularExpression* pattern = [NSRegularExpression
+        regularExpressionWithPattern:@"youtube\\.com/(?:watch\\?(?:[^#]*&)?v=|shorts/|live/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"
+                             options:0 error:nil];
+    NSTextCheckingResult* match = [pattern firstMatchInString:address options:0 range:NSMakeRange(0, address.length)];
+    return match == nil ? nil : [address substringWithRange:[match rangeAtIndex:1]];
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+    [self siteBusy];
+    NSString* video = [self videoId];
+    _watch.enabled = video != nil;
+    _back.enabled = _browser.canGoBack;
+    // By touch, the user says when. In the room, opening a video's page is choosing it, and the site
+    // goes back to the list it was picked from.
+    if (video == nil || _state == CardboardXRYouTubeBrowsing || s_Picked != nil)
+        return;
+    s_Picked = video;
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        CardboardXRYouTubeController* me = weakSelf;
+        if (me != nil && [me videoId] != nil && me->_browser.canGoBack)
+            [me->_browser goBack];
+    });
+}
+
+// Links that ask for a new window open in this one.
+- (WKWebView*)webView:(WKWebView*)webView createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
+    forNavigationAction:(WKNavigationAction*)navigationAction windowFeatures:(WKWindowFeatures*)windowFeatures
+{
+    if (webView == _browser)
+        [_browser loadRequest:navigationAction.request];
+    return nil;
+}
+
+- (void)tapSiteAcross:(float)across down:(float)down
+{
+    [self siteBusy];
+    NSString* script = [NSString stringWithFormat:@"window.ytvrTap ? ytvrTap(%.4f, %.4f) : ''", across, down];
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    [_browser evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
+        [weakSelf heardTyping:result];
+        // The site's search button only opens its text field a moment later.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf askTyping];
+        });
+    }];
+}
+
+- (void)askTyping
+{
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    [_browser evaluateJavaScript:@"window.ytvrTyping ? ytvrTyping() : ''" completionHandler:^(id result, NSError* error) {
+        [weakSelf heardTyping:result];
+    }];
+}
+
+// Only on YouTube itself: what's typed is searched for there, so it's no use on a sign-in page.
+- (void)heardTyping:(id)result
+{
+    if ([result isKindOfClass:[NSString class]] && [result isEqualToString:@"type"] && [_browser.URL.host hasSuffix:@"youtube.com"])
+        s_Typing = YES;
+}
+
+- (void)scrollSite:(float)share smooth:(BOOL)smooth
+{
+    [self siteBusy];
+    [_browser evaluateJavaScript:[NSString stringWithFormat:@"window.ytvrScroll && ytvrScroll(%.4f, %d); 0", share, smooth ? 1 : 0]
+               completionHandler:nil];
+}
+
+- (void)siteBack
+{
+    [self siteBusy];
+    if (_browser.canGoBack)
+        [_browser goBack];
+}
+
+// Copies the site's latest picture if it's new, and starts the next when it's time. 32-bit RGBA, top row first.
+- (BOOL)copyPicture:(void*)into capacity:(int)capacity
+{
+    if (_browser == nil || _state != CardboardXRYouTubeClosed)
+        return NO;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSTimeInterval interval = now < _busyUntil || _browser.isLoading ? k_BusyInterval : k_IdleInterval;
+    if (!_takingPicture && now - _pictureAt >= interval)
+        [self takePicture];
+    const NSUInteger size = (NSUInteger)k_PictureWidth * k_PictureHeight * 4;
+    if (!_pictureNew || _picture.length != size || capacity < (int)size)
+        return NO;
+    memcpy(into, _picture.bytes, size);
+    _pictureNew = NO;
+    return YES;
+}
+
+- (void)takePicture
+{
+    _takingPicture = YES;
+    _pictureAt = NSProcessInfo.processInfo.systemUptime;
+    WKSnapshotConfiguration* configuration = [[WKSnapshotConfiguration alloc] init];
+    configuration.afterScreenUpdates = NO;
+    configuration.snapshotWidth = @(k_PictureWidth / UIScreen.mainScreen.scale);
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    [_browser takeSnapshotWithConfiguration:configuration completionHandler:^(UIImage* image, NSError* error) {
+        CGImageRef source = image.CGImage;
+        if (source == nullptr)
+        {
+            CardboardXRYouTubeController* me = weakSelf;
+            if (me != nil)
+                me->_takingPicture = NO;
+            return;
+        }
+        // Unpacked away from the main thread, which draws the room. The block keeps image, and so source.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSMutableData* pixels = [NSMutableData dataWithLength:(NSUInteger)k_PictureWidth * k_PictureHeight * 4];
+            CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, k_PictureWidth, k_PictureHeight, 8, k_PictureWidth * 4,
+                colors, (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+            CGColorSpaceRelease(colors);
+            if (context != nullptr)
+            {
+                CGContextDrawImage(context, CGRectMake(0, 0, k_PictureWidth, k_PictureHeight), image.CGImage);
+                CGContextRelease(context);
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                CardboardXRYouTubeController* me = weakSelf;
+                if (me == nil)
+                    return;
+                me->_takingPicture = NO;
+                if (context == nullptr)
+                    return;
+                me->_picture = pixels;
+                me->_pictureNew = YES;
+            });
+        });
+    }];
+}
+
+// ---------- the site by touch, with the phone in the hand ----------
+
 - (void)browse
 {
+    if (_state != CardboardXRYouTubeClosed)
+        return;
+    _state = CardboardXRYouTubeBrowsing;
+    [self showOverUnity];
+
     UIButton* leave = [self buttonWithTitle:@"Close" action:@selector(close)];
-    _back = [self buttonWithTitle:@"Back" action:@selector(goBack)];
-    _watch = [self buttonWithTitle:@"Watch in VR" action:@selector(watch)];
+    _back = [self buttonWithTitle:@"Back" action:@selector(siteBack)];
+    _watch = [self buttonWithTitle:@"Watch in VR" action:@selector(watchChosen)];
     UIView* space = [[UIView alloc] init];
     [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView* bar = [[UIStackView alloc] initWithArrangedSubviews:@[ leave, _back, space, _watch ]];
     bar.axis = UILayoutConstraintAxisHorizontal;
     bar.spacing = 20;
     bar.translatesAutoresizingMaskIntoConstraints = NO;
+    _bar = bar;
 
-    WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
-    configuration.allowsInlineMediaPlayback = YES;
-    _browser = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
-    _browser.UIDelegate = self;
-    _browser.allowsBackForwardNavigationGestures = YES;
+    [_browser removeFromSuperview];
     _browser.translatesAutoresizingMaskIntoConstraints = NO;
-
     [self.view addSubview:_browser];
     [self.view addSubview:bar];
     UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
@@ -87,10 +438,8 @@ static NSString* s_Playing = nil;
         [_browser.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_browser.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
-
-    // YouTube's site changes page without loading one, which only the address shows.
-    [_browser addObserver:self forKeyPath:@"URL" options:NSKeyValueObservingOptionInitial context:nil];
-    [_browser loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://m.youtube.com/"]]];
+    _watch.enabled = [self videoId] != nil;
+    _back.enabled = _browser.canGoBack;
 }
 
 - (UIButton*)buttonWithTitle:(NSString*)title action:(SEL)action
@@ -102,90 +451,58 @@ static NSString* s_Playing = nil;
     return button;
 }
 
-- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
-{
-    _watch.enabled = [self videoId] != nil;
-    _back.enabled = _browser.canGoBack;
-}
-
-// Touches the web views leave alone would otherwise go on to Unity, which would take them as clicks.
-- (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event {}
-- (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event {}
-- (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event {}
-- (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event {}
-
-- (void)goBack
-{
-    [_browser goBack];
-}
-
-// The id of the video whose page the browser is on, or nil.
-- (NSString*)videoId
-{
-    NSString* address = _browser.URL.absoluteString;
-    if (address == nil)
-        return nil;
-    NSRegularExpression* pattern = [NSRegularExpression
-        regularExpressionWithPattern:@"youtube\\.com/(?:watch\\?(?:[^#]*&)?v=|shorts/|live/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"
-                             options:0 error:nil];
-    NSTextCheckingResult* match = [pattern firstMatchInString:address options:0 range:NSMakeRange(0, address.length)];
-    return match == nil ? nil : [address substringWithRange:[match rangeAtIndex:1]];
-}
-
-// Links that ask for a new window open in this one.
-- (WKWebView*)webView:(WKWebView*)webView createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
-    forNavigationAction:(WKNavigationAction*)navigationAction windowFeatures:(WKWindowFeatures*)windowFeatures
-{
-    if (webView == _browser)
-        [_browser loadRequest:navigationAction.request];
-    return nil;
-}
-
-- (void)watch
+- (void)watchChosen
 {
     [self watchVideo:[self videoId]];
 }
 
-- (BOOL)isWatching
-{
-    return _player != nil;
-}
+// ---------- the player ----------
 
 - (void)watchVideo:(NSString*)video
 {
-    if (video == nil || _player != nil)
+    // Only what an id can hold, since it goes into a script.
+    if (video == nil || [video rangeOfString:@"^[A-Za-z0-9_-]{11}$" options:NSRegularExpressionSearch].location == NSNotFound ||
+        _state == CardboardXRYouTubeWatching)
         return;
-    [_browser evaluateJavaScript:@"document.querySelectorAll('video').forEach(v => v.pause())" completionHandler:nil];
-
-    WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
-    configuration.allowsInlineMediaPlayback = YES;
-    // Both copies start by themselves, the left one with sound.
-    configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
-    CardboardXRMessageRelay* relay = [[CardboardXRMessageRelay alloc] init];
-    relay.target = self;
-    [configuration.userContentController addScriptMessageHandler:relay name:@"vr"];
-    // The id holds only letters, digits, - and _, and the lenses only numbers.
-    NSString* setup = [NSString stringWithFormat:@"window.ytvrNative = { video: '%@', %@ };", video, self.lenses];
-    [configuration.userContentController addUserScript:[[WKUserScript alloc]
-        initWithSource:setup injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
-
-    _player = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:configuration];
+    _state = CardboardXRYouTubeWatching;
+    [self showOverUnity];
+    [_player removeFromSuperview];
+    _player.frame = self.view.bounds;
     _player.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _player.opaque = NO;
-    _player.backgroundColor = UIColor.blackColor;
-    _player.scrollView.scrollEnabled = NO;
-    _player.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     [self.view addSubview:_player];
-    // YouTube's player wants to know which app it's in, as https://<app id> (error 153 otherwise).
-    NSString* app = [NSBundle.mainBundle.bundleIdentifier lowercaseString];
-    [_player loadHTMLString:self.page baseURL:[NSURL URLWithString:[@"https://" stringByAppendingString:app]]];
     [self startHead];
+    [self startVideo:video count:++_watchCount tries:0];
+}
+
+// The page may still be loading if a video is chosen at once.
+- (void)startVideo:(NSString*)video count:(int)count tries:(int)tries
+{
+    NSString* script = [NSString stringWithFormat:@"window.nativeStart ? (nativeStart('%@', %@), 1) : 0", video, self.settings];
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    [_player evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
+        CardboardXRYouTubeController* me = weakSelf;
+        if (me == nil || me->_watchCount != count)
+            return;
+        if (error == nil && [result isKindOfClass:[NSNumber class]] && [result intValue] == 1)
+            return;
+        if (tries >= 50)
+        {
+            s_Problem = @"YouTube's player didn't open. Check your connection and try again.";
+            [me close];
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            CardboardXRYouTubeController* later = weakSelf;
+            if (later != nil && later->_watchCount == count)
+                [later startVideo:video count:count tries:tries + 1];
+        });
+    }];
 }
 
 - (void)startHead
 {
     _motion = [[CMMotionManager alloc] init];
-    _motion.deviceMotionUpdateInterval = 1.0 / 60.0;
+    _motion.deviceMotionUpdateInterval = 1.0 / 100.0;
     __weak CardboardXRYouTubeController* weakSelf = self;
     [_motion startDeviceMotionUpdatesUsingReferenceFrame:CMAttitudeReferenceFrameXArbitraryZVertical
                                                  toQueue:NSOperationQueue.mainQueue
@@ -198,15 +515,16 @@ static NSString* s_Playing = nil;
 - (void)sendHead:(CMDeviceMotion*)motion
 {
     // One at a time: a late rotation is worse than a skipped one.
-    if (_player == nil || _sendingHead)
+    if (_state != CardboardXRYouTubeWatching || _sendingHead)
         return;
     _sendingHead = YES;
     // Core Motion's matrix turns the room into the phone's axes; the page wants the other way.
     CMRotationMatrix r = motion.attitude.rotationMatrix;
+    CMRotationRate turning = motion.rotationRate;
     int angle = self.view.window.windowScene.interfaceOrientation == UIInterfaceOrientationLandscapeLeft ? -90 : 90;
     NSString* script = [NSString stringWithFormat:
-        @"window.nativeHead && nativeHead([%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f],%d); 0",
-        r.m11, r.m21, r.m31, r.m12, r.m22, r.m32, r.m13, r.m23, r.m33, angle];
+        @"window.nativeHead && nativeHead([%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f],%d,[%.4f,%.4f,%.4f]); 0",
+        r.m11, r.m21, r.m31, r.m12, r.m22, r.m32, r.m13, r.m23, r.m33, angle, turning.x, turning.y, turning.z];
     __weak CardboardXRYouTubeController* weakSelf = self;
     [_player evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
         CardboardXRYouTubeController* me = weakSelf;
@@ -215,10 +533,11 @@ static NSString* s_Playing = nil;
     }];
 }
 
-// The hand's 21 joints from the head, in meters (right, up, ahead), or null for no hand.
+// The hand's 21 joints from the head, in meters (right, up, ahead), and whether it's pinching; or null
+// where there are no joints, and then whether a hand is seen at all.
 - (void)sendHand:(const float*)joints pinching:(BOOL)pinching
 {
-    if (_player == nil || (_sendingHand && joints != nullptr))
+    if (_state != CardboardXRYouTubeWatching || (_sendingHand && joints != nullptr))
         return;
     NSMutableString* script = [NSMutableString stringWithString:@"window.nativeHand && nativeHand("];
     if (joints == nullptr)
@@ -243,14 +562,23 @@ static NSString* s_Playing = nil;
 
 - (void)sendPinch
 {
-    [_player evaluateJavaScript:@"window.nativePinch && nativePinch(); 0" completionHandler:nil];
+    if (_state == CardboardXRYouTubeWatching)
+        [_player evaluateJavaScript:@"window.nativePinch && nativePinch(); 0" completionHandler:nil];
 }
 
-// The page says what's playing, or that it's done: the user's Exit, or a video that won't play. Both of
-// those close everything, back to the demo's own panel, since the phone is in the viewer.
+// The page says what's playing, something for the log, or that it's done: the user's Exit, or a video
+// that won't play. The last two go back to the demo's own panel.
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
 {
-    if (_player == nil || ![message.body isKindOfClass:[NSDictionary class]])
+    if (![message.body isKindOfClass:[NSDictionary class]])
+        return;
+    NSString* note = message.body[@"note"];
+    if ([note isKindOfClass:[NSString class]])
+    {
+        s_Note = note;
+        return;
+    }
+    if (_state != CardboardXRYouTubeWatching)
         return;
     NSString* playing = message.body[@"playing"];
     NSString* title = message.body[@"title"];
@@ -268,40 +596,201 @@ static NSString* s_Playing = nil;
     });
 }
 
-- (void)stopPlayer
+@end
+
+// ---------- speech ----------
+
+typedef NS_ENUM(int, CardboardXRVoiceState)
 {
-    [_motion stopDeviceMotionUpdates];
-    _motion = nil;
-    [_player.configuration.userContentController removeScriptMessageHandlerForName:@"vr"];
-    [_player stopLoading];
-    [_player loadHTMLString:@"" baseURL:nil];
-    [_player removeFromSuperview];
-    _player = nil;
-    _sendingHead = NO;
-    _sendingHand = NO;
+    CardboardXRVoiceOff = 0,
+    CardboardXRVoiceListening = 1,
+    CardboardXRVoiceDone = 2,
+    CardboardXRVoiceFailed = 3,
+};
+
+// Turns one spoken phrase into text, ending by itself after a silence. On the phone alone where iOS can.
+@interface CardboardXRVoice : NSObject
+@property(nonatomic, readonly) CardboardXRVoiceState state;
+// What's been heard, or why it failed.
+@property(nonatomic, readonly, copy) NSString* text;
+- (void)start;
+- (void)stop;
+@end
+
+static CardboardXRVoice* s_Voice = nil;
+
+@implementation CardboardXRVoice
+{
+    SFSpeechRecognizer* _recognizer;
+    SFSpeechAudioBufferRecognitionRequest* _request;
+    SFSpeechRecognitionTask* _task;
+    AVAudioEngine* _engine;
+    NSTimer* _timer;
+    // Goes up with each start and stop, so late answers are ignored.
+    int _count;
+    AVAudioSessionCategory _category;
+    AVAudioSessionMode _mode;
+    AVAudioSessionCategoryOptions _options;
 }
 
-- (void)close
+- (void)start
 {
-    if (s_Controller != self)
+    [self stop];
+    int count = ++_count;
+    _text = @"";
+    _state = CardboardXRVoiceListening;
+    [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+        [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (count != self->_count)
+                    return;
+                if (status != SFSpeechRecognizerAuthorizationStatusAuthorized || !granted)
+                    [self fail:@"To search by voice, allow the microphone and speech recognition for this app in iPhone Settings."];
+                else
+                    [self listen:count];
+            });
+        }];
+    }];
+}
+
+- (void)listen:(int)count
+{
+    _recognizer = [[SFSpeechRecognizer alloc] init];
+    if (_recognizer == nil || !_recognizer.isAvailable)
+    {
+        [self fail:@"Speech recognition isn't available right now. Use the keyboard instead."];
         return;
-    [self stopPlayer];
-    if (_browser != nil)
-        [_browser removeObserver:self forKeyPath:@"URL"];
-    [_browser stopLoading];
-    [_browser loadHTMLString:@"" baseURL:nil];
-    _browser = nil;
-    [self willMoveToParentViewController:nil];
-    [self.view removeFromSuperview];
-    [self removeFromParentViewController];
-    s_Controller = nil;
+    }
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    _category = session.category;
+    _mode = session.mode;
+    _options = session.categoryOptions;
+    NSError* error = nil;
+    [session setCategory:AVAudioSessionCategoryPlayAndRecord
+                    mode:AVAudioSessionModeDefault
+                 options:AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetoothA2DP
+                   error:&error];
+    if (error == nil)
+        [session setActive:YES error:&error];
+    _engine = [[AVAudioEngine alloc] init];
+    AVAudioInputNode* input = _engine.inputNode;
+    AVAudioFormat* format = [input outputFormatForBus:0];
+    // A format without a rate or channels makes installing the tap throw.
+    if (error != nil || format.sampleRate <= 0 || format.channelCount == 0)
+    {
+        [self fail:@"The microphone couldn't be used. Use the keyboard instead."];
+        return;
+    }
+
+    _request = [[SFSpeechAudioBufferRecognitionRequest alloc] init];
+    _request.shouldReportPartialResults = YES;
+    _request.taskHint = SFSpeechRecognitionTaskHintSearch;
+    if (_recognizer.supportsOnDeviceRecognition)
+        _request.requiresOnDeviceRecognition = YES;
+    SFSpeechAudioBufferRecognitionRequest* request = _request;
+    // On the audio thread.
+    [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer* buffer, AVAudioTime* when) {
+        [request appendAudioPCMBuffer:buffer];
+    }];
+    [_engine prepare];
+    if (![_engine startAndReturnError:&error])
+    {
+        [self fail:@"The microphone couldn't be used. Use the keyboard instead."];
+        return;
+    }
+    __weak CardboardXRVoice* weakSelf = self;
+    _task = [_recognizer recognitionTaskWithRequest:_request resultHandler:^(SFSpeechRecognitionResult* result, NSError* problem) {
+        NSString* heard = result.bestTranscription.formattedString;
+        BOOL ended = result.isFinal || problem != nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf heard:heard ended:ended count:count];
+        });
+    }];
+    // Longer to begin than between words.
+    [self finishAfter:6];
+}
+
+- (void)heard:(NSString*)heard ended:(BOOL)ended count:(int)count
+{
+    if (count != _count || _state != CardboardXRVoiceListening)
+        return;
+    if (heard.length > 0 && ![heard isEqualToString:_text])
+    {
+        _text = [heard copy];
+        [self finishAfter:1.3];
+    }
+    if (ended)
+        [self finish];
+}
+
+- (void)finishAfter:(NSTimeInterval)seconds
+{
+    [_timer invalidate];
+    __weak CardboardXRVoice* weakSelf = self;
+    _timer = [NSTimer scheduledTimerWithTimeInterval:seconds repeats:NO block:^(NSTimer* timer) {
+        [weakSelf finish];
+    }];
+}
+
+- (void)finish
+{
+    if (_state != CardboardXRVoiceListening)
+        return;
+    if (_text.length == 0)
+    {
+        [self fail:@"I didn't hear anything. Try again, or use the keyboard."];
+        return;
+    }
+    [self letGo];
+    _state = CardboardXRVoiceDone;
+}
+
+- (void)fail:(NSString*)why
+{
+    [self letGo];
+    _text = [why copy];
+    _state = CardboardXRVoiceFailed;
+}
+
+- (void)stop
+{
+    [self letGo];
+    _state = CardboardXRVoiceOff;
+}
+
+// Lets go of the microphone and puts the sound back as it was, for the video.
+- (void)letGo
+{
+    _count++;
+    [_timer invalidate];
+    _timer = nil;
+    [_task cancel];
+    _task = nil;
+    [_request endAudio];
+    _request = nil;
+    _recognizer = nil;
+    if (_engine != nil)
+    {
+        [_engine.inputNode removeTapOnBus:0];
+        [_engine stop];
+        _engine = nil;
+    }
+    if (_category != nil)
+    {
+        [AVAudioSession.sharedInstance setCategory:_category mode:_mode options:_options error:nil];
+        [AVAudioSession.sharedInstance setActive:YES error:nil];
+        _category = nil;
+    }
 }
 
 @end
 
+// ---------- for YouTubeDemo.cs ----------
+
 static NSString* TextFrom(const char* text)
 {
-    return text == nullptr ? @"" : [NSString stringWithUTF8String:text];
+    NSString* string = text == nullptr ? nil : [NSString stringWithUTF8String:text];
+    return string == nil ? @"" : string;
 }
 
 // Unity frees what it's given with free().
@@ -310,35 +799,55 @@ static char* TextFor(NSString* text)
     return strdup(text == nil ? "" : text.UTF8String);
 }
 
-// Opens over Unity: the video with this id in VR, or YouTube's site for an empty id. page is player.html;
-// the lenses' spacing and distance from the screen, and the screen's long side, are in millimeters.
-extern "C" void CardboardXR_YouTubeOpen(const char* video, const char* page, float lensSpacing, float lensDistance, float screenLong)
+// Hands over a waiting message once.
+static char* Take(NSString* __strong* text)
+{
+    char* taken = TextFor(*text);
+    *text = nil;
+    return taken;
+}
+
+// Gets both web views ready. page, eyes and site are player.html, eyes.txt and site.txt; settings is JSON.
+extern "C" void CardboardXR_YouTubePrepare(const char* page, const char* eyes, const char* site, const char* settings)
 {
     if (s_Controller != nil)
         return;
-    s_Problem = nil;
-    s_Playing = nil;
-    UIViewController* unity = UnityGetGLViewController();
-    CardboardXRYouTubeController* controller = [[CardboardXRYouTubeController alloc] init];
-    controller.page = TextFrom(page);
-    controller.lenses = [NSString stringWithFormat:@"ild: %.2f, lens: %.2f, long: %.2f", lensSpacing, lensDistance, screenLong];
-    s_Controller = controller;
-    [unity addChildViewController:controller];
-    controller.view.frame = unity.view.bounds;
-    controller.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [unity.view addSubview:controller.view];
-    [controller didMoveToParentViewController:unity];
-    NSString* wanted = TextFrom(video);
-    if (wanted.length > 0)
-        [controller watchVideo:wanted];
-    else
-        [controller browse];
+    s_Problem = s_Playing = s_Note = s_Picked = nil;
+    s_Typing = NO;
+    s_Controller = [[CardboardXRYouTubeController alloc] init];
+    s_Controller.page = TextFrom(page);
+    s_Controller.eyes = TextFrom(eyes);
+    s_Controller.site = TextFrom(site);
+    s_Controller.settings = TextFrom(settings);
+    [s_Controller prepare];
 }
 
-// 0 closed, 1 on YouTube's site, 2 watching in VR.
+extern "C" void CardboardXR_YouTubeShutdown()
+{
+    [s_Voice stop];
+    s_Voice = nil;
+    [s_Controller shutdown];
+    s_Controller = nil;
+}
+
+// Plays the video with this id, with the settings as they are now.
+extern "C" void CardboardXR_YouTubeWatch(const char* video, const char* settings)
+{
+    s_Controller.settings = TextFrom(settings);
+    [s_Controller watchVideo:TextFrom(video)];
+}
+
+// The site by touch. Watch in VR there uses these settings.
+extern "C" void CardboardXR_YouTubeBrowse(const char* settings)
+{
+    s_Controller.settings = TextFrom(settings);
+    [s_Controller browse];
+}
+
+// 0 closed, 1 on YouTube's site by touch, 2 watching in VR.
 extern "C" int CardboardXR_YouTubeState()
 {
-    return s_Controller == nil ? 0 : [s_Controller isWatching] ? 2 : 1;
+    return s_Controller == nil ? 0 : (int)s_Controller.state;
 }
 
 extern "C" void CardboardXR_YouTubeHand(const float* joints, int pinching)
@@ -351,23 +860,69 @@ extern "C" void CardboardXR_YouTubePinch()
     [s_Controller sendPinch];
 }
 
-// Why the last video wouldn't play, once, or empty.
-extern "C" char* CardboardXR_YouTubeTakeProblem()
+// Each of these is given once, or empty: why the last video wouldn't play; the video that started, its
+// 11-character id and then its title; a line for the log; the id of the video picked on the site.
+extern "C" char* CardboardXR_YouTubeTakeProblem() { return Take(&s_Problem); }
+extern "C" char* CardboardXR_YouTubeTakePlaying() { return Take(&s_Playing); }
+extern "C" char* CardboardXR_YouTubeTakeNote() { return Take(&s_Note); }
+extern "C" char* CardboardXR_YouTubeTakePicked() { return Take(&s_Picked); }
+
+// Whether a text field on the site was pressed since the last call.
+extern "C" int CardboardXR_YouTubeTakeTyping()
 {
-    char* text = TextFor(s_Problem);
-    s_Problem = nil;
-    return text;
+    BOOL typing = s_Typing;
+    s_Typing = NO;
+    return typing ? 1 : 0;
 }
 
-// The video that started since the last call, its 11-character id and then its title, or empty.
-extern "C" char* CardboardXR_YouTubeTakePlaying()
+extern "C" void CardboardXR_YouTubeSiteOpen(const char* address)
 {
-    char* text = TextFor(s_Playing);
-    s_Playing = nil;
-    return text;
+    [s_Controller openSite:TextFrom(address)];
 }
 
-extern "C" void CardboardXR_YouTubeClose()
+// Presses the site at a point, as shares of its picture from the top left.
+extern "C" void CardboardXR_YouTubeSiteTap(float across, float down)
 {
-    [s_Controller close];
+    [s_Controller tapSiteAcross:across down:down];
+}
+
+// Scrolls the site down by a share of its height.
+extern "C" void CardboardXR_YouTubeSiteScroll(float share, int smooth)
+{
+    [s_Controller scrollSite:share smooth:smooth != 0];
+}
+
+extern "C" void CardboardXR_YouTubeSiteBack()
+{
+    [s_Controller siteBack];
+}
+
+// Copies the site's picture (1280 by 856, RGBA, top row first) into pixels if there's a new one: 1, or 0.
+extern "C" int CardboardXR_YouTubeSitePicture(unsigned char* pixels, int capacity)
+{
+    return [s_Controller copyPicture:pixels capacity:capacity] ? 1 : 0;
+}
+
+extern "C" void CardboardXR_VoiceStart()
+{
+    if (s_Voice == nil)
+        s_Voice = [[CardboardXRVoice alloc] init];
+    [s_Voice start];
+}
+
+extern "C" void CardboardXR_VoiceStop()
+{
+    [s_Voice stop];
+}
+
+// 0 off, 1 listening, 2 done, 3 failed.
+extern "C" int CardboardXR_VoiceState()
+{
+    return s_Voice == nil ? 0 : (int)s_Voice.state;
+}
+
+// What's been heard so far, or why it failed.
+extern "C" char* CardboardXR_VoiceText()
+{
+    return TextFor(s_Voice.text);
 }

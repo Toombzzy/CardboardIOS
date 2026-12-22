@@ -13,13 +13,14 @@ namespace CardboardXR.Hands
 {
     // A pinch as a click, for 3DoF, without hand tracking's cost. Where HandTracker places the hand
     // in 3D (which needs the AR session running, depth, and the landmarker on every image), this only
-    // asks whether the thumb and index fingertips are touching, which the camera image alone answers:
-    // their gap over the palm's width there, about 0.23 pinched and 1.8-2.1 open in the pinch study.
+    // asks whether the thumb and index fingertips are touching, which one camera image answers:
+    // their gap in palm widths (PinchGap), about 0.23 pinched and 1.8-2.1 open in the pinch study.
     // So it opens the rear camera directly at a low resolution and rate (no ARKit or ARCore), runs the
     // same MediaPipe models on those images (the palm detector only while no hand is followed), and a
     // pinch clicks whatever the gaze is on, as a screen tap does. A click wants ~100 ms, not the
-    // dragging that made a slower landmarker feel laggy. A hand has to be seen in k_SteadyResults
-    // results in a row before its pinch counts, so one passing through view doesn't click. It can't
+    // dragging that made a slower landmarker feel laggy. A hand has to be seen in more than
+    // k_SteadyResults results before its pinch counts, so one passing through view doesn't click; a
+    // few poor images on the way don't start that over (HandGrace). It can't
     // run alongside the AR session, which holds the camera, so it stays off in 6DoF. Enable it to
     // start. Logs [Pinch] every five seconds, with what it costs.
     public class PinchSensor : MonoBehaviour
@@ -30,11 +31,8 @@ namespace CardboardXR.Hands
         static readonly (string name, int index) k_LandmarksOutput = ("Identity", 0);
         static readonly (string name, int index) k_PresenceOutput = ("Identity_1", 1);
         static readonly (string name, int index) k_HandednessOutput = ("Identity_2", 2);
-        // The fingertip gap over the palm's width in the image: closer than k_CloseRatio is a pinch,
-        // and it lasts until they're farther apart than k_OpenRatio.
-        public const float k_CloseRatio = 0.4f;
-        public const float k_OpenRatio = 0.8f;
-        // A hand must have been seen in more than this many results in a row before a pinch counts.
+        static readonly (string name, int index) k_MetricOutput = ("Identity_3", 3);
+        // A hand must have been seen in more than this many results before a pinch counts.
         public const int k_SteadyResults = 2;
         const float k_StatusSeconds = 5f;
         // No frame for this long, in seconds, and the camera is opened again: on Android it can come
@@ -45,18 +43,16 @@ namespace CardboardXR.Hands
         [SerializeField] GazePointer m_Gaze;
         [SerializeField] ModelAsset m_Detector;
         [SerializeField] ModelAsset m_Landmarker;
-        [Tooltip("The camera's requested size and rate. Lower costs less; the models see at most 640 wide anyway.")]
+        [Tooltip("The camera's requested size and rate. Lower costs less; the models see at most 640 wide anyway. The rate is the user's Pinch camera setting.")]
         [SerializeField] Vector2Int m_CameraSize = new(640, 480);
-        [SerializeField] int m_CameraFps = 15;
         [Tooltip("While no hand is followed, the palm detector runs at most this often, in seconds.")]
-        [SerializeField] float m_SearchInterval = 0.2f;
-        [SerializeField, Range(0f, 1f)] float m_MinPalmScore = 0.5f;
-        [SerializeField, Range(0f, 1f)] float m_MinHandPresence = 0.5f;
+        [SerializeField] float m_SearchInterval = 0.12f;
+        [SerializeField, Range(0f, 1f)] float m_MinPalmScore = 0.4f;
 
         WebCamTexture m_Camera;
         Worker m_DetectorWorker;
         Worker m_LandmarkerWorker;
-        int m_BoxesIndex, m_ScoresIndex, m_LandmarksIndex, m_PresenceIndex, m_HandednessIndex;
+        int m_BoxesIndex, m_ScoresIndex, m_LandmarksIndex, m_PresenceIndex, m_HandednessIndex, m_MetricIndex;
         Tensor<float> m_DetectorInput;
         Tensor<float> m_LandmarkerInput;
         float[] m_DetectorPixels;
@@ -64,6 +60,8 @@ namespace CardboardXR.Hands
         float[] m_Boxes;
         float[] m_Scores;
         readonly float[] m_LandmarkValues = new float[HandGeometry.JointCount * 3];
+        readonly float[] m_MetricValues = new float[HandGeometry.JointCount * 3];
+        readonly Vector3[] m_Shape = new Vector3[HandGeometry.JointCount];
         readonly Vector2[] m_ImageLandmarks = new Vector2[HandGeometry.JointCount];
         Vector2[] m_Anchors;
         Color32[] m_Pixels;
@@ -90,17 +88,18 @@ namespace CardboardXR.Hands
 
         readonly PinchRule m_Rule = new();
         readonly HandTurnGate m_Turn = new();
+        readonly HandGrace m_Grace = new();
         HandRegion? m_Region;
         float m_NextSearch;
 
         // Statistics for the status line.
-        int m_Reads, m_Frames, m_Detections, m_Landmarks, m_Losses, m_Pinches;
+        int m_Reads, m_Frames, m_Detections, m_Landmarks, m_Losses, m_Misses, m_Pinches;
         double m_ReadMs, m_DetectMs, m_LandmarkMs;
         float m_MinRatio = float.PositiveInfinity, m_MaxRatio;
         float m_StatusStart;
 
         public bool IsPinched => m_Rule.IsPinched;
-        public bool SeesHand => m_Region != null;
+        public bool SeesHand => m_Grace.Following;
 
         // The latest result's landmarks in the camera image, in pixels (x right, y down, upright on the
         // screen), the image's size, and the chance it's a right hand: for which way the palm faces
@@ -117,23 +116,34 @@ namespace CardboardXR.Hands
                 enabled = false;
                 return;
             }
+            VisionSettings.Changed += OnSettingChanged;
             m_Running = true;
             m_StatusStart = Time.unscaledTime;
             if (!m_LoopActive)
                 RunLoop();
         }
 
+        // The new rate takes hold as the camera opens, which Update sees to.
+        void OnSettingChanged(VisionSetting setting)
+        {
+            if (setting != VisionSettings.PinchCamera || m_Camera == null)
+                return;
+            m_Camera.Stop();
+            m_Camera.requestedFPS = setting.Value;
+        }
+
         void OnDisable()
         {
+            VisionSettings.Changed -= OnSettingChanged;
             m_Running = false;
             // Now, not when the loop next wakes: the AR session may be about to open the camera.
             if (m_Camera != null)
                 m_Camera.Stop();
             if (m_Rule.IsPinched)
-            {
-                m_Rule.Reset();
                 PinchRouter.End();
-            }
+            m_Rule.Reset();
+            m_Turn.Reset();
+            m_Grace.Reset();
             m_Region = null;
         }
 
@@ -145,8 +155,8 @@ namespace CardboardXR.Hands
                 if (!StartCamera())
                     return;
                 Setup();
-                Debug.Log($"[Pinch] On: rear camera asked for {m_CameraSize.x}x{m_CameraSize.y} at {m_CameraFps} fps; " +
-                          $"a pinch closes below {k_CloseRatio:F2} palm widths and opens above {k_OpenRatio:F2}");
+                Debug.Log($"[Pinch] On: rear camera asked for {m_CameraSize.x}x{m_CameraSize.y} at {VisionSettings.PinchCamera.Value:F0} fps; " +
+                          $"a pinch closes below {PinchGap.CloseRatio:F2} palm widths");
                 while (m_Running)
                 {
                     // Also leaves if something turned 6DoF on, which wants the camera.
@@ -195,7 +205,7 @@ namespace CardboardXR.Hands
                 return false;
             }
             Debug.Log($"[Pinch] Using \"{name}\"");
-            m_Camera = new WebCamTexture(name, m_CameraSize.x, m_CameraSize.y, m_CameraFps);
+            m_Camera = new WebCamTexture(name, m_CameraSize.x, m_CameraSize.y, Mathf.RoundToInt(VisionSettings.PinchCamera.Value));
             m_Camera.Play();
             m_LastFrameTime = Time.unscaledTime;
             m_CheckedFormat = false;
@@ -220,6 +230,7 @@ namespace CardboardXR.Hands
             m_LandmarksIndex = OutputIndex(landmarker, k_LandmarksOutput);
             m_PresenceIndex = OutputIndex(landmarker, k_PresenceOutput);
             m_HandednessIndex = OutputIndex(landmarker, k_HandednessOutput);
+            m_MetricIndex = OutputIndex(landmarker, k_MetricOutput);
             m_DetectorWorker = new Worker(detector, BackendType.CPU);
             m_LandmarkerWorker = new Worker(landmarker, BackendType.CPU);
             m_DetectorInput = new Tensor<float>(new TensorShape(1, PalmDecoder.InputSize, PalmDecoder.InputSize, 3));
@@ -296,7 +307,7 @@ namespace CardboardXR.Hands
                     return true;
                 if (!PalmDecoder.TryDecodeBest(m_Boxes, m_Scores, m_Anchors, m_MinPalmScore, out var palm))
                 {
-                    m_NextSearch = Time.unscaledTime + m_SearchInterval;
+                    Miss();
                     return true;
                 }
                 m_Region = HandRegion.FromPalm(palm, letterbox);
@@ -314,6 +325,8 @@ namespace CardboardXR.Hands
                 presence = output[0];
             using (var output = (m_LandmarkerWorker.PeekOutput(m_HandednessIndex) as Tensor<float>).ReadbackAndClone())
                 handedness = output[0];
+            using (var metric = (m_LandmarkerWorker.PeekOutput(m_MetricIndex) as Tensor<float>).ReadbackAndClone())
+                CopyTo(metric, m_MetricValues);
             // The model may give a probability or a logit.
             RightHandScore = handedness < 0f || handedness > 1f ? PalmDecoder.Sigmoid(handedness) : handedness;
             m_LandmarkMs += stopwatch.Elapsed.TotalMilliseconds;
@@ -323,9 +336,9 @@ namespace CardboardXR.Hands
 
             if (presence < 0f || presence > 1f)
                 presence = PalmDecoder.Sigmoid(presence);
-            if (presence < m_MinHandPresence)
+            if (presence < m_Grace.MinPresence)
             {
-                Lose();
+                Miss();
                 return true;
             }
 
@@ -333,23 +346,25 @@ namespace CardboardXR.Hands
             {
                 var crop = new Vector2(m_LandmarkValues[i * 3], m_LandmarkValues[i * 3 + 1]) / k_LandmarkerSize;
                 m_ImageLandmarks[i] = region.CropToImage(crop);
+                // Upright as the crop is, so turned back into the image's axes, as HandTracker does.
+                var across = HandRegion.Rotate(new Vector2(m_MetricValues[i * 3], m_MetricValues[i * 3 + 1]), region.rotation);
+                m_Shape[i] = new Vector3(across.x, across.y, m_MetricValues[i * 3 + 2]);
             }
+            m_Grace.Hit();
             m_Region = HandRegion.FromLandmarks(m_ImageLandmarks);
-            var ratio = Vector2.Distance(m_ImageLandmarks[HandGeometry.ThumbTip], m_ImageLandmarks[HandGeometry.IndexTip]) /
-                        Mathf.Max(1f, HandGeometry.PalmSpan(m_ImageLandmarks));
+            var ratio = PinchGap.Measure(m_ImageLandmarks, m_Shape, ImageSize);
+            var closeRatio = PinchGap.CloseRatio;
             m_MinRatio = Mathf.Min(m_MinRatio, ratio);
             m_MaxRatio = Mathf.Max(m_MaxRatio, ratio);
             // No pinch starts while the hand turns over (HandTurnGate): edge-on, the fingertips meet in
             // the image too.
-            var turning = m_Turn.Update(PalmGesture.Facing(m_ImageLandmarks[PalmGesture.k_Wrist],
-                m_ImageLandmarks[PalmGesture.k_IndexKnuckle], m_ImageLandmarks[PalmGesture.k_PinkyKnuckle], RightHandScore >= 0.5f),
-                Time.unscaledTime);
-            if (turning && !m_Rule.IsPinched && ratio < k_CloseRatio)
+            var turning = m_Turn.Update(HandTurnGate.Side(m_ImageLandmarks), Time.unscaledTime);
+            if (turning && !m_Rule.IsPinched && ratio < closeRatio)
             {
                 Debug.Log($"[Pinch] Fingertips {ratio:F2} palm widths apart while the hand turned over; not a pinch");
-                ratio = k_CloseRatio;
+                ratio = closeRatio;
             }
-            var change = m_Rule.Update(true, ratio);
+            var change = m_Rule.Update(true, ratio, closeRatio);
             if (change == PinchRule.Change.Closed)
             {
                 m_Pinches++;
@@ -365,13 +380,30 @@ namespace CardboardXR.Hands
             return true;
         }
 
+        // This image shows no usable hand. One being followed is given a few more (HandGrace).
+        void Miss()
+        {
+            var was = m_Grace.Following;
+            var next = m_Grace.Miss(Time.unscaledTime);
+            if (next == HandGrace.Next.Lost)
+            {
+                if (was)
+                    m_Losses++;
+                Lose();
+                return;
+            }
+            m_Misses++;
+            // Without the wait between searches: the hand was there a moment ago.
+            if (next == HandGrace.Next.Search)
+                m_Region = null;
+            m_NextSearch = 0f;
+        }
+
         void Lose()
         {
-            if (m_Region != null)
-                m_Losses++;
             m_Region = null;
             m_Turn.Reset();
-            if (m_Rule.Update(false, 0f) == PinchRule.Change.Opened)
+            if (m_Rule.Update(false, 0f, PinchGap.CloseRatio) == PinchRule.Change.Opened)
                 PinchRouter.End();
             m_NextSearch = Time.unscaledTime + m_SearchInterval;
         }
@@ -510,9 +542,9 @@ namespace CardboardXR.Hands
                       $"{m_Frames / seconds:F1} analyzed, " +
                       $"detector {m_Detections} runs at {m_DetectMs / Mathf.Max(1, m_Detections):F0} ms, " +
                       $"landmarker {m_Landmarks} runs at {m_LandmarkMs / Mathf.Max(1, m_Landmarks):F0} ms (including waits); " +
-                      $"hand {(SeesHand ? "in view" : "not in view")}, {m_Losses} lost, {m_Pinches} pinches, " +
+                      $"hand {(SeesHand ? "in view" : "not in view")}, {m_Losses} lost, {m_Misses} poor images ridden out, {m_Pinches} pinches, " +
                       (float.IsPositiveInfinity(m_MinRatio) ? "no fingertips seen" : $"fingertip gap {m_MinRatio:F2}-{m_MaxRatio:F2} palm widths"));
-            m_Reads = m_Frames = m_Detections = m_Landmarks = m_Losses = m_Pinches = 0;
+            m_Reads = m_Frames = m_Detections = m_Landmarks = m_Losses = m_Misses = m_Pinches = 0;
             m_ReadMs = m_DetectMs = m_LandmarkMs = 0;
             m_MinRatio = float.PositiveInfinity;
             m_MaxRatio = 0f;
@@ -520,8 +552,10 @@ namespace CardboardXR.Hands
         }
     }
 
-    // When the fingertip gap makes a pinch: closing below PinchSensor.k_CloseRatio palm widths,
-    // opening above k_OpenRatio, and only for a hand seen in more than k_SteadyResults results in a row.
+    // When the fingertip gap (PinchGap) makes a pinch: closing below the user's limit
+    // (PinchGap.CloseRatio), only for a hand seen in more than k_SteadyResults results. It opens
+    // k_OpenBy wider than the fingers got, so they needn't spread wide between pinches, and on
+    // k_OpenResults results in a row, since a single one is often a glitch.
     public class PinchRule
     {
         public enum Change
@@ -531,37 +565,50 @@ namespace CardboardXR.Hands
             Opened,
         }
 
+        public const float k_OpenBy = 0.45f;
+        // Whatever the fingers got to, opening is at least and at most this much past the closing limit.
+        const float k_MinPast = 0.1f;
+        const float k_MaxPast = 0.3f;
+        public const int k_OpenResults = 2;
+
         int m_Seen;
+        int m_Opens;
+        float m_Closest;
 
         public bool IsPinched { get; private set; }
 
-        // One result: whether a hand was seen, and if so its fingertip gap in palm widths.
-        public Change Update(bool handSeen, float ratio)
+        // One result: whether there's a hand (false once it's lost, not for a miss), and if so its
+        // fingertip gap and the gap that closes a pinch, in palm widths.
+        public Change Update(bool hasHand, float gap, float closeRatio)
         {
-            if (!handSeen)
+            if (!hasHand)
             {
-                m_Seen = 0;
                 var was = IsPinched;
-                IsPinched = false;
+                Reset();
                 return was ? Change.Opened : Change.None;
             }
             m_Seen++;
-            if (!IsPinched && ratio < PinchSensor.k_CloseRatio && m_Seen > PinchSensor.k_SteadyResults)
+            if (!IsPinched)
             {
+                if (gap >= closeRatio || m_Seen <= PinchSensor.k_SteadyResults)
+                    return Change.None;
                 IsPinched = true;
+                m_Closest = gap;
+                m_Opens = 0;
                 return Change.Closed;
             }
-            if (IsPinched && ratio > PinchSensor.k_OpenRatio)
-            {
-                IsPinched = false;
-                return Change.Opened;
-            }
-            return Change.None;
+            m_Closest = Mathf.Min(m_Closest, gap);
+            m_Opens = gap > Mathf.Clamp(m_Closest + k_OpenBy, closeRatio + k_MinPast, closeRatio + k_MaxPast) ? m_Opens + 1 : 0;
+            if (m_Opens < k_OpenResults)
+                return Change.None;
+            IsPinched = false;
+            return Change.Opened;
         }
 
         public void Reset()
         {
             m_Seen = 0;
+            m_Opens = 0;
             IsPinched = false;
         }
     }
