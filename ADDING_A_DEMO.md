@@ -169,11 +169,11 @@ Put the logic that doesn't need a device in static, pure functions, as `RushRule
 Android build script runs every EditMode test before it builds.
 
 Then on a phone, start straight in the demo with its index in the catalog, from 0 (the demos
-already here are 0 to 4):
+already here are 0 to 5):
 
 ```sh
-zsh Tools/build_and_run.sh --ei demo 5        # Android
-zsh Tools/ios_build_and_run.sh --ei demo 5    # iOS
+zsh Tools/build_and_run.sh --ei demo 6        # Android
+zsh Tools/ios_build_and_run.sh --ei demo 6    # iOS
 ```
 
 Check:

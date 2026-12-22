@@ -1,9 +1,13 @@
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using CardboardXR.Demos;
 using CardboardXR.UI;
 using TMPro;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace ProjectBootstrap
 {
@@ -12,19 +16,124 @@ namespace ProjectBootstrap
     // the head's starting point. For reviewing
     // spacing, shapes, type and icons. Writes PNGs to the folder given after -previewPath.
     // Invoke with: -executeMethod ProjectBootstrap.UiPreview.Capture -previewPath <folder>
+    // That rebuilds Core and exits, so it's for a closed Editor. In an open one, CardboardXR > Preview UI
+    // (CaptureInEditor) pictures the settings panel, app library and YouTube panel without either.
     public static class UiPreview
     {
+        const string k_MenuPath = "CardboardXR/Preview UI";
+        const string k_DesktopFolder = "CardboardXR UI Preview";
+
+        // Not in play mode, where the panels would wake up and start running.
+        [MenuItem(k_MenuPath, true)]
+        static bool CanCaptureInEditor() => !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling;
+
+        // Writes PNGs to a folder on the Desktop, replacing the last ones. The open scenes stay open and
+        // unsaved changes stay unsaved: the panels are made in the active scene, since Unity makes
+        // objects nowhere else, but moved at once to a preview scene, which is closed when done.
+        [MenuItem(k_MenuPath)]
+        public static void CaptureInEditor()
+        {
+            if (!CanCaptureInEditor())
+            {
+                Debug.LogWarning("[UiPreview] Stop play mode and let scripts compile first");
+                return;
+            }
+            var folder = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.DesktopDirectory), k_DesktopFolder);
+            Directory.CreateDirectory(folder);
+            // Adds icons named since the icon font was made, as a build does; otherwise changes nothing.
+            MaterialAssets.Ensure();
+            var catalog = DemoScenes.CopyWithMissingEntries();
+            if (catalog == null)
+                return;
+
+            var active = SceneManager.GetActiveScene();
+            var before = new HashSet<GameObject>(active.GetRootGameObjects());
+            var preview = EditorSceneManager.NewPreviewScene();
+            void MoveNew()
+            {
+                foreach (var root in active.GetRootGameObjects())
+                {
+                    if (!before.Contains(root))
+                        SceneManager.MoveGameObjectToScene(root, preview);
+                }
+            }
+            try
+            {
+                var camera = PreviewCamera();
+                camera.enabled = false;
+                camera.scene = preview;
+                var (panel, library, core) = StereoBuilder.BuildPanelForPreview(catalog);
+                MoveNew();
+                RenderSettings(camera, preview, folder, panel, library);
+                var youTube = Demo("CardboardXR.Demos.YouTube.YouTubeDemo, CardboardXR.Demos.YouTube");
+                if (youTube != null)
+                {
+                    Set(youTube, "m_Core", core);
+                    Call(youTube, "BuildPanel");
+                    MoveNew();
+                    RenderYouTube(camera, preview, folder, youTube);
+                }
+                Debug.Log($"[UiPreview] Wrote previews to {folder}");
+            }
+            finally
+            {
+                // Whatever a failure left behind goes too.
+                MoveNew();
+                EditorSceneManager.ClosePreviewScene(preview);
+                Object.DestroyImmediate(catalog);
+            }
+        }
+
+        // The settings panel alone, then with each page of the app library above it.
+        static void RenderSettings(Camera camera, Scene scene, string folder, RectTransform panel, AppLibrary library)
+        {
+            var above = (RectTransform)panel.Find("App Library");
+            CardboardXR.Hands.SettingsSummoner.Place(panel, above, Vector3.zero, 0f);
+            Render(camera, Path.Combine(folder, "settings-bar.png"), -12f, 0f, scene);
+            library.Show(true);
+            for (var page = 0; page < library.PageCount; page++)
+            {
+                // Not by the arrow button: its click only works in play mode.
+                Call(library, "ShowPage", page);
+                Render(camera, Path.Combine(folder, $"app-library-{page + 1}.png"), -6f, 0f, scene);
+            }
+            panel.gameObject.SetActive(false);
+        }
+
+        // Where the demo puts it, before anything has been watched and with sample recent videos (not
+        // the ones saved on this computer).
+        static void RenderYouTube(Camera camera, Scene scene, string folder, Component youTube)
+        {
+            Call(youTube, "ShowRecents");
+            Render(camera, Path.Combine(folder, "youtube-first-run.png"), M3Theme.k_PanelPitch, 0f, scene);
+            var recents = Get(youTube, "m_Recents");
+            var videos = (List<CardboardXR.Demos.YouTube.YouTubeDemo.Video>)recents.GetType().GetField("Videos").GetValue(recents);
+            foreach (var title in new[]
+                     {
+                         "Sample video", "Another sample video, with a title long enough to be cut off at the end of its row", "A third sample",
+                     })
+                videos.Add(new CardboardXR.Demos.YouTube.YouTubeDemo.Video { Id = "sample", Title = title });
+            Call(youTube, "ShowRecents");
+            Render(camera, Path.Combine(folder, "youtube.png"), M3Theme.k_PanelPitch, 0f, scene);
+        }
+
+        static Camera PreviewCamera()
+        {
+            var camera = new GameObject("Preview Camera").AddComponent<Camera>();
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(0.1f, 0.1f, 0.12f);
+            camera.fieldOfView = 60f;
+            camera.nearClipPlane = 0.05f;
+            return camera;
+        }
+
         public static void Capture()
         {
             var folder = ArgumentAfter("-previewPath") ?? Path.Combine(Path.GetTempPath(), "cardboardxr-preview");
             Directory.CreateDirectory(folder);
             StereoBuilder.BuildScenes();
 
-            var camera = new GameObject("Preview Camera").AddComponent<Camera>();
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.1f, 0.1f, 0.12f);
-            camera.fieldOfView = 60f;
-            camera.nearClipPlane = 0.05f;
+            var camera = PreviewCamera();
 
             // The settings panel as SettingsSummoner opens it, below eye level, with the app library at
             // eye level above it, one app looked at.
@@ -202,7 +311,8 @@ namespace ProjectBootstrap
         const System.Reflection.BindingFlags k_Private = System.Reflection.BindingFlags.Instance |
                                                           System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
 
-        static void Call(Component target, string method) => target.GetType().GetMethod(method, k_Private).Invoke(target, null);
+        static void Call(Component target, string method, params object[] arguments) =>
+            target.GetType().GetMethod(method, k_Private).Invoke(target, arguments);
 
         static object Get(Component target, string field) => target.GetType().GetField(field, k_Private).GetValue(target);
 
@@ -218,10 +328,14 @@ namespace ProjectBootstrap
             return panel;
         }
 
-        static void Render(Camera camera, string path, float pitch, float yaw)
+        // The scene is for a preview scene, whose objects FindObjectsByType leaves out.
+        static void Render(Camera camera, string path, float pitch, float yaw, Scene? scene = null)
         {
             camera.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(-pitch, yaw, 0f));
-            foreach (var text in Object.FindObjectsByType<TMP_Text>(FindObjectsInactive.Exclude))
+            var texts = scene.HasValue
+                ? scene.Value.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<TMP_Text>())
+                : Object.FindObjectsByType<TMP_Text>(FindObjectsInactive.Exclude);
+            foreach (var text in texts)
                 text.ForceMeshUpdate();
             Canvas.ForceUpdateCanvases();
             // A landscape phone's shape.

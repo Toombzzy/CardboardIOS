@@ -966,6 +966,34 @@ namespace ProjectBootstrap
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        // Only the settings panel and app library, built by the same code as Core's, in the active scene
+        // and with nothing saved: for UiPreview, which moves them out of it. The parts of Core that the
+        // buttons call are there but not set up, so this is for looking at, not for playing. Scan Room
+        // shows, as in 6DoF.
+        internal static (RectTransform panel, AppLibrary library, CoreServices core) BuildPanelForPreview(DemoCatalog catalog)
+        {
+            var fusion = new GameObject("Head").AddComponent<HeadPoseFusion>();
+            var origin = new GameObject("XR Origin");
+            var passthrough = origin.AddComponent<PassthroughController>();
+            var boundary = origin.AddComponent<RoomBoundary>();
+            var demosObject = new GameObject("Demos");
+            var demos = demosObject.AddComponent<DemoManager>();
+            var serializedDemos = new SerializedObject(demos);
+            serializedDemos.FindProperty("m_Catalog").objectReferenceValue = catalog;
+            serializedDemos.ApplyModifiedPropertiesWithoutUndo();
+            var core = demosObject.AddComponent<CoreServices>();
+            var serializedCore = new SerializedObject(core);
+            serializedCore.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            serializedCore.ApplyModifiedPropertiesWithoutUndo();
+
+            var (toolbar, panel) = BuildToolbar(fusion, passthrough, demos);
+            toolbar[4] = ToolbarItem(panel, "Scan", "radar", "Scan Room", boundary.ToggleScan);
+            ArrangeToolbar(panel, toolbar);
+            var settings = BuildSettings(origin, fusion, panel);
+            BuildLibrary(panel, demos, settings, toolbar[0], catalog);
+            return (panel, demos.GetComponent<AppLibrary>(), core);
+        }
+
         // Orders the items into their groups, with a divider before each group after the first.
         static void ArrangeToolbar(RectTransform panel, M3Button[] items)
         {

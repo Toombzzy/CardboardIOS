@@ -28,6 +28,19 @@ MonoBehaviour:
       ScanSurfaces: 1
       KeepPlacedObjects: 0
       HideCorePanel: 0
+  - Id: youtube
+    Title: YouTube
+    Description: Watch YouTube on a big screen. Pick a recent video by looking and pinching, or take the phone out to find a new one.
+    Tagline: YouTube on a big screen in front of you
+    Icon: play_arrow
+    Tint: {r: 0.72, g: 0.16, b: 0.16, a: 1}
+    ScenePath: Assets/_Project/Demos/YouTube/YouTube.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 2
+      Hands: 2
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
   - Id: video
     Title: 360 Video
     Description: Watch 360 and VR180 videos, 2D or 3D, all around you. Tap the video for the controls. Plays videos copied to the phone or linked from Google Drive.

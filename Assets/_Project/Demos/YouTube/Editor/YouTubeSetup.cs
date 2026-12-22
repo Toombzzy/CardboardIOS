@@ -13,7 +13,8 @@ namespace ProjectBootstrap
     class YouTubeSetup : DemoSetup
     {
         public override string Name => "YouTube";
-        public override int Order => 60;
+        // After Cube Sandbox (10), on the app library's first page.
+        public override int Order => 15;
 
         public override DemoCatalog.Entry Entry => new()
         {

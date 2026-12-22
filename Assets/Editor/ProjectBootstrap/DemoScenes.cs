@@ -126,11 +126,33 @@ namespace ProjectBootstrap
             return catalog;
         }
 
+        // The catalog as the next build will have it, as a copy in memory: the asset isn't changed. For
+        // UiPreview, which destroys it when done. Null if a demo's setup is wrong.
+        internal static DemoCatalog CopyWithMissingEntries()
+        {
+            var setups = FindSetups();
+            if (setups == null)
+                return null;
+            var asset = AssetDatabase.LoadAssetAtPath<DemoCatalog>(CatalogPath);
+            var copy = asset != null ? Object.Instantiate(asset) : ScriptableObject.CreateInstance<DemoCatalog>();
+            copy.hideFlags = HideFlags.HideAndDontSave;
+            foreach (var setup in setups)
+                AddEntry(copy, setup);
+            return copy;
+        }
+
         static void EnsureEntry(DemoCatalog catalog, DemoSetup setup)
+        {
+            if (AddEntry(catalog, setup))
+                Debug.Log($"[DemoScenes] Added {setup.Entry.Id} to the catalog");
+        }
+
+        // False if the catalog already has it.
+        static bool AddEntry(DemoCatalog catalog, DemoSetup setup)
         {
             var source = setup.Entry;
             if (catalog.IndexOf(source.Id) >= 0)
-                return;
+                return false;
             var serialized = new SerializedObject(catalog);
             var demos = serialized.FindProperty("m_Demos");
             demos.arraySize++;
@@ -150,7 +172,7 @@ namespace ProjectBootstrap
             needs.FindPropertyRelative("ScanSurfaces").boolValue = requirements.ScanSurfaces;
             needs.FindPropertyRelative("KeepPlacedObjects").boolValue = requirements.KeepPlacedObjects;
             serialized.ApplyModifiedPropertiesWithoutUndo();
-            Debug.Log($"[DemoScenes] Added {source.Id} to the catalog");
+            return true;
         }
 
         static void EnsureScene(DemoSetup setup)
