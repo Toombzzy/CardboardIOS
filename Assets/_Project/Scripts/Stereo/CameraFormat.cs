@@ -1,0 +1,110 @@
+using System;
+using Unity.Collections;
+using UnityEngine;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+
+namespace CardboardXR.Stereo
+{
+    // Picks the AR camera's image format: the tallest-shaped one, 4:3 where the phone has it, at the
+    // usual 1920-wide size. A 16:9 format is the same picture with its top and bottom cut off, which
+    // is where a raised hand leaves the view and where passthrough's window ends. ARKit's formats
+    // for the rear camera are all on one lens, the main wide camera, so this doesn't change lenses.
+    // The choice is made once an image has arrived, and again if the session goes back to its default.
+    // Put it on the AR camera. Logs [Camera].
+    [RequireComponent(typeof(ARCameraManager))]
+    public class CameraFormat : MonoBehaviour
+    {
+        const float k_CheckSeconds = 1f;
+        // Larger images cost more to convert for the hand models, which scale them down anyway.
+        const int k_MaxWidth = 1920;
+        const int k_MinWidth = 1280;
+        const int k_MinFps = 30;
+        // A format the session keeps refusing isn't asked for forever.
+        const int k_MaxTries = 3;
+
+        ARCameraManager m_Manager;
+        float m_NextCheck;
+        int m_Tries;
+        bool m_Logged;
+
+        void Awake() => m_Manager = GetComponent<ARCameraManager>();
+
+        void OnEnable()
+        {
+            if (Application.platform == RuntimePlatform.IPhonePlayer)
+                m_Manager.frameReceived += OnFrame;
+        }
+
+        void OnDisable() => m_Manager.frameReceived -= OnFrame;
+
+        void OnFrame(ARCameraFrameEventArgs args)
+        {
+            if (m_Tries >= k_MaxTries || Time.unscaledTime < m_NextCheck)
+                return;
+            m_NextCheck = Time.unscaledTime + k_CheckSeconds;
+            try
+            {
+                Choose();
+            }
+            catch (Exception e)
+            {
+                m_Tries = k_MaxTries;
+                Debug.LogWarning($"[Camera] Keeping the default format: {e.Message}");
+            }
+        }
+
+        void Choose()
+        {
+            var current = m_Manager.currentConfiguration;
+            if (!current.HasValue)
+                return;
+            using var formats = m_Manager.GetConfigurations(Allocator.Temp);
+            if (!formats.IsCreated || formats.Length == 0)
+                return;
+
+            var best = current.Value;
+            foreach (var format in formats)
+            {
+                if (IsBetter(format.resolution, format.framerate ?? 0, best.resolution, best.framerate ?? 0))
+                    best = format;
+            }
+            if (!m_Logged)
+            {
+                m_Logged = true;
+                foreach (var format in formats)
+                    Debug.Log($"[Camera] Offers {format.width}x{format.height} at {format.framerate} fps");
+                Debug.Log($"[Camera] Started with {current.Value.width}x{current.Value.height} at {current.Value.framerate} fps");
+            }
+            if (best == current.Value)
+            {
+                m_Tries = 0;
+                return;
+            }
+            m_Tries++;
+            Debug.Log($"[Camera] Switching to {best.width}x{best.height} at {best.framerate} fps");
+            m_Manager.currentConfiguration = best;
+        }
+
+        // Whether one format suits passthrough and the hands better than another: of a usable size
+        // and rate first, then the taller shape, then the faster rate, then the larger image.
+        public static bool IsBetter(Vector2Int size, int fps, Vector2Int thanSize, int thanFps)
+        {
+            var usable = IsUsable(size, fps);
+            if (usable != IsUsable(thanSize, thanFps))
+                return usable;
+            if (!usable)
+                return false;
+            var shape = (float)size.y / size.x;
+            var thanShape = (float)thanSize.y / thanSize.x;
+            if (Mathf.Abs(shape - thanShape) > 0.01f)
+                return shape > thanShape;
+            if (fps != thanFps)
+                return fps > thanFps;
+            return size.x > thanSize.x;
+        }
+
+        static bool IsUsable(Vector2Int size, int fps) =>
+            size.x >= k_MinWidth && size.x <= k_MaxWidth && size.y > 0 && fps >= k_MinFps;
+    }
+}

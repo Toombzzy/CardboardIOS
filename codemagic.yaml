@@ -1,6 +1,7 @@
 workflows:
   ipa:
     name: CardboardXR ipa
+    # mac_mini_m2 is free (500 minutes a month) but can queue; mac_mini_m4 is paid and usually quicker.
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -9,10 +10,11 @@ workflows:
       - name: Get the finished Unity build
         script: |
           set -e
-          curl -fL -o project.zip https://github.com/Toombzzy/CardboardIOS/releases/download/xcode-build/project.zip
+          curl -fL -o project.zip "https://github.com/Toombzzy/CardboardIOS/releases/download/xcode-build/project.zip"
           mkdir -p Builds/iOS
           unzip -q project.zip -d Builds/iOS
           chmod -R +x Builds/iOS
+          cat Builds/iOS/BUILD_COMMIT.txt || true
       - name: Build the app
         script: |
           set -e
@@ -25,6 +27,8 @@ workflows:
           set -e
           mkdir Payload
           cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
+          # A leftover copy of Unity's static library, which iPhones refuse after re-signing (0xe8008001).
+          rm -rf Payload/*.app/Frameworks/UnityRuntime.framework
           zip -qry CardboardXR.ipa Payload
     artifacts:
       - CardboardXR.ipa

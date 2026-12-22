@@ -176,13 +176,17 @@ namespace CardboardXR.Hands
         bool StartCamera()
         {
             string name = null;
+            // The main wide camera by name. The iPhone also lists its lenses joined into one camera
+            // ("Back Triple Camera"), which changes lens by itself when a hand comes near.
+            var best = int.MinValue;
             foreach (var device in WebCamTexture.devices)
             {
-                if (!device.isFrontFacing)
-                {
-                    name = device.name;
-                    break;
-                }
+                Debug.Log($"[Pinch] Camera \"{device.name}\": {device.kind}, {(device.isFrontFacing ? "front" : "rear")}");
+                var score = RateCamera(device.name, device.kind);
+                if (device.isFrontFacing || score <= best)
+                    continue;
+                best = score;
+                name = device.name;
             }
             if (name == null)
             {
@@ -190,11 +194,20 @@ namespace CardboardXR.Hands
                 enabled = false;
                 return false;
             }
+            Debug.Log($"[Pinch] Using \"{name}\"");
             m_Camera = new WebCamTexture(name, m_CameraSize.x, m_CameraSize.y, m_CameraFps);
             m_Camera.Play();
             m_LastFrameTime = Time.unscaledTime;
             m_CheckedFormat = false;
             return true;
+        }
+
+        // Higher for a camera that is one wide lens, lowest for several joined into one.
+        public static int RateCamera(string name, WebCamKind kind)
+        {
+            if (name.Contains("Dual") || name.Contains("Triple"))
+                return 0;
+            return kind == WebCamKind.WideAngle ? 2 : 1;
         }
 
         void Setup()

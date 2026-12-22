@@ -24,6 +24,8 @@ Shader "CardboardXR/Passthrough"
             Name "Passthrough"
             Tags { "LightMode" = "UniversalForward" }
 
+            // The edges fade into the remembered room behind (RoomMemory).
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             Cull Off
             ZWrite Off
             ZTest Always
@@ -63,7 +65,9 @@ Shader "CardboardXR/Passthrough"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                return half4(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb, 1.0);
+                float2 inside = min(input.uv, 1.0 - input.uv);
+                half alpha = smoothstep(0.0, 0.06, min(inside.x, inside.y));
+                return half4(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb, alpha);
             }
             ENDHLSL
         }

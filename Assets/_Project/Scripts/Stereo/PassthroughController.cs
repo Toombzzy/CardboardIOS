@@ -10,7 +10,7 @@ namespace CardboardXR.Stereo
     // background material into a texture, with its display transform widened so the texture holds
     // the whole camera image instead of the screen-shaped crop ARCore shows. A screen quad in front
     // of the AR camera shows it to both eyes at the angle the camera saw it, so the room appears at
-    // true scale. The AR camera's pose driver moves it only with each new ARCore pose, which comes
+    // true scale, with what the camera saw earlier around it (RoomMemory). The AR camera's pose driver moves it only with each new ARCore pose, which comes
     // with each new image, so the picture stays fixed to the room as the head turns and only its
     // edges trail. The camera sees less than a Cardboard eye, so the image is a window with a dark
     // border. Passthrough needs 6DoF, since ARCore must run, and hides the virtual environment (every
@@ -45,7 +45,9 @@ namespace CardboardXR.Stereo
         [Tooltip("How far in front of the camera the image is shown without a focus. It's one flat image, so everything in it appears at this depth.")]
         [SerializeField] float m_Distance = 2f;
         [Tooltip("Height of the passthrough texture in pixels; its width follows the camera image's shape.")]
-        [SerializeField] int m_TextureHeight = 720;
+        [SerializeField] int m_TextureHeight = 1080;
+        [Tooltip("Optional: shows what the camera saw earlier around the live image.")]
+        [SerializeField] RoomMemory m_Memory;
 
         ARCameraManager m_CameraManager;
         TrackedPoseDriver m_PoseDriver;
@@ -62,6 +64,8 @@ namespace CardboardXR.Stereo
         Vector2 m_FrustumCenter;
         Vector2 m_FrustumSize;
         bool m_HasImage;
+        // An image arrived this frame that the room memory hasn't taken.
+        bool m_NewImage;
         float? m_FocusDistance;
         float m_ShownDistance;
 
@@ -142,6 +146,9 @@ namespace CardboardXR.Stereo
                 m_Rig.MonoEyes = on;
             // Shown once the first image has arrived.
             m_Screen.enabled = on && m_HasImage;
+            m_NewImage = false;
+            if (m_Memory != null)
+                m_Memory.Show(on);
             VirtualEnvironment.SetAllHidden(on);
             if (m_Toggle != null)
                 m_Toggle.Selected = on;
@@ -180,6 +187,7 @@ namespace CardboardXR.Stereo
             m_FrustumCenter = new Vector2(
                 (min.x + max.x - 1f + projection.m02) / projection.m00,
                 (min.y + max.y - 1f + projection.m12) / projection.m11);
+            m_NewImage = true;
             if (m_HasImage)
                 return;
 
@@ -382,6 +390,12 @@ namespace CardboardXR.Stereo
             var screen = m_Screen.transform;
             screen.SetLocalPositionAndRotation(new Vector3(m_FrustumCenter.x * d, m_FrustumCenter.y * d, d), Quaternion.identity);
             screen.localScale = new Vector3(m_FrustumSize.x * d, m_FrustumSize.y * d, 1f);
+
+            // Here rather than as the image arrives, when the AR camera may not have its pose yet.
+            // A focus means a hand is in the image.
+            if (m_NewImage && m_Memory != null)
+                m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, m_FocusDistance.HasValue);
+            m_NewImage = false;
         }
     }
 }

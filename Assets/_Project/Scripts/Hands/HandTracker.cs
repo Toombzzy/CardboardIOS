@@ -111,7 +111,7 @@ namespace CardboardXR.Hands
         [Tooltip("Camera images are scaled down to at most this width for the models.")]
         [SerializeField] int m_MaxImageWidth = 640;
         [Tooltip("While no hand is tracked, the palm detector runs at most this often, in seconds.")]
-        [SerializeField] float m_SearchInterval = 0.5f;
+        [SerializeField] float m_SearchInterval = 0.2f;
         [Tooltip("While a hand is tracked, the landmarker runs at most this often, in seconds; 0 runs it on every image.")]
         [SerializeField] float m_TrackInterval;
         [SerializeField, Range(0f, 1f)] float m_MinPalmScore = 0.5f;

@@ -43,6 +43,8 @@ namespace ProjectBootstrap
         const string ReticleShaderPath = "Assets/_Project/Shaders/Reticle.shader";
         const string BoundaryShaderPath = "Assets/_Project/Shaders/Boundary.shader";
         const string PassthroughShaderPath = "Assets/_Project/Shaders/Passthrough.shader";
+        const string RoomMemoryShaderPath = "Assets/_Project/Shaders/RoomMemory.shader";
+        const string RoomMemoryPaintShaderPath = "Assets/_Project/Shaders/RoomMemoryPaint.shader";
         const string ShadowCatcherShaderPath = "Assets/_Project/Shaders/ShadowCatcher.shader";
         const string LitShaderName = "Universal Render Pipeline/Simple Lit";
         // Shadows only matter near the user, on the surfaces in reach; a short distance keeps the
@@ -243,6 +245,8 @@ namespace ProjectBootstrap
             var reticleShader = AssetDatabase.LoadAssetAtPath<Shader>(ReticleShaderPath);
             var boundaryShader = AssetDatabase.LoadAssetAtPath<Shader>(BoundaryShaderPath);
             var passthroughShader = AssetDatabase.LoadAssetAtPath<Shader>(PassthroughShaderPath);
+            var memoryShader = AssetDatabase.LoadAssetAtPath<Shader>(RoomMemoryShaderPath);
+            var memoryPaintShader = AssetDatabase.LoadAssetAtPath<Shader>(RoomMemoryPaintShaderPath);
             var unlit = Shader.Find(UnlitShaderName);
             var catalog = AssetDatabase.LoadAssetAtPath<DemoCatalog>(DemoScenes.CatalogPath);
             if (catalog == null)
@@ -251,10 +255,10 @@ namespace ProjectBootstrap
                 EditorApplication.Exit(1);
                 return null;
             }
-            if (distortionShader == null || reticleShader == null || boundaryShader == null || passthroughShader == null || unlit == null)
+            if (distortionShader == null || reticleShader == null || boundaryShader == null || passthroughShader == null || memoryShader == null || memoryPaintShader == null || unlit == null)
             {
                 Debug.LogError($"[StereoBuilder] Missing shader: {DistortionShaderPath}, {ReticleShaderPath}, " +
-                               $"{BoundaryShaderPath}, {PassthroughShaderPath} or {UnlitShaderName}.");
+                               $"{BoundaryShaderPath}, {PassthroughShaderPath}, {RoomMemoryShaderPath}, {RoomMemoryPaintShaderPath} or {UnlitShaderName}.");
                 EditorApplication.Exit(1);
                 return null;
             }
@@ -300,6 +304,7 @@ namespace ProjectBootstrap
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
             BuildArDebugView(origin, rig, fusion, boundary, arCamera, arViewOnly);
             BuildPassthrough(passthrough, fusion, rig, arCamera, passthroughToggle, passthroughShader);
+            BuildRoomMemory(passthrough, head.transform, arCamera, memoryShader, memoryPaintShader);
             BuildLighting(origin, fusion, passthrough, arCamera);
             BuildDemos(demosObject, demos, catalog, fusion, rig, passthrough, boundary, origin, settings);
 
@@ -334,6 +339,7 @@ namespace ProjectBootstrap
             origin.Camera = arCamera;
             var cameraManager = arCameraObject.AddComponent<ARCameraManager>();
             cameraManager.enabled = false;
+            arCameraObject.AddComponent<CameraFormat>();
 
             // For ArDebugView: the camera feed, the device's pose, and only the detected surfaces.
             arCamera.cullingMask = 1 << BoundaryLayer;
@@ -702,6 +708,34 @@ namespace ProjectBootstrap
             serialized.FindProperty("m_Screen").objectReferenceValue = screenRenderer;
             serialized.FindProperty("m_Toggle").objectReferenceValue = toggle;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // What the camera saw earlier, on a cube around the eyes behind the live image. It's beside the
+        // AR camera, not in it, so its axes are the AR session's.
+        static void BuildRoomMemory(PassthroughController passthrough, Transform head, Camera arCamera,
+            Shader shader, Shader paintShader)
+        {
+            const float size = 100f;
+            var material = SaveAsset(new Material(shader) { name = "Room Memory" }, $"{GeneratedFolder}/Room Memory.mat");
+            var paint = SaveAsset(new Material(paintShader) { name = "Room Memory Paint" }, $"{GeneratedFolder}/Room Memory Paint.mat");
+            var surround = CreatePrimitive(PrimitiveType.Cube, "Room Memory", arCamera.transform.parent, material);
+            surround.layer = PassthroughLayer;
+            surround.transform.localScale = Vector3.one * size;
+            var surroundRenderer = surround.GetComponent<MeshRenderer>();
+            surroundRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            surroundRenderer.receiveShadows = false;
+            surroundRenderer.enabled = false;
+
+            var memory = passthrough.gameObject.AddComponent<RoomMemory>();
+            var serialized = new SerializedObject(memory);
+            serialized.FindProperty("m_Surround").objectReferenceValue = surroundRenderer;
+            serialized.FindProperty("m_PaintMaterial").objectReferenceValue = paint;
+            serialized.FindProperty("m_Head").objectReferenceValue = head;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            var serializedPassthrough = new SerializedObject(passthrough);
+            serializedPassthrough.FindProperty("m_Memory").objectReferenceValue = memory;
+            serializedPassthrough.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // Why a pinch isn't registering, when it isn't: an M3 plain tooltip under the reticle, held with

@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>YouTube VR</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="YouTube VR">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#0b0c0f;color:#eceef2;font:17px/1.45 -apple-system,system-ui,sans-serif;overscroll-behavior:none}
+[hidden]{display:none!important}
+#setup{max-width:560px;margin:auto;padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) 40px max(20px,env(safe-area-inset-left))}
+h1{font-size:26px;margin-bottom:4px}
+p{color:#a3a9b6;margin-bottom:16px}
+label{display:block;margin:16px 0 6px}
+input[type=text]{width:100%;font-size:17px;padding:13px;border-radius:10px;border:1px solid #3a3f4b;background:#15171d;color:inherit}
+input[type=range]{width:100%;accent-color:#6fd3e8}
+.big{width:100%;margin-top:18px;padding:15px;border:0;border-radius:10px;background:#6fd3e8;color:#08222a;font:600 18px system-ui}
+#error{color:#ffb4a5;margin-top:12px;min-height:1.4em}
+#recent button{display:block;width:100%;text-align:left;margin-top:8px;padding:12px;border-radius:10px;border:1px solid #2a2e38;background:none;color:inherit;font-size:16px}
+#vr{position:fixed;inset:0;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.eye{position:absolute;top:0;bottom:0;width:50%;overflow:hidden;background:#050608}
+.eye.l{left:0}.eye.r{right:0}
+.world{position:absolute;top:50%;width:0;height:0;transform-style:preserve-3d}
+.obj{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
+.screen{position:absolute;width:960px;height:540px;left:-480px;top:-270px;background:#000}
+.screen iframe,.screen>div{width:100%;height:100%;border:0;display:block}
+.panel{position:absolute;width:960px;height:120px;left:-480px;top:-60px;display:flex;gap:12px}
+.panel div{flex:1;border-radius:18px;background:#1a1d25;color:#eceef2;font:600 30px system-ui;display:flex;align-items:center;justify-content:center;text-align:center;position:relative;overflow:hidden}
+.panel div i{position:absolute;left:0;bottom:0;height:10px;width:0;background:#6fd3e8}
+.panel div.on{background:#303644}
+.dot{position:absolute;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #0008;pointer-events:none;opacity:0}
+.near .dot,.menu .dot{opacity:1}
+.hand .dot{background:#7fd4ff}
+#vr.inapp:not(.menu) .panel{visibility:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#hint{position:absolute;bottom:14px;left:0;width:50%;text-align:center;font-size:15px;pointer-events:none;text-shadow:0 1px 3px #000}
+#quit{position:absolute;top:12px;right:max(16px,env(safe-area-inset-right));padding:10px 16px;border:0;border-radius:10px;background:#1a1d25;color:#eceef2;font-size:16px}
+#turn{position:fixed;inset:0;background:#0b0c0f;display:none;align-items:center;justify-content:center;font-size:22px;text-align:center;padding:30px}
+@media (orientation:portrait){#vr:not([hidden])~#turn{display:flex}}
+</style>
+</head>
+<body>
+<main id="setup">
+  <h1>YouTube VR</h1>
+  <p>In YouTube, tap Share, then Copy link, and paste it here.</p>
+  <input id="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="YouTube link" aria-label="YouTube link">
+  <button class="big" id="go">Watch in VR</button>
+  <div id="error" role="alert"></div>
+  <label for="ild">Lens spacing: <span id="ildv"></span> mm</label>
+  <input id="ild" type="range" min="54" max="72" step="1">
+  <label for="size">Screen size: <span id="sizev"></span>°</label>
+  <input id="size" type="range" min="35" max="80" step="5">
+  <div id="recent"></div>
+</main>
+<div id="vr" hidden>
+  <div class="eye l"><div class="world"><div class="obj so"><div class="screen"><div id="pl"></div></div></div><div class="obj po"><div class="panel"></div></div></div><canvas></canvas><div class="dot"></div></div>
+  <div class="eye r"><div class="world"><div class="obj so"><div class="screen"><div id="pr"></div></div></div><div class="obj po"><div class="panel"></div></div></div><canvas></canvas><div class="dot"></div></div>
+  <button id="quit" aria-label="Close">Close</button>
+  <div id="hint">Tap play on this video, then put the phone in</div>
+</div>
+<div id="turn">Turn your phone sideways</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), all = s => [...document.querySelectorAll(s)];
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem("ytvr." + k)); return v ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("ytvr." + k, JSON.stringify(v)); } catch {} },
+};
+// Set by the app (CardboardXRYouTube.mm) before the page loads: the lenses and the screen, in mm. Without
+// it this is an ordinary web page with its own first screen.
+const native = window.ytvrNative || null;
+const cfg = { ild: native ? native.ild : store.get("ild", 63), size: store.get("size", 60) };
+
+// ---------- setup screen ----------
+function videoId(text) {
+  text = text.trim();
+  if (/^[\w-]{11}$/.test(text)) return text;
+  const found = text.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed|v)\/)([\w-]{11})(?![\w-])/);
+  return found ? found[1] : null;
+}
+for (const k of ["ild", "size"]) {
+  const show = () => { $(k + "v").textContent = cfg[k]; };
+  $(k).value = cfg[k]; show();
+  $(k).oninput = () => { cfg[k] = +$(k).value; store.set(k, cfg[k]); show(); };
+}
+function showRecent() {
+  const box = $("recent"), list = store.get("recent", []);
+  box.textContent = "";
+  if (list.length) box.append(Object.assign(document.createElement("label"), { textContent: "Recent" }));
+  for (const v of list) {
+    const b = Object.assign(document.createElement("button"), { textContent: v.title || v.id });
+    b.onclick = () => start(v.id);
+    box.append(b);
+  }
+}
+function remember(id, title) {
+  store.set("recent", [{ id, title }, ...store.get("recent", []).filter(v => v.id !== id)].slice(0, 6));
+}
+$("go").onclick = () => {
+  const id = videoId($("link").value);
+  if (id) start(id); else $("error").textContent = "That doesn't look like a YouTube video link.";
+};
+const asked = videoId(location.search);
+if (asked) $("link").value = "https://youtu.be/" + asked;
+showRecent();
+if (native) $("setup").hidden = true;
+
+// ---------- head tracking ----------
+// Matrices are 3x3, row by row, for a head looking along -z with y up.
+const mul = (a, b) => a.map((_, i) => { const r = i / 3 | 0, c = i % 3; return a[r*3]*b[c] + a[r*3+1]*b[c+3] + a[r*3+2]*b[c+6]; });
+const transpose = m => [m[0],m[3],m[6],m[1],m[4],m[7],m[2],m[5],m[8]];
+const rotX = a => [1,0,0, 0,Math.cos(a),-Math.sin(a), 0,Math.sin(a),Math.cos(a)];
+const rotY = a => [Math.cos(a),0,Math.sin(a), 0,1,0, -Math.sin(a),0,Math.cos(a)];
+const rotZ = a => [Math.cos(a),-Math.sin(a),0, Math.sin(a),Math.cos(a),0, 0,0,1];
+const RAD = Math.PI / 180;
+function headMatrix(alpha, beta, gamma, screenAngle) {
+  // The phone's turn from flat on a table, stood upright, then the screen's own rotation.
+  const phone = mul(rotY(alpha * RAD), mul(rotX(beta * RAD), rotZ(-gamma * RAD)));
+  return mul(mul(phone, rotX(-Math.PI / 2)), rotZ(-screenAngle * RAD));
+}
+const yawOf = m => Math.atan2(m[2], m[8]);   // of the direction looked in, -z
+let raw = null, center = null, head = rotX(0);
+function onOrientation(e) {
+  if (e.alpha == null) return;
+  raw = headMatrix(e.alpha, e.beta, e.gamma, screen.orientation?.angle ?? window.orientation ?? 0);
+  if (center == null) center = yawOf(raw);
+  head = mul(rotY(-center), raw);
+}
+// The app sends the phone's rotation itself: three rows, from the phone to a level room with z up.
+window.nativeHead = (w, screenAngle) => {
+  raw = mul(mul(rotX(-Math.PI / 2), w), rotZ(-screenAngle * RAD));
+  if (center == null) center = yawOf(raw);
+  head = mul(rotY(-center), raw);
+};
+const recenter = () => { if (raw) center = yawOf(raw); };
+
+// ---------- players ----------
+let left = null, right = null, playing = false, current = null, apiReady = null;
+const YTS = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 };
+function loadApi() {
+  return apiReady ??= new Promise((ok, fail) => {
+    window.onYouTubeIframeAPIReady = ok;
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.onerror = () => { apiReady = null; fail(new Error("Couldn't reach YouTube. Check your connection.")); };
+    document.head.append(s);
+  });
+}
+const reasons = { 2: "That video link isn't valid.", 100: "That video is private or was removed.",
+  101: "The owner doesn't allow this video outside YouTube.", 150: "The owner doesn't allow this video outside YouTube.",
+  153: "YouTube refused the player. Open this page from its https address." };
+function makePlayer(id, video, mute, events) {
+  return new YT.Player(id, { width: 960, height: 540, videoId: video, host: "https://www.youtube.com",
+    playerVars: { playsinline: 1, controls: mute ? 0 : 1, rel: 0, fs: 0, disablekb: 1, mute: mute ? 1 : 0, origin: location.origin }, events });
+}
+async function start(id) {
+  $("error").textContent = "";
+  // iPhones only ask for motion access straight from a tap, so this comes before anything slow.
+  try {
+    if (!native && typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission &&
+        await DeviceOrientationEvent.requestPermission() !== "granted")
+      throw new Error("Head tracking needs motion access. Close this page fully, open it again and tap Allow.");
+    if (!native) addEventListener("deviceorientation", onOrientation);
+    await loadApi();
+  } catch (e) { failed(e.message); return; }
+  current = id; center = null; playing = false; drifts = []; normalAt = 0;
+  $("setup").hidden = true; $("vr").hidden = false; $("hint").hidden = false; $("quit").hidden = false;
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  navigator.wakeLock?.request("screen").catch(() => {});
+  const onError = e => failed(reasons[e.data] || `YouTube couldn't play that (error ${e.data}).`);
+  // The left one has the sound. An iPhone only lets it start from a tap on the player itself; the
+  // right one is muted, which may be started from here.
+  // In the app it starts by itself, once the right one is there to be started with it.
+  let waiting = 2;
+  const ready = () => { if (--waiting === 0 && native) left.playVideo(); };
+  left = makePlayer("pl", id, false, { onError, onStateChange: e => onLeft(e.data), onReady: ready });
+  right = makePlayer("pr", id, true, { onError, onReady: e => { e.target.mute(); ready(); } });
+  $("vr").classList.toggle("inapp", !!native); showMenu(false); hand = null;
+  layout(); label(); requestAnimationFrame(frame);
+}
+function failed(message) {
+  stop();
+  if (native) tellApp({ error: message }); else $("error").textContent = message;
+}
+const tellApp = message => window.webkit?.messageHandlers?.vr?.postMessage(message);
+function onLeft(state) {
+  if (!right?.playVideo) return;
+  if (state === YTS.PLAYING) {
+    if (!$("hint").hidden) {
+      $("hint").hidden = $("quit").hidden = true; recenter();
+      // From here taps go to the page: a viewer's button taps the screen anywhere.
+      all(".screen iframe").forEach(f => f.style.pointerEvents = "none");
+      const title = left.getVideoData?.().title || "";
+      remember(current, title);
+      if (native) tellApp({ playing: current, title });
+    }
+    playing = true; right.mute(); right.playVideo();
+  } else if (state === YTS.PAUSED || state === YTS.ENDED) { playing = false; right.pauseVideo(); }
+  else if (state === YTS.BUFFERING) right.pauseVideo();
+  label();
+}
+function stop() {
+  for (const [p, id] of [[left, "pl"], [right, "pr"]]) {
+    try { p?.destroy(); } catch {}
+    if (!$(id)) continue;
+    const fresh = Object.assign(document.createElement("div"), { id });
+    $(id).replaceWith(fresh);
+  }
+  for (const [i, id] of ["pl", "pr"].entries())
+    if (!$(id)) all(".screen")[i].replaceChildren(Object.assign(document.createElement("div"), { id }));
+  left = right = null; playing = false;
+  removeEventListener("deviceorientation", onOrientation);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("vr").hidden = true; $("setup").hidden = !!native; showRecent();
+}
+// Keeps the silent copy with the one that has the sound: a jump when it's far off, otherwise a
+// little faster or slower until it's back. The middle of several readings, since each one is rough.
+let drifts = [], settle = 0, normalAt = 0;
+function sync() {
+  if (!playing || !right?.getCurrentTime || !left?.getCurrentTime) return;
+  const now = performance.now(), state = right.getPlayerState();
+  if (state === YTS.PAUSED) right.playVideo();
+  if (normalAt && now >= normalAt) { right.setPlaybackRate(1); normalAt = 0; settle = now + 700; }
+  if (state !== YTS.PLAYING || normalAt || now < settle) return;
+  drifts.push(right.getCurrentTime() - left.getCurrentTime());
+  if (drifts.length < 5) return;
+  const drift = drifts.sort((a, b) => a - b)[2];
+  drifts = [];
+  if (Math.abs(drift) > 1) { right.seekTo(left.getCurrentTime() + 0.3, true); settle = now + 2500; }
+  else if (Math.abs(drift) > 0.05) {
+    // A quarter faster or slower makes up a quarter of a second each second.
+    right.setPlaybackRate(drift > 0 ? 0.75 : 1.25);
+    normalAt = now + Math.abs(drift) / 0.25 * 1000;
+  }
+}
+setInterval(sync, 200);
+
+// ---------- the view ----------
+const DISTANCE = 300;             // 100 units to a meter
+const EYE_TO_SCREEN_MM = native ? native.lens : 40;      // the lenses' distance from the phone, in a Cardboard viewer
+const PHONE_LONG_MM = native ? native.long : 145;        // the screen's long side on an iPhone 16 Pro
+const PANEL_GAP = 0.09;           // between the picture and the buttons, over the picture's width
+let focal = 240, eyeX = [0, 0];
+function layout() {
+  const w = innerWidth, pxPerMm = w / PHONE_LONG_MM, half = w / 2;
+  focal = EYE_TO_SCREEN_MM * pxPerMm;
+  const fromMiddle = cfg.ild / 2 * pxPerMm, x = [half - fromMiddle, fromMiddle];
+  eyeX = x;
+  all("canvas").forEach(c => { c.width = half * devicePixelRatio; c.height = innerHeight * devicePixelRatio; });
+  all(".eye").forEach((eye, i) => {
+    eye.style.perspective = focal + "px";
+    eye.style.perspectiveOrigin = x[i] + "px 50%";
+    eye.querySelector(".world").style.left = eye.querySelector(".dot").style.left = x[i] + "px";
+  });
+  const s = scale();
+  all(".so").forEach(o => o.style.transform = `translate3d(0,0,${-DISTANCE}px) scale(${s})`);
+  all(".po").forEach(o => o.style.transform = `translate3d(0,${panelY()}px,${-DISTANCE}px) scale(${s})`);
+}
+const scale = () => 2 * DISTANCE * Math.tan(cfg.size / 2 * RAD) / 960;
+const panelY = () => (270 + 60 + 960 * PANEL_GAP) * scale();
+addEventListener("resize", layout);
+$("quit").onclick = () => { stop(); if (native) tellApp({ exit: true }); };
+
+const buttons = [
+  ["Pause", () => playing ? left.pauseVideo() : left.playVideo()],
+  ["−10s", () => skip(-10)], ["+10s", () => skip(10)],
+  ["Smaller", () => resize(-5)], ["Bigger", () => resize(5)],
+  ["Center", recenter], ["Exit", () => { stop(); if (native) tellApp({ exit: true }); }],
+];
+function skip(s) {
+  const t = Math.max(0, left.getCurrentTime() + s);
+  left.seekTo(t, true); right.seekTo(t, true); drifts = []; settle = performance.now() + 1500;
+}
+function resize(d) { cfg.size = Math.min(80, Math.max(35, cfg.size + d)); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
+all(".panel").forEach(p => buttons.forEach(([t]) => { const d = document.createElement("div"); d.append(t, document.createElement("i")); p.append(d); }));
+function label() { all(".panel").forEach(p => p.children[0].firstChild.data = playing ? "Pause" : "Play"); }
+
+const DWELL = native ? 2000 : 1200;
+let looked = -1, since = 0, fired = false;
+// Which button the middle of the view is on: where the gaze meets the plane the screen is in.
+function gazeAt() {
+  const x = -head[2], y = -head[5], z = -head[8];
+  if (z > -0.05) return { button: -1, near: false };
+  const px = x / -z * DISTANCE / scale(), py = -(y / -z) * DISTANCE / scale() - panelY() / scale();
+  const near = Math.abs(px) < 560 && Math.abs(py) < 130;
+  const inside = Math.abs(px) < 480 && Math.abs(py) < 60;
+  return { button: inside ? Math.min(buttons.length - 1, Math.floor((px + 480) / 960 * buttons.length)) : -1, near };
+}
+// In the app the buttons are a pop-up: a pinch or a tap shows them, and then presses what's looked at.
+// Without hands, looking at where they are, under the picture, shows them, and looking at one for a
+// little longer than on the web page presses it. A Close button to touch shows with them.
+const OPEN_DWELL = 1000;
+let belowSince = 0;
+let menu = false, menuUntil = 0, lastPinch = -1e9;
+const MENU_MS = 7000, PINCH_LOCKOUT = 350;
+function showMenu(shown) {
+  menu = shown; menuUntil = performance.now() + MENU_MS;
+  belowSince = 0;
+  $("vr").classList.toggle("menu", shown);
+  if (native) $("quit").hidden = !shown && $("hint").hidden;
+}
+function select() {
+  if (!$("hint").hidden || !left?.playVideo) return;
+  const now = performance.now();
+  // One pinch is sometimes seen as two.
+  if (now - lastPinch < PINCH_LOCKOUT) return;
+  lastPinch = now;
+  if (!native) { if (looked >= 0) press(looked); else buttons[0][1](); return; }
+  if (!menu) return showMenu(true);
+  if (looked < 0) return showMenu(false);
+  menuUntil = now + MENU_MS;
+  press(looked);
+}
+window.nativePinch = select;
+
+// The tracked hand, as the app draws it elsewhere: 21 joints colored by finger with rods between, in
+// each eye's own perspective. The joints are in meters from the head: right, up and ahead.
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+const FINGERS = ["#ff0000", "#ff8000", "#ffeb04", "#00ff00", "#3366ff"];
+const fingerColor = i => i === 0 ? "#fff" : FINGERS[(i - 1) >> 2];
+const JOINT_M = 0.012, BONE_M = 0.006, EYE_M = 0.0315, NEAREST_M = 0.08;
+let hand = null, handPinching = false, handAt = 0, handDrawn = false;
+window.nativeHand = (joints, pinching) => { hand = joints; handPinching = !!pinching; handAt = performance.now(); };
+function drawHand(now) {
+  // Not left hanging if the app stops sending.
+  if (hand && now - handAt > 400) hand = null;
+  $("vr").classList.toggle("hand", !!hand);
+  if (!hand && !handDrawn) return;
+  handDrawn = !!hand;
+  all("canvas").forEach((canvas, eye) => {
+    const g = canvas.getContext("2d"), dpr = devicePixelRatio, side = eye ? EYE_M : -EYE_M;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    if (!hand) return;
+    g.setTransform(dpr, 0, 0, dpr, eyeX[eye] * dpr, innerHeight / 2 * dpr);
+    const at = i => { const z = hand[i*3+2]; return z < NEAREST_M ? null : [focal * (hand[i*3] - side) / z, -focal * hand[i*3+1] / z, focal / z]; };
+    const points = Array.from({ length: 21 }, (_, i) => at(i));
+    g.lineCap = "round";
+    for (const [a, b] of BONES) {
+      if (!points[a] || !points[b]) continue;
+      g.strokeStyle = b - a === 1 || a === 0 ? fingerColor(b) : "#fff";
+      g.lineWidth = BONE_M * (points[a][2] + points[b][2]) / 2;
+      g.beginPath(); g.moveTo(points[a][0], points[a][1]); g.lineTo(points[b][0], points[b][1]); g.stroke();
+    }
+    points.forEach((p, i) => {
+      if (!p) return;
+      g.fillStyle = fingerColor(i);
+      g.beginPath(); g.arc(p[0], p[1], JOINT_M / 2 * p[2] * (handPinching && (i === 4 || i === 8) ? 2 : 1), 0, 7); g.fill();
+    });
+  });
+}
+function press(i) { fired = true; buttons[i][1](); }
+function frame(now) {
+  if ($("vr").hidden) return;
+  // World to head, with y pointing down as CSS has it.
+  const v = transpose(head), m = [v[0],-v[1],v[2], -v[3],v[4],-v[5], v[6],-v[7],v[8]].map(n => n.toFixed(6));
+  const spin = `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,0,1)`;
+  all(".world").forEach((w, i) => w.style.transform = `translateZ(${focal}px) translateX(${i ? -3.15 : 3.15}px) ${spin}`);
+  drawHand(now);
+  let g = $("hint").hidden ? gazeAt() : { button: -1, near: false };
+  if (native && !menu) {
+    if (!g.near) belowSince = 0;
+    else if (!belowSince) belowSince = now;
+    else if (now - belowSince > OPEN_DWELL) showMenu(true);
+    g = { button: -1, near: false };
+  }
+  if (menu && g.near) menuUntil = now + MENU_MS;
+  if (menu && now > menuUntil) showMenu(false);
+  $("vr").classList.toggle("near", g.near);
+  if (g.button !== looked) { looked = g.button; since = now; fired = false; }
+  const share = looked < 0 || fired ? 0 : Math.min(1, (now - since) / DWELL);
+  all(".panel").forEach(p => [...p.children].forEach((b, i) => {
+    b.classList.toggle("on", i === looked); b.lastChild.style.width = i === looked ? share * 100 + "%" : "0";
+  }));
+  if (share === 1) press(looked);
+  requestAnimationFrame(frame);
+}
+// The viewer's button, or a tap.
+$("vr").addEventListener("pointerup", select);
+if (native) start(native.video);
+</script>
+</body>
+</html>
