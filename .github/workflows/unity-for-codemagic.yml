@@ -1,0 +1,36 @@
+name: Unity build for Codemagic
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  unity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.6.8f1
+          targetPlatform: iOS
+          buildMethod: ProjectBootstrap.StereoBuilder.BuildIos
+          allowDirtyBuild: true
+
+      - name: Check ARKit is in the Xcode project
+        run: grep -q libUnityARKit Builds/iOS/Unity-iPhone.xcodeproj/project.pbxproj
+
+      - name: Put it on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo "$GITHUB_SHA" | sudo tee Builds/iOS/BUILD_COMMIT.txt
+          (cd Builds/iOS && zip -qr "$RUNNER_TEMP/project.zip" .)
+          gh release view xcode-build || gh release create xcode-build --target "$GITHUB_SHA" --prerelease --title "Unity build" --notes "Xcode project for building the ipa"
+          gh release upload xcode-build "$RUNNER_TEMP/project.zip" --clobber
