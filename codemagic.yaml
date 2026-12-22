@@ -14,7 +14,14 @@ workflows:
           mkdir -p Builds/iOS
           unzip -q project.zip -d Builds/iOS
           chmod -R +x Builds/iOS
-          cat Builds/iOS/BUILD_COMMIT.txt || true
+          # Stop rather than package an old app: the Unity build must have this commit's app files.
+          BUILT=$(cat Builds/iOS/BUILD_COMMIT.txt)
+          echo "Unity build is from commit $BUILT"
+          git fetch -q --depth 1 origin "$BUILT"
+          if ! git diff --quiet "$BUILT" HEAD -- Assets Packages ProjectSettings; then
+            echo "The Unity build is out of date. Wait for 'Unity build for Codemagic' to finish on GitHub (Actions tab), then start this again."
+            exit 1
+          fi
       - name: Build the app
         script: |
           set -e

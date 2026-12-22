@@ -1,6 +1,21 @@
 name: Unity build for Codemagic
 
-on: workflow_dispatch
+# Runs when the app changes on main, or by hand. Once it's done, start the build on Codemagic, which
+# turns what this puts on the release into an .ipa.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Assets/**'
+      - 'Packages/**'
+      - 'ProjectSettings/**'
+      - '.github/workflows/unity-for-codemagic.yml'
+  workflow_dispatch:
+
+# A newer push replaces a build still running.
+concurrency:
+  group: unity-for-codemagic
+  cancel-in-progress: true
 
 permissions:
   contents: write
