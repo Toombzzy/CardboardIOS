@@ -76,6 +76,9 @@ namespace CardboardXR.Demos
         float m_ShownAt = float.NegativeInfinity;
         bool m_Built;
 
+        // The library appeared.
+        public event System.Action Shown;
+
         public bool IsShown => m_Root != null && M3Fade.IsShown(m_Root.gameObject);
         // Which page shows, from 0, and how many there are.
         public int Page => m_Page;
@@ -174,6 +177,7 @@ namespace CardboardXR.Demos
             {
                 m_Tagline.text = k_Prompt;
                 MarkRunning();
+                Shown?.Invoke();
             }
         }
 

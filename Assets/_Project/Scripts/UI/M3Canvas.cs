@@ -21,7 +21,15 @@ namespace CardboardXR.UI
             Apply();
         }
 
-        public void Apply() => transform.localScale = Vector3.one * M3Theme.DpToMeters(1f, m_Distance);
+        public void Apply()
+        {
+            var scale = Vector3.one * M3Theme.DpToMeters(1f, m_Distance);
+            // The fade scales it too, from the size it had when shown.
+            if (TryGetComponent<M3Fade>(out var fade))
+                fade.SetBaseScale(scale);
+            else
+                transform.localScale = scale;
+        }
 
         // A dp on this canvas, in meters: for moving it toward the viewer by a spatial elevation.
         public float Meters(float dp) => M3Theme.DpToMeters(dp, m_Distance);

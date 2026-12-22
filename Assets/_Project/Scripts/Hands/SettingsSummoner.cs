@@ -61,6 +61,8 @@ namespace CardboardXR.Hands
         [SerializeField] RectTransform m_Button;
         [Tooltip("Optional: shown at eye level above the panel, as part of it (the app library).")]
         [SerializeField] RectTransform m_Above;
+        [Tooltip("Optional: takes m_Above's place while it shows (the settings menu).")]
+        [SerializeField] RectTransform m_AboveInstead;
 
         static SettingsSummoner s_Instance;
 
@@ -186,7 +188,7 @@ namespace CardboardXR.Hands
         }
 
         // M3Theme.k_OverlayDistance from the head along the panel's heading, a little below eye level, facing it.
-        void PlacePanel() => Place(m_Panel, m_Above, m_Center, m_PanelYaw);
+        void PlacePanel() => Place(m_Panel, m_AboveInstead != null && m_AboveInstead.gameObject.activeSelf ? m_AboveInstead : m_Above, m_Center, m_PanelYaw);
 
         // How far below the line of sight the panel goes, in degrees, for a panel and the one above it
         // of these heights in dp: k_MinPanelDrop, or enough that they clear each other by k_PanelGap.

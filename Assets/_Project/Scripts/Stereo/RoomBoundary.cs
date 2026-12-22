@@ -126,16 +126,26 @@ namespace CardboardXR.Stereo
 
         void OnEnable()
         {
-            // The "boundaryCm" launch option turns the warning on, at that distance.
-            var boundaryCm = LaunchOptions.GetInt("boundaryCm", 0);
-            if (boundaryCm > 0)
-            {
-                m_WarnWhenNear = true;
-                m_WarningDistance = boundaryCm / 100f;
-            }
+            ReadWarning(VisionSettings.WallWarning);
+            VisionSettings.Changed += ReadWarning;
         }
 
-        void OnDisable() => Shader.SetGlobalFloat(k_RadiusId, 0f);
+        void OnDisable()
+        {
+            VisionSettings.Changed -= ReadWarning;
+            Shader.SetGlobalFloat(k_RadiusId, 0f);
+        }
+
+        // The user's Wall warning setting, or the "boundaryCm" launch option, turns the warning on, at
+        // that distance.
+        void ReadWarning(VisionSetting changed)
+        {
+            if (changed != VisionSettings.WallWarning)
+                return;
+            m_WarnWhenNear = changed.Value > 0f;
+            if (m_WarnWhenNear)
+                m_WarningDistance = changed.Value / 100f;
+        }
 
         void Update()
         {

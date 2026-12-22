@@ -97,6 +97,21 @@ namespace ProjectBootstrap
                 Call(library, "ShowPage", page);
                 Render(camera, Path.Combine(folder, $"app-library-{page + 1}.png"), -6f, 0f, scene);
             }
+
+            // Off at once: fading out only works in play mode.
+            above.gameObject.SetActive(false);
+            library.Show(false);
+
+            // Each page of the settings menu, with this computer's own values: the defaults, unless
+            // they were changed in play mode here.
+            var menu = library.GetComponent<VisionPanel>();
+            menu.Show(true);
+            CardboardXR.Hands.SettingsSummoner.Place(panel, (RectTransform)panel.Find("Settings Menu"), Vector3.zero, 0f);
+            foreach (CardboardXR.Stereo.VisionPage page in System.Enum.GetValues(typeof(CardboardXR.Stereo.VisionPage)))
+            {
+                menu.ShowPage(page);
+                Render(camera, Path.Combine(folder, $"settings-{page.ToString().ToLowerInvariant()}.png"), -8f, 0f, scene);
+            }
             panel.gameObject.SetActive(false);
         }
 

@@ -40,8 +40,9 @@ namespace CardboardXR.Stereo
         [Tooltip("Read the sensors natively at their full rate with hardware timestamps, where supported.")]
         [SerializeField] bool m_NativeSensors = true;
         [SerializeField] float m_SamplingFrequency = 400f;
-        [Tooltip("How far ahead to predict head rotation, roughly the sensor-to-display latency.")]
-        [SerializeField, Range(0f, 0.1f)] float m_PredictionSeconds = 0.03f;
+        // How far ahead to predict head rotation, roughly the sensor-to-display latency: the user's
+        // Head prediction setting.
+        float m_PredictionSeconds = 0.03f;
 
         // Gyroscope-rate rotation history, about 1.3 s, for matching ARCore poses to the rotation at
         // their capture time.
@@ -101,10 +102,17 @@ namespace CardboardXR.Stereo
         // tracker's gravity-aligned space with y up, stamped on NowNs's clock.
         public event Action<long, Vector3> LinearAccelerationSampled;
 
+        void ReadPrediction(VisionSetting changed)
+        {
+            if (changed == VisionSettings.Prediction)
+                m_PredictionSeconds = changed.Value / 1000f;
+        }
+
         void OnEnable()
         {
             m_Source = (Source)LaunchOptions.GetInt("tracker", (int)m_Source);
-            m_PredictionSeconds = LaunchOptions.GetInt("predictionMs", Mathf.RoundToInt(m_PredictionSeconds * 1000f)) / 1000f;
+            ReadPrediction(VisionSettings.Prediction);
+            VisionSettings.Changed += ReadPrediction;
             m_UseNative = m_Source == Source.SensorFusion && NativeImu.Supported &&
                           LaunchOptions.GetInt("nativeImu", m_NativeSensors ? 1 : 0) != 0;
             // Cardboard runs in landscape. Unity has been seen switching Screen.orientation to
@@ -155,6 +163,7 @@ namespace CardboardXR.Stereo
 
         void OnDisable()
         {
+            VisionSettings.Changed -= ReadPrediction;
             Application.onBeforeRender -= UpdatePose;
             InputSystem.onEvent -= OnInputEvent;
             StopNativeImu();

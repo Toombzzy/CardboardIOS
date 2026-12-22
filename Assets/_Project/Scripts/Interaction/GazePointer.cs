@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CardboardXR.Stereo;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -26,7 +27,6 @@ namespace CardboardXR.Interaction
         [SerializeField] LayerMask m_PhysicsMask = Physics.DefaultRaycastLayers;
         [Tooltip("Layers of real surfaces, which don't hide world-space UI or clickable objects behind them.")]
         [SerializeField] LayerMask m_RealSurfaceMask;
-        [SerializeField] float m_HoldSeconds = 1f;
 
         static readonly List<RaycastResult> s_ScreenHits = new();
         static readonly RaycastHit[] s_Hits = new RaycastHit[16];
@@ -160,7 +160,7 @@ namespace CardboardXR.Interaction
                     TriggerDown();
             }
 
-            if (m_Held && !m_ClickCancelled && Time.unscaledTime - m_PressTime >= m_HoldSeconds)
+            if (m_Held && !m_ClickCancelled && Time.unscaledTime - m_PressTime >= VisionSettings.HoldTime.Value)
             {
                 // A hold replaces the click.
                 m_ClickCancelled = true;

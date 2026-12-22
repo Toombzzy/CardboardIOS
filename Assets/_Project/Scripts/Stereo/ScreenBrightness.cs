@@ -4,7 +4,8 @@ namespace CardboardXR.Stereo
 {
     // Keeps the screen bright while the app is in front: a viewer's lenses dim the picture, and the
     // phone's own brightness is set for reading at arm's length. 90% by default rather than full, to
-    // spare heat; the "brightness" launch option sets another percentage (0 leaves it alone).
+    // spare heat; the user's Screen light setting changes it, and so does the "brightness" launch
+    // option (0 leaves it alone).
     //   On Android this is the app window's brightness, not the system setting, and lapses when the app
     //   leaves the front. On iOS it's the screen's, which iOS can keep after the app leaves, so the
     //   user's own brightness is noted on coming to the front and put back on going to the background or
@@ -15,7 +16,6 @@ namespace CardboardXR.Stereo
     //   Screen.sleepTimeout.) Logs [Stereo].
     public class ScreenBrightness : MonoBehaviour
     {
-        const int k_DefaultPercent = 90;
         const string k_SavedKey = "UsersBrightness";
 
         float m_Level;
@@ -26,7 +26,7 @@ namespace CardboardXR.Stereo
         {
             if (!Application.isMobilePlatform)
                 return;
-            var percent = LaunchOptions.GetInt("brightness", k_DefaultPercent);
+            var percent = VisionSettings.ScreenLight.Value;
             if (percent <= 0)
                 return;
             var holder = new GameObject("Screen Brightness");
@@ -36,8 +36,20 @@ namespace CardboardXR.Stereo
 
         void Start()
         {
+            VisionSettings.Changed += OnSettingChanged;
             if (m_UsersLevel < 0f)
                 Brighten();
+        }
+
+        void OnDestroy() => VisionSettings.Changed -= OnSettingChanged;
+
+        void OnSettingChanged(VisionSetting setting)
+        {
+            if (setting != VisionSettings.ScreenLight)
+                return;
+            m_Level = Mathf.Clamp01(setting.Value / 100f);
+            if (m_UsersLevel >= 0f)
+                Screen.brightness = m_Level;
         }
 
         // iOS also reports an unpause at launch, so only a return from the background brightens again.

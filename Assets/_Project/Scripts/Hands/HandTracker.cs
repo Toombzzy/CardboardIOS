@@ -298,14 +298,20 @@ namespace CardboardXR.Hands
         float m_LastJumpLog = float.NegativeInfinity;
         float m_LastLossLog = float.NegativeInfinity;
 
+        void ReadRate(VisionSetting changed)
+        {
+            if (changed == VisionSettings.HandRate)
+                m_TrackInterval = changed.Value > 0f ? 1f / changed.Value : 0f;
+        }
+
         void OnEnable()
         {
             m_AxesVariant = LaunchOptions.GetInt("handAxes", 0);
             // The models are the largest part of the app's heat, so their rate is a launch option:
-            // "handHz 10" runs the landmarker at most ten times a second, 0 on every image.
-            var handHz = LaunchOptions.GetInt("handHz", 0);
-            if (handHz > 0)
-                m_TrackInterval = 1f / handHz;
+            // "handHz 10" runs the landmarker at most ten times a second, 0 on every image. The user's
+            // Hand tracking setting does the same.
+            ReadRate(VisionSettings.HandRate);
+            VisionSettings.Changed += ReadRate;
             m_CameraManager.frameReceived += OnCameraFrame;
             // Only on iOS for now, where environment depth comes from the Pro models' LiDAR. ARCore
             // offers it through the same API, but a Pixel 9 Pro has no depth sensor, so its depth is
@@ -322,6 +328,7 @@ namespace CardboardXR.Hands
 
         void OnDisable()
         {
+            VisionSettings.Changed -= ReadRate;
             m_Running = false;
             m_CameraManager.frameReceived -= OnCameraFrame;
             if (m_Occlusion != null)

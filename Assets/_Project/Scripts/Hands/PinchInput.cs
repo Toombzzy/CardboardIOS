@@ -87,7 +87,7 @@ namespace CardboardXR.Hands
             m_OnButtonFor = PinchRouter.IsButton(m_Gaze.Target) ? m_OnButtonFor + deltaTime : 0f;
             if (m_HandHint != null)
             {
-                var show = ShowHint(pinchRunning, m_NoHandFor, m_OnButtonFor);
+                var show = VisionSettings.HandHint.On && ShowHint(pinchRunning, m_NoHandFor, m_OnButtonFor);
                 if (M3Fade.IsShown(m_HandHint) != show)
                     M3Fade.SetShown(m_HandHint, show);
             }

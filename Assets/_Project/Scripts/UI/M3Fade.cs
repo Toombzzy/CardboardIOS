@@ -45,6 +45,16 @@ namespace CardboardXR.UI
             Apply();
         }
 
+        // A new full size, for a panel that may be showing or partway through a fade.
+        public void SetBaseScale(Vector3 scale)
+        {
+            m_BaseScale = scale;
+            if (m_Group != null && isActiveAndEnabled)
+                Apply();
+            else
+                transform.localScale = scale;
+        }
+
         void OnDisable()
         {
             // Left at full size, so the next fade in starts from the right one.

@@ -147,7 +147,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 
 - **The screen's gear button**, top right, opens a small menu: *Set viewer* scans a viewer's QR
   code; *Phone view* / *Viewer view* switches between the viewer's split-screen view and a single
-  full-screen phone view; *Open settings* opens the settings panel.
+  full-screen phone view; *Open settings* opens the settings panel; *Reset settings* puts every
+  setting in its menu back to normal.
 - **The app library**, above the settings panel, has an icon for the lobby and each demo: look at
   one to see what it is, and pinch or tap to open it, from anywhere, so you can go straight from one
   demo to another. It shows six apps a page; with more, arrows on either side turn the page. *Apps*
@@ -184,9 +185,19 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   through the door behind; walk back through to return. It's in passthrough, so all of it is flat.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
-  *Apps* (the app library), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It follows
+  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It follows
   you lazily as you turn; the *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
+- **The settings menu** (*Settings* on the panel) has six pages. *Lenses*: focal length, lens
+  spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
+  far each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
+  camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
+  3D depth, the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
+  rate, hand tracking rate and head prediction. *Controls*: the hand reminder, the drawn hand, the
+  hold to recenter and the wall warning. Changes show at once and are saved on the phone; choosing
+  another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
+  phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
+  screen's light, and the edge fade apply in the viewer view, and not to YouTube's player.
 - **Surfaces** are found by the lobby's scan at launch, which runs until it finds nothing new. When
   6DoF starts again later (after the 360 Video, say) a shorter scan runs until the floor is found,
   to save CPU for the hand models; the Cube Sandbox scans the whole room if the lobby's didn't.

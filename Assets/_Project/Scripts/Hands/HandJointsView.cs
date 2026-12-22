@@ -80,7 +80,7 @@ namespace CardboardXR.Hands
 
         void LateUpdate()
         {
-            SetShown(m_Tracker.IsTracking && !(m_Passthrough != null && m_Passthrough.IsOn));
+            SetShown(VisionSettings.ShowHand.On && m_Tracker.IsTracking && !(m_Passthrough != null && m_Passthrough.IsOn));
             if (!m_Shown)
                 return;
             var joints = m_Tracker.Joints;

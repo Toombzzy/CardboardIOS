@@ -302,6 +302,7 @@ namespace ProjectBootstrap
             ArrangeToolbar(panel, toolbar);
             var settings = BuildSettings(origin, fusion, panel);
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
+            BuildVisionMenu(panel, demos, settings, toolbar[5]);
             BuildArDebugView(origin, rig, fusion, boundary, arCamera, arViewOnly);
             BuildPassthrough(passthrough, fusion, rig, arCamera, passthroughToggle, passthroughShader);
             BuildRoomMemory(passthrough, head.transform, arCamera, memoryShader, memoryPaintShader);
@@ -869,11 +870,12 @@ namespace ProjectBootstrap
         }
 
         // Core's controls, as a Material floating toolbar: icon-and-label items on a pill-shaped surface,
-        // in three groups split by dividers: Apps, which shows the app library above it; the actions,
+        // in three groups split by dividers: Apps and Settings, which show the app library and the
+        // settings menu above it; the actions,
         // Recenter and Scan Room (6DoF only); and the toggles, 6DoF and Passthrough, shown selected
         // while on. (Pinching is always on: see PinchInput.) M3Toolbar lays out only the items
         // showing. Scan Room is added once the room boundary exists, then ArrangeToolbar finishes it.
-        // Returns the items (Apps, Recenter, 6DoF, Passthrough, then one empty for Scan Room) and the panel.
+        // Returns the items (Apps, Recenter, 6DoF, Passthrough, one empty for Scan Room, then Settings) and the panel.
         static (M3Button[] items, RectTransform panel) BuildToolbar(HeadPoseFusion fusion,
             PassthroughController passthrough, DemoManager demos)
         {
@@ -888,7 +890,7 @@ namespace ProjectBootstrap
 
             // The view switch isn't here: it's on the screen itself, in the settings menu, since it's
             // pressed with the phone in hand where this panel can't be reached.
-            var items = new M3Button[5];
+            var items = new M3Button[6];
             // Apps shows the app library above the panel (BuildLibrary), the way to the lobby and
             // between demos.
             var library = demos.gameObject.AddComponent<AppLibrary>();
@@ -896,6 +898,9 @@ namespace ProjectBootstrap
             items[1] = ToolbarItem(panel, "Recenter", "my_location", "Recenter", fusion.Recenter);
             items[2] = ToolbarItem(panel, "Tracking Mode", "view_in_ar", "6DoF", fusion.ToggleMode);
             items[3] = ToolbarItem(panel, "Passthrough", "visibility", "Passthrough", passthrough.Toggle);
+            // Settings shows the settings menu in the library's place (BuildVisionMenu).
+            var menu = demos.gameObject.AddComponent<VisionPanel>();
+            items[5] = ToolbarItem(panel, "Settings", "tune", "Settings", menu.Toggle);
             return (items, panel);
         }
 
@@ -991,15 +996,39 @@ namespace ProjectBootstrap
             ArrangeToolbar(panel, toolbar);
             var settings = BuildSettings(origin, fusion, panel);
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
+            BuildVisionMenu(panel, demos, settings, toolbar[5]);
             return (panel, demos.GetComponent<AppLibrary>(), core);
+        }
+
+        // The settings menu's surface, in the app library's place and like it, but more opaque, since
+        // it's small print to read over a busy room. VisionPanel puts the settings in at runtime.
+        const float k_VisionMenuOpacity = 0.92f;
+
+        static void BuildVisionMenu(RectTransform panel, DemoManager demos, SettingsSummoner settings, M3Button menuButton)
+        {
+            var root = M3.Surface("Settings Menu", panel, Vector2.zero, new Vector2(VisionPanel.k_Width, VisionPanel.k_Height),
+                M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity), M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
+            root.gameObject.AddComponent<M3Fade>();
+            root.gameObject.SetActive(false);
+
+            var serializedSettings = new SerializedObject(settings);
+            serializedSettings.FindProperty("m_AboveInstead").objectReferenceValue = root;
+            serializedSettings.ApplyModifiedPropertiesWithoutUndo();
+
+            var serialized = new SerializedObject(demos.GetComponent<VisionPanel>());
+            serialized.FindProperty("m_Settings").objectReferenceValue = settings;
+            serialized.FindProperty("m_Library").objectReferenceValue = demos.GetComponent<AppLibrary>();
+            serialized.FindProperty("m_MenuButton").objectReferenceValue = menuButton;
+            serialized.FindProperty("m_Root").objectReferenceValue = root;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // Orders the items into their groups, with a divider before each group after the first.
         static void ArrangeToolbar(RectTransform panel, M3Button[] items)
         {
-            // Apps | Recenter, Scan Room | 6DoF, Passthrough.
-            var order = new[] { items[0], items[1], items[4], items[2], items[3] };
-            var groups = new[] { 0, 1, 1, 2, 2 };
+            // Apps, Settings | Recenter, Scan Room | 6DoF, Passthrough.
+            var order = new[] { items[0], items[5], items[1], items[4], items[2], items[3] };
+            var groups = new[] { 0, 0, 1, 1, 2, 2 };
             var dividers = new Image[3];
             for (var g = 1; g < dividers.Length; g++)
             {

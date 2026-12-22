@@ -54,6 +54,14 @@ namespace CardboardXR.UI
             ["apps"] = 0xe5c3,
             ["bolt"] = 0xea0b,
             ["gavel"] = 0xe90e,
+            ["tune"] = 0xe429,
+            ["lens"] = 0xe3fa,
+            ["vrpano"] = 0xf082,
+            ["contrast"] = 0xeb37,
+            ["self_improvement"] = 0xea78,
+            ["speed"] = 0xe9e4,
+            ["remove"] = 0xe15b,
+            ["add"] = 0xe145,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

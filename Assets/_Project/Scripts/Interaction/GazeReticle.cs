@@ -1,3 +1,4 @@
+using CardboardXR.Stereo;
 using UnityEngine;
 
 namespace CardboardXR.Interaction
@@ -56,8 +57,9 @@ namespace CardboardXR.Interaction
             m_Growth = Mathf.Lerp(m_Growth, m_Interactive ? 1f : 0f, Mathf.Clamp01(Time.unscaledDeltaTime * m_GrowthSpeed));
 
             // Radii per meter of distance.
-            var inner = RadiusForDiameter(m_GrowthDegrees * m_Growth);
-            var outer = RadiusForDiameter(m_DotDegrees + m_GrowthDegrees * m_Growth);
+            var scale = VisionSettings.PointerSize.Value / 100f;
+            var inner = RadiusForDiameter(scale * m_GrowthDegrees * m_Growth);
+            var outer = RadiusForDiameter(scale * (m_DotDegrees + m_GrowthDegrees * m_Growth));
             var outline = Mathf.Tan(m_OutlineDegrees * Mathf.Deg2Rad);
             var quadRadius = outer + outline;
 

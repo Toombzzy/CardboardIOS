@@ -18,7 +18,7 @@ namespace CardboardXR.Stereo
         public const int MeshResolution = 40;
 
         // Assumed bezel between the tray and the screen's lit area.
-        const float k_DefaultBorderSizeMeters = 0.003f;
+        public const float k_DefaultBorderSizeMeters = 0.003f;
 
         struct Viewport
         {

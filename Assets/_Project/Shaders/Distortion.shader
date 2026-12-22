@@ -5,6 +5,9 @@ Shader "CardboardXR/Distortion"
     Properties
     {
         _MainTex ("Eye Texture", 2D) = "black" {}
+        // The user's picture settings: brightness, contrast, color and warmth (-1 to 1).
+        _Grade ("Grade", Vector) = (1, 1, 1, 0)
+        _EdgeFade ("Edge Fade", Range(0, 1)) = 0
     }
 
     SubShader
@@ -34,6 +37,15 @@ Shader "CardboardXR/Distortion"
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
 
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                half4 _Grade;
+                half _EdgeFade;
+            CBUFFER_END
+
+            // Middle gray, which contrast turns about, in the linear colors this is given.
+            static const half k_MiddleGray = 0.214;
+
             struct Attributes
             {
                 float3 positionOS : POSITION;
@@ -59,7 +71,16 @@ Shader "CardboardXR/Distortion"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                return SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
+                half4 color = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
+                half3 rgb = color.rgb * _Grade.x;
+                rgb *= half3(1.0 + 0.25 * _Grade.w, 1.0, 1.0 - 0.25 * _Grade.w);
+                rgb = (rgb - k_MiddleGray) * _Grade.y + k_MiddleGray;
+                rgb = max(0.0, lerp(dot(rgb, half3(0.2126, 0.7152, 0.0722)).xxx, rgb, _Grade.z));
+                // At its most, the fade reaches 35% of the way in from each edge.
+                float2 inside = min(input.uv, 1.0 - input.uv);
+                float reach = max(0.35 * _EdgeFade, 1e-5);
+                float2 shown = _EdgeFade > 0.0 ? smoothstep(0.0, reach, inside) : 1.0;
+                return half4(rgb * shown.x * shown.y, color.a);
             }
             ENDHLSL
         }

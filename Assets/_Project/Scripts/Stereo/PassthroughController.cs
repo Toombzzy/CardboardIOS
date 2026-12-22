@@ -42,8 +42,6 @@ namespace CardboardXR.Stereo
         [SerializeField] Renderer m_Screen;
         [Tooltip("The panel's toggle, shown selected while passthrough is on.")]
         [SerializeField] M3Button m_Toggle;
-        [Tooltip("How far in front of the camera the image is shown without a focus. It's one flat image, so everything in it appears at this depth.")]
-        [SerializeField] float m_Distance = 2f;
         [Tooltip("Height of the passthrough texture in pixels; its width follows the camera image's shape.")]
         [SerializeField] int m_TextureHeight = 1080;
         [Tooltip("Optional: shows what the camera saw earlier around the live image.")]
@@ -69,16 +67,20 @@ namespace CardboardXR.Stereo
         float? m_FocusDistance;
         float m_ShownDistance;
 
+        // How far in front of the camera the image is shown without a focus: the user's Room distance.
+        // It's one flat image, so everything in it appears at this depth.
+        static float Distance => VisionSettings.RoomDistance.Value;
+
         public bool IsOn => m_On;
 
-        // Where the image should be, in meters from the camera, or null for m_Distance. It eases there.
+        // Where the image should be, in meters from the camera, or null for Distance. It eases there.
         public float? FocusDistance
         {
             get => m_FocusDistance;
             set
             {
                 if (value.HasValue != m_FocusDistance.HasValue && m_On)
-                    Debug.Log(value.HasValue ? $"[Passthrough] Focus at {value.Value:F2} m" : $"[Passthrough] Focus back at {m_Distance:F1} m");
+                    Debug.Log(value.HasValue ? $"[Passthrough] Focus at {value.Value:F2} m" : $"[Passthrough] Focus back at {Distance:F1} m");
                 m_FocusDistance = value;
             }
         }
@@ -87,7 +89,14 @@ namespace CardboardXR.Stereo
         {
             m_CameraManager = m_ArCamera.GetComponent<ARCameraManager>();
             m_PoseDriver = m_ArCamera.GetComponent<TrackedPoseDriver>();
-            m_ShownDistance = m_Distance;
+            m_ShownDistance = Distance;
+            VisionSettings.Changed += OnSettingChanged;
+        }
+
+        void OnSettingChanged(VisionSetting setting)
+        {
+            if (setting == VisionSettings.FillEdges && m_Memory != null)
+                m_Memory.Show(m_On && setting.On);
         }
 
         // After the other components' OnEnable, so the mode set here sticks.
@@ -100,6 +109,7 @@ namespace CardboardXR.Stereo
 
         void OnDestroy()
         {
+            VisionSettings.Changed -= OnSettingChanged;
             if (m_On)
                 m_CameraManager.frameReceived -= OnCameraFrame;
             if (m_Texture != null)
@@ -148,7 +158,7 @@ namespace CardboardXR.Stereo
             m_Screen.enabled = on && m_HasImage;
             m_NewImage = false;
             if (m_Memory != null)
-                m_Memory.Show(on);
+                m_Memory.Show(on && VisionSettings.FillEdges.On);
             VirtualEnvironment.SetAllHidden(on);
             if (m_Toggle != null)
                 m_Toggle.Selected = on;
@@ -383,7 +393,7 @@ namespace CardboardXR.Stereo
                 return;
 
             // Eased in proportion, so moving from 2 m to 0.3 m takes as long as 0.3 m to 0.045 m would.
-            var target = Mathf.Clamp(m_FocusDistance ?? m_Distance, k_MinDistance, m_Distance);
+            var target = Mathf.Clamp(m_FocusDistance ?? Distance, k_MinDistance, Distance);
             var step = 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FocusSeconds);
             m_ShownDistance = Mathf.Exp(Mathf.Lerp(Mathf.Log(m_ShownDistance), Mathf.Log(target), step));
             var d = m_ShownDistance;
@@ -393,7 +403,7 @@ namespace CardboardXR.Stereo
 
             // Here rather than as the image arrives, when the AR camera may not have its pose yet.
             // A focus means a hand is in the image.
-            if (m_NewImage && m_Memory != null)
+            if (m_NewImage && m_Memory != null && VisionSettings.FillEdges.On)
                 m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, m_FocusDistance.HasValue);
             m_NewImage = false;
         }

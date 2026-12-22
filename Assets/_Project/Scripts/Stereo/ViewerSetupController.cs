@@ -141,6 +141,13 @@ namespace CardboardXR.Stereo
             SetScanning(true);
         }
 
+        void ChooseResetVision()
+        {
+            M3Fade.Hide(m_Menu);
+            VisionSettings.ResetAll();
+            ShowToast("All settings are back to normal");
+        }
+
         void ChooseLicenses()
         {
             M3Fade.Hide(m_Menu);
@@ -201,6 +208,7 @@ namespace CardboardXR.Stereo
             {
                 PlayerPrefs.SetString(k_SavedViewerKey, url);
                 PlayerPrefs.Save();
+                VisionSettings.ForgetLenses();
                 m_Rig.Viewer = viewer;
                 SetScanning(false);
                 ShowToast($"Viewer: {viewer.vendor} {viewer.model}");
@@ -223,6 +231,7 @@ namespace CardboardXR.Stereo
         {
             PlayerPrefs.DeleteKey(k_SavedViewerKey);
             PlayerPrefs.Save();
+            VisionSettings.ForgetLenses();
             m_Rig.Viewer = ViewerParams.CardboardV1;
             SetScanning(false);
             ShowToast("Viewer: Cardboard v1");
@@ -261,22 +270,25 @@ namespace CardboardXR.Stereo
             // One small settings button in the corner, clear of the alignment marker at the bottom
             // center and covering as little of the view as it can: with the phone in a viewer it's
             // all that's left on screen. It opens a menu below it with Set viewer, the switch between
-            // the viewer's two eye views and one view filling the screen, and Licenses. They're here
+            // the viewer's two eye views and one view filling the screen, the settings, and Licenses. They're here
             // rather than on the gaze panel because they're pressed with the phone in hand, out of the
             // viewer, where a world-space panel can't be reached.
             var corner = Frame("Corner", root, new Vector2(1f, 1f), new Vector2(-12f, -12f), new Vector2(40f, 40f));
             m_SettingsButton = M3.IconButton("Settings", corner, "settings", M3Button.Variant.Tonal, Vector2.zero, ToggleMenu, 40f).gameObject;
-            var menuFrame = Frame("Menu Frame", root, new Vector2(1f, 1f), new Vector2(-12f, -60f), new Vector2(200f, 248f));
-            var menu = M3.Surface("Menu", menuFrame, Vector2.zero, new Vector2(200f, 248f), M3Theme.SurfaceContainer, M3Theme.k_ShapeSmall);
-            M3.Button("Set viewer", menu.rectTransform, "Set viewer", M3Button.Variant.Text, new Vector2(0f, 90f), ChooseSetViewer,
+            var menuFrame = Frame("Menu Frame", root, new Vector2(1f, 1f), new Vector2(-12f, -60f), new Vector2(200f, 308f));
+            var menu = M3.Surface("Menu", menuFrame, Vector2.zero, new Vector2(200f, 308f), M3Theme.SurfaceContainer, M3Theme.k_ShapeSmall);
+            M3.Button("Set viewer", menu.rectTransform, "Set viewer", M3Button.Variant.Text, new Vector2(0f, 120f), ChooseSetViewer,
                 "qr_code_scanner", 184f);
-            m_View = M3.Button("View", menu.rectTransform, "Phone view", M3Button.Variant.Text, new Vector2(0f, 30f), ToggleView,
+            m_View = M3.Button("View", menu.rectTransform, "Phone view", M3Button.Variant.Text, new Vector2(0f, 60f), ToggleView,
                 "smartphone", 184f);
             // The settings panel is summoned by looking at a palm and pinching; this is for when there's
             // no hand to do it with.
-            M3.Button("Open settings", menu.rectTransform, "Open settings", M3Button.Variant.Text, new Vector2(0f, -30f),
+            M3.Button("Open settings", menu.rectTransform, "Open settings", M3Button.Variant.Text, new Vector2(0f, 0f),
                 ChooseOpenSettings, "settings", 184f);
-            M3.Button("Licenses", menu.rectTransform, "Licenses", M3Button.Variant.Text, new Vector2(0f, -90f),
+            // For when the settings menu has made the view too hard to see to use the menu itself.
+            M3.Button("Reset settings", menu.rectTransform, "Reset settings", M3Button.Variant.Text, new Vector2(0f, -60f),
+                ChooseResetVision, "restart_alt", 184f);
+            M3.Button("Licenses", menu.rectTransform, "Licenses", M3Button.Variant.Text, new Vector2(0f, -120f),
                 ChooseLicenses, "gavel", 184f);
             m_Menu = menuFrame.gameObject;
             m_Menu.AddComponent<M3Fade>();

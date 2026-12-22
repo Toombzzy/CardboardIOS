@@ -10,6 +10,7 @@ namespace CardboardXR.Stereo
     // no distortion, for using the phone without a viewer: head tracking, passthrough, the hands and
     // the gaze reticle all work the same, only the presentation changes. The "mono" launch option (1)
     // starts in it, and SetMono switches at runtime.
+    // The user's settings (VisionSettings) adjust the viewer's lens numbers, the picture and its quality.
     public class StereoRig : MonoBehaviour
     {
         // Only the compositor camera draws this layer, and the eye cameras never see it.
@@ -25,24 +26,24 @@ namespace CardboardXR.Stereo
         [SerializeField] Shader m_DistortionShader;
         [SerializeField] float m_NearClip = 0.05f;
         [SerializeField] float m_FarClip = 1000f;
-        [Tooltip("Eye texture resolution relative to half the screen each. The \"renderScale\" launch " +
-                 "option overrides it, as a percentage: 70 means 0.7.")]
-        [SerializeField, Range(0.25f, 2f)] float m_RenderScale = 1f;
-        [Tooltip("Anti-aliasing samples per eye texture: 1, 2, 4 or 8. The \"msaa\" launch option overrides it.")]
-        [SerializeField, Range(1, 8)] int m_Msaa = 2;
         [SerializeField] Color m_BackgroundColor = new(0.1f, 0.1f, 0.12f);
-        [Tooltip("Android runs the display at the nearest refresh rate it supports, up to this. " +
-                 "The \"fps\" launch option overrides it.")]
-        [SerializeField] int m_TargetFrameRate = 120;
         [Tooltip("Keep the CPU at most one frame ahead of the GPU: lower latency, a little less throughput.")]
         [SerializeField] bool m_LowLatency = true;
         [Tooltip("Cardboard's alignment marker: a line up from the bottom center that lines up with the middle of the viewer.")]
         [SerializeField] bool m_AlignmentMarker = true;
         [Tooltip("Draw one full-screen view without the viewer's lens distortion. The \"mono\" launch option sets it.")]
         [SerializeField] bool m_Mono;
-        [Tooltip("The vertical field of view in mono, in degrees. The viewer's own is far wider, which " +
-                 "only makes sense seen through its lenses.")]
-        [SerializeField, Range(30f, 120f)] float m_MonoFieldOfView = 60f;
+
+        static readonly int k_GradeId = Shader.PropertyToID("_Grade");
+        static readonly int k_EdgeFadeId = Shader.PropertyToID("_EdgeFade");
+
+        // Eye texture resolution relative to half the screen each, and its anti-aliasing samples.
+        float m_RenderScale = 1f;
+        int m_Msaa = 2;
+        // The viewer with the user's lens settings, which is what's drawn for.
+        ViewerParams m_Adjusted;
+        // A setting that needs the eyes made again changed. Once a frame does, however many did.
+        bool m_RebuildNeeded;
 
         readonly Camera[] m_EyeCameras = new Camera[2];
         readonly Vector3[] m_EyeOffsets = new Vector3[2];
@@ -80,10 +81,13 @@ namespace CardboardXR.Stereo
 
         public ViewerParams Viewer
         {
-            get => m_Viewer;
+            // As adjusted by the user, which anything else drawing for the lenses should match.
+            get => m_Adjusted ?? m_Viewer;
             set
             {
                 m_Viewer = value;
+                m_Adjusted = null;
+                VisionSettings.Viewer = value;
                 if (isActiveAndEnabled)
                     Rebuild();
             }
@@ -91,19 +95,10 @@ namespace CardboardXR.Stereo
 
         void OnEnable()
         {
-            var frameRate = LaunchOptions.GetInt("fps", m_TargetFrameRate);
-            Application.targetFrameRate = frameRate;
-            // Both cost fill rate and bandwidth, which is heat: they're launch options so a run can be
-            // compared against another without a rebuild, while the phone is unplugged.
-            var renderScale = LaunchOptions.GetInt("renderScale", 0);
-            if (renderScale > 0)
-                m_RenderScale = Mathf.Clamp(renderScale / 100f, 0.25f, 2f);
-            var samples = LaunchOptions.GetInt("msaa", m_Msaa);
-            // A render texture takes 1, 2, 4 or 8 samples and throws on anything else.
-            m_Msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
+            VisionSettings.Changed += OnSettingChanged;
+            var frameRate = ApplyFrameRate();
+            ReadQuality();
             m_Mono = LaunchOptions.GetInt("mono", m_Mono ? 1 : 0) != 0;
-            // The frame-rate target doesn't switch the panel's refresh rate by itself.
-            DisplayRefreshRate.Request(frameRate);
             // Measured on an iPhone 15 Pro: allowing a second queued frame changed nothing, so keep the
             // lowest-latency setting on both platforms. (What held it at 60 fps was Unity's
             // CADisplayLink, each frame waiting for the last to reach the screen; the Metal display
@@ -123,7 +118,78 @@ namespace CardboardXR.Stereo
             Rebuild();
         }
 
-        void OnDisable() => Teardown();
+        void OnDisable()
+        {
+            VisionSettings.Changed -= OnSettingChanged;
+            Teardown();
+        }
+
+        void Update()
+        {
+            if (m_RebuildNeeded)
+                Rebuild();
+        }
+
+        static int ApplyFrameRate()
+        {
+            var frameRate = Mathf.RoundToInt(VisionSettings.FrameRate.Value);
+            Application.targetFrameRate = frameRate;
+            // The frame-rate target doesn't switch the panel's refresh rate by itself.
+            DisplayRefreshRate.Request(frameRate);
+            return frameRate;
+        }
+
+        // Both cost fill rate and bandwidth, which is heat. They're launch options too (renderScale,
+        // msaa), so a run can be compared against another while the phone is unplugged.
+        void ReadQuality()
+        {
+            m_RenderScale = Mathf.Clamp(VisionSettings.Sharpness.Value / 100f, 0.25f, 2f);
+            var samples = VisionSettings.Smoothing.Value;
+            // A render texture takes 1, 2, 4 or 8 samples and throws on anything else.
+            m_Msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
+        }
+
+        void OnSettingChanged(VisionSetting setting)
+        {
+            if (setting == VisionSettings.FrameRate)
+            {
+                ApplyFrameRate();
+            }
+            else if (setting == VisionSettings.Sharpness || setting == VisionSettings.Smoothing)
+            {
+                ReadQuality();
+                m_RebuildNeeded = true;
+            }
+            else if (VisionSettings.IsLens(setting))
+            {
+                m_RebuildNeeded = true;
+            }
+            else if (setting == VisionSettings.Depth)
+            {
+                PlaceEyes();
+            }
+            else if (setting == VisionSettings.PhoneZoom)
+            {
+                if (m_Mono && m_EyeCameras[0] != null)
+                    m_EyeCameras[0].fieldOfView = setting.Value;
+            }
+            else if (setting.Page == VisionPage.Picture || setting == VisionSettings.EdgeFade)
+            {
+                foreach (var material in m_Materials)
+                    ApplyPicture(material);
+            }
+        }
+
+        // The picture settings, which the distortion shader draws with. The shader's own defaults leave
+        // the picture as it is, which the alignment marker keeps.
+        static void ApplyPicture(Material material)
+        {
+            if (material == null)
+                return;
+            material.SetVector(k_GradeId, new Vector4(VisionSettings.Brightness.Value / 100f, VisionSettings.Contrast.Value / 100f,
+                VisionSettings.Saturation.Value / 100f, VisionSettings.Warmth.Value / 100f));
+            material.SetFloat(k_EdgeFadeId, VisionSettings.EdgeFade.Value / 100f);
+        }
 
         // Switches between the two eyes through the viewer's lenses and one view on the whole screen.
         public void ToggleMono() => SetMono(!m_Mono);
@@ -140,6 +206,7 @@ namespace CardboardXR.Stereo
 
         void Rebuild()
         {
+            m_RebuildNeeded = false;
             Teardown();
 
             string source;
@@ -154,17 +221,18 @@ namespace CardboardXR.Stereo
                 screenSize = ScreenMetrics.GetScreenSizeMeters(out source);
             }
 
-            m_Lens = new LensDistortion(m_Viewer, screenSize.x, screenSize.y);
+            var viewer = m_Adjusted = VisionSettings.Adjusted(m_Viewer, screenSize.y);
+            m_Lens = new LensDistortion(viewer, screenSize.x, screenSize.y);
             var fov = m_Lens.GetFieldOfView(Eye.Left) * Mathf.Rad2Deg;
-            Debug.Log($"[Stereo] {m_Viewer.model}: screen {screenSize.x:F4} x {screenSize.y:F4} m ({source}), " +
+            Debug.Log($"[Stereo] {viewer.model}: screen {screenSize.x:F4} x {screenSize.y:F4} m ({source}), " +
                       $"left eye fov L{fov.x:F1} R{fov.y:F1} B{fov.z:F1} T{fov.w:F1}");
             // In full, for Tools/record_eye.py, which undoes the lens distortion in screen recordings.
             var invariant = System.Globalization.CultureInfo.InvariantCulture;
             Debug.Log("[Stereo] Viewer lens: " + string.Format(invariant,
                 "screenToLens {0:F4} interLens {1:F4} trayToLens {2:F4} alignment {3} fov {4} k {5}",
-                m_Viewer.screenToLensDistance, m_Viewer.interLensDistance, m_Viewer.trayToLensDistance, (int)m_Viewer.verticalAlignment,
-                string.Join(",", System.Array.ConvertAll(m_Viewer.leftEyeFieldOfViewAngles, a => a.ToString("F2", invariant))),
-                string.Join(",", System.Array.ConvertAll(m_Viewer.distortionCoefficients, c => c.ToString("F5", invariant)))));
+                viewer.screenToLensDistance, viewer.interLensDistance, viewer.trayToLensDistance, (int)viewer.verticalAlignment,
+                string.Join(",", System.Array.ConvertAll(viewer.leftEyeFieldOfViewAngles, a => a.ToString("F2", invariant))),
+                string.Join(",", System.Array.ConvertAll(viewer.distortionCoefficients, c => c.ToString("F5", invariant)))));
 
             if (m_Mono)
             {
@@ -196,7 +264,8 @@ namespace CardboardXR.Stereo
             eyeCamera.nearClipPlane = m_NearClip;
             eyeCamera.farClipPlane = m_FarClip;
             eyeCamera.cullingMask &= ~(1 << CompositorLayer | 1 << RightEyeOnlyLayer);
-            eyeCamera.fieldOfView = m_MonoFieldOfView;
+            // The viewer's own is far wider, which only makes sense seen through its lenses.
+            eyeCamera.fieldOfView = VisionSettings.PhoneZoom.Value;
             eyeCamera.depth = 0;
             m_EyeCameras[0] = eyeCamera;
         }
@@ -231,14 +300,18 @@ namespace CardboardXR.Stereo
             m_EyeCameras[index] = eyeCamera;
         }
 
-        // Each eye at its lens offset, or both at the point between them while MonoEyes.
+        // Each eye at its lens offset, more or less apart for the user's 3D depth, or both at the point
+        // between them while MonoEyes. The phone view's one eye is already there.
         void PlaceEyes()
         {
+            if (m_Mono)
+                return;
             var together = (m_EyeOffsets[0] + m_EyeOffsets[1]) / 2f;
+            var depth = VisionSettings.Depth.Value / 100f;
             for (var i = 0; i < 2; i++)
             {
                 if (m_EyeCameras[i] != null)
-                    m_EyeCameras[i].transform.localPosition = m_MonoEyes ? together : m_EyeOffsets[i];
+                    m_EyeCameras[i].transform.localPosition = m_MonoEyes ? together : Vector3.LerpUnclamped(together, m_EyeOffsets[i], depth);
             }
         }
 
@@ -266,6 +339,7 @@ namespace CardboardXR.Stereo
                     name = $"{eye} Distortion",
                     mainTexture = m_EyeTextures[i],
                 };
+                ApplyPicture(m_Materials[i]);
                 AddCompositorMesh($"{eye} Distortion Mesh", m_Meshes[i], m_Materials[i]);
             }
 
