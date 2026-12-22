@@ -1,0 +1,48 @@
+name: IPA fast
+
+on: workflow_dispatch
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  ipa:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the finished Unity build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=xcode-project" --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty')
+          test -n "$ID" || { echo "::error::No saved Unity build found"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > project.zip
+          mkdir -p Builds/iOS
+          unzip -q project.zip -d Builds/iOS
+          chmod -R +x Builds/iOS
+
+      - name: Build the app
+        run: |
+          xcodebuild -project Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -archivePath build/CardboardXR.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive > xcode.log 2>&1 || { grep -m 20 "error" xcode.log; tail -40 xcode.log; exit 1; }
+
+      - name: Package the ipa
+        run: |
+          mkdir Payload
+          cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
+          zip -qry CardboardXR.ipa Payload
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CardboardXR-ipa-${{ matrix.mac }}
+          path: CardboardXR.ipa
+          if-no-files-found: error
