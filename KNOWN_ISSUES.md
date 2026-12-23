@@ -9,6 +9,9 @@ and down (±21°). A hand reaching for something, or carrying it, often leaves t
 at a side edge: in one test on the iPhone, 4 of 8 cube drags ended that way. A carried cube stays
 where it was while the hand is out of view, rather than dropping.
 
+In 6DoF a soft light shows at the side of the view the hand is about to leave by, and for 1.5 s
+after it's lost the search looks closely where it was last seen.
+
 For the same reason nothing is poked with a fingertip: anything within reach would have to sit
 inside that narrow cone, which was too cramped to use.
 

@@ -168,6 +168,18 @@ namespace CardboardXR.Hands
             }
         }
 
+        // How near the hand is to leaving the camera image, 0 to 1, and which way that is on the screen
+        // (x right, y up), while IsTracking (see HandEdge).
+        public float NearestEdge(out Vector2 wayOnScreen)
+        {
+            wayOnScreen = Vector2.zero;
+            if (!m_HasAxes)
+                return 0f;
+            var near = HandEdge.Nearest(m_ImageLandmarks, m_ImageWidth, m_ImageHeight, out var way);
+            wayOnScreen = m_ImageXOnScreen * way.x + m_ImageYOnScreen * way.y;
+            return near;
+        }
+
         Worker m_DetectorWorker;
         Worker m_LandmarkerWorker;
         // The outputs' indices in the loaded models.
@@ -196,6 +208,9 @@ namespace CardboardXR.Hands
         HandRegion? m_Region;
         // Follows the hand through a few poor images.
         readonly HandGrace m_Grace = new();
+        // Moves the region on with a hand crossing the image, and finds one again where it was lost.
+        readonly HandMotion m_Motion = new();
+        readonly HandRecovery m_Recovery = new();
         bool m_Running;
         bool m_LoopActive;
         bool m_WasPaused;
@@ -335,6 +350,7 @@ namespace CardboardXR.Hands
             if (m_Occlusion != null)
                 m_Occlusion.enabled = false;
             Lose();
+            m_Recovery.Reset();
         }
 
         void OnCameraFrame(ARCameraFrameEventArgs args)
@@ -467,13 +483,19 @@ namespace CardboardXR.Hands
                       $"(hand {measured * 100f:F0} cm away, estimated at {estimate * 100f:F0})");
         }
 
-        // The depth sensor's reading at the palm's middle, in meters, for the image just taken.
-        bool TryMeasurePalm(out float measured)
+        // The palm's middle in the latest result's camera image, in pixels.
+        Vector2 PalmInImage()
         {
             var palm = Vector2.zero;
             foreach (var joint in HandGeometry.Palm)
                 palm += m_ImageLandmarks[joint];
-            palm /= HandGeometry.Palm.Length;
+            return palm / HandGeometry.Palm.Length;
+        }
+
+        // The depth sensor's reading at the palm's middle, in meters, for the image just taken.
+        bool TryMeasurePalm(out float measured)
+        {
+            var palm = PalmInImage();
             var uv = new Vector2(palm.x / m_ImageWidth, palm.y / m_ImageHeight);
             // Two depth pixels either side stays inside a palm at arm's length, and medium confidence
             // or better leaves out the pixels ARKit itself doubts.
@@ -505,6 +527,7 @@ namespace CardboardXR.Hands
                 Lose();
             else
                 Forget();
+            m_Recovery.Reset();
         }
 
         string DepthSummary()
@@ -623,6 +646,7 @@ namespace CardboardXR.Hands
             if (m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof || !m_CameraManager.enabled || IsPaused)
             {
                 Lose();
+                m_Recovery.Reset();
                 return false;
             }
             if (Time.unscaledTime < (m_Region == null ? m_NextSearch : m_NextTrack))
@@ -634,7 +658,7 @@ namespace CardboardXR.Hands
             var stopwatch = Stopwatch.StartNew();
             if (m_Region == null)
             {
-                var letterbox = Letterbox.Fit(m_ImageWidth, m_ImageHeight, PalmDecoder.InputSize);
+                var letterbox = m_Recovery.NextSearch(Time.unscaledTime, m_ImageWidth, m_ImageHeight, PalmDecoder.InputSize);
                 ImageSampler.SampleLetterbox(m_Image, m_ImageWidth, m_ImageHeight, letterbox, m_DetectorPixels);
                 m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
                 stopwatch.Restart();
@@ -655,11 +679,13 @@ namespace CardboardXR.Hands
                     return true;
                 }
                 m_Region = HandRegion.FromPalm(palm, letterbox);
+                // The palm was found in this very image, so its region is already where the hand is.
+                m_Motion.Reset();
                 // One found again after a poor image is still the hand being followed.
                 m_Acquiring = !m_Grace.Following;
             }
 
-            var region = m_Region.Value;
+            var region = m_Motion.Predict(m_Region.Value, imageNs);
             m_NextTrack = Time.unscaledTime + m_TrackInterval;
             stopwatch.Restart();
             ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
@@ -697,6 +723,7 @@ namespace CardboardXR.Hands
                 m_ImageLandmarks[i] = region.CropToImage(crop);
             }
             m_Region = HandRegion.FromLandmarks(m_ImageLandmarks);
+            m_Motion.Add(PalmInImage(), imageNs);
             PinchRatio = Vector2.Distance(m_ImageLandmarks[HandGeometry.ThumbTip], m_ImageLandmarks[HandGeometry.IndexTip]) /
                          Mathf.Max(1f, HandGeometry.PalmSpan(m_ImageLandmarks));
             Presence = presence;
@@ -772,6 +799,7 @@ namespace CardboardXR.Hands
             m_Acquiring = false;
             m_DroppingStray = false;
             m_Grace.Hit();
+            m_Recovery.Seen(m_Region.Value, Time.unscaledTime);
             m_Fits++;
             m_FitErrorSum += fitError;
             // Only fresh estimates: a collapsed shape's depth is carried over from an earlier image.
@@ -927,10 +955,13 @@ namespace CardboardXR.Hands
         // where it was last placed meanwhile.
         void Miss()
         {
+            // The next try is where the hand was last seen, not further along a path it may have left.
+            m_Motion.Reset();
             var next = m_Grace.Miss(Time.unscaledTime);
             if (next == HandGrace.Next.Lost)
             {
-                m_NextSearch = Time.unscaledTime + m_SearchInterval;
+                // Just after a loss the hand is probably on its way back, so searching doesn't wait.
+                m_NextSearch = m_Recovery.IsActive(Time.unscaledTime) ? 0f : Time.unscaledTime + m_SearchInterval;
                 Lose();
                 return;
             }
@@ -956,6 +987,7 @@ namespace CardboardXR.Hands
             IsTracking = false;
             m_Region = null;
             m_Grace.Reset();
+            m_Motion.Reset();
             foreach (var filter in m_JointFilters)
                 filter.Reset();
             m_DepthFilter.Reset();
@@ -969,10 +1001,10 @@ namespace CardboardXR.Hands
         // At most one line a second.
         void LogLoss()
         {
-            if (m_Region == null || m_ImageWidth <= 0 || m_ImageHeight <= 0 || Time.unscaledTime - m_LastLossLog < 1f)
+            if (!m_Recovery.LastRegion.HasValue || m_ImageWidth <= 0 || m_ImageHeight <= 0 || Time.unscaledTime - m_LastLossLog < 1f)
                 return;
             m_LastLossLog = Time.unscaledTime;
-            var center = m_Region.Value.center;
+            var center = m_Recovery.LastRegion.Value.center;
             var across = center.x / m_ImageWidth;
             var down = center.y / m_ImageHeight;
             var toEdge = Mathf.Min(Mathf.Min(across, 1f - across), Mathf.Min(down, 1f - down));

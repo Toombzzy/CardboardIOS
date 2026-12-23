@@ -22,6 +22,13 @@ namespace CardboardXR.Hands
             };
         }
 
+        // A square part of the image, from its top-left corner and side in image pixels, filling the input.
+        public static Letterbox Part(Vector2 corner, float side, int inputSize)
+        {
+            var scale = inputSize / side;
+            return new Letterbox { inputSize = inputSize, scale = scale, offset = -corner * scale };
+        }
+
         // From the input's normalized coordinates to image pixels.
         public Vector2 ToImage(Vector2 normalized) => (normalized * inputSize - offset) / scale;
 

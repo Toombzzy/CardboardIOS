@@ -595,6 +595,8 @@ namespace ProjectBootstrap
             serializedInput.FindProperty("m_HandHint").objectReferenceValue = BuildHandHint(fusion.transform);
             serializedInput.ApplyModifiedPropertiesWithoutUndo();
 
+            BuildHandEdgeGlow(fusion.transform, tracker);
+
             var focus = origin.AddComponent<PassthroughHandFocus>();
             var serializedFocus = new SerializedObject(focus);
             serializedFocus.FindProperty("m_Tracker").objectReferenceValue = tracker;
@@ -755,6 +757,27 @@ namespace ProjectBootstrap
                 new Vector2(size.x - 56f, 24f), M3Theme.InverseOnSurface);
             hint.gameObject.SetActive(false);
             return hint.gameObject;
+        }
+
+        // The light at the side where a tracked hand is about to leave the camera's picture
+        // (HandEdgeGlow), about 19 degrees out sideways and 14 up and down, inside what the lenses show.
+        static void BuildHandEdgeGlow(Transform head, HandTracker tracker)
+        {
+            const float distance = 1f;
+            var canvas = M3.Canvas("Hand Edge Glow", head, new Vector2(100f, 100f), distance);
+            canvas.localPosition = Vector3.forward * distance;
+            var unit = M3Theme.DpToMeters(1f, distance);
+            var light = new GameObject("Light", typeof(RectTransform)).AddComponent<RawImage>();
+            light.transform.SetParent(canvas, false);
+            light.raycastTarget = false;
+            light.enabled = false;
+            light.rectTransform.sizeDelta = new Vector2(0.10f, 0.40f) / unit;
+            var glow = canvas.gameObject.AddComponent<HandEdgeGlow>();
+            var serialized = new SerializedObject(glow);
+            serialized.FindProperty("m_Tracker").objectReferenceValue = tracker;
+            serialized.FindProperty("m_Glow").objectReferenceValue = light;
+            serialized.FindProperty("m_Reach").vector2Value = new Vector2(0.34f, 0.25f) / unit;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // The one light, which PassthroughLighting points and colors like the room's in passthrough,

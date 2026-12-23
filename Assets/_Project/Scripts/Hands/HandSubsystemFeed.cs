@@ -50,6 +50,8 @@ namespace CardboardXR.Hands
         XRHandSubsystem m_Subsystem;
         XRHandProviderUtility.SubsystemUpdater m_Updater;
         PinchDetector m_Pinch;
+        // Starts pinches the image shows and the 3D shape misses.
+        readonly ImagePinch m_ImagePinch = new();
         readonly HandTurnGate m_Turn = new();
         // A pinch only ends on k_OpenResults tracker results in a row that read the fingers open, with
         // the hand at least k_EdgeMargin of the image from its edge: telling letting go from the hand
@@ -167,7 +169,10 @@ namespace CardboardXR.Hands
                 if (m_LostSince < 0f)
                     m_LostSince = Time.unscaledTime;
                 if (Time.unscaledTime - m_LostSince > k_PinchKeptSeconds)
+                {
                     m_Pinch.Reset();
+                    m_ImagePinch.Reset();
+                }
                 m_Turn.Reset();
                 return;
             }
@@ -188,11 +193,13 @@ namespace CardboardXR.Hands
         // fingers hide each other and collapse that shape: the tracker then reuses the last one it
         // trusted, whose fingertips are still together, and a hand that has opened goes on reading as
         // pinched. The gap in the image over the palm's width there comes straight from the 2D
-        // landmarks, which survive that, so it ends a pinch on its own. It starts one too, but only
-        // while the shape has collapsed, as pinching itself can make it do, and with the hand well away
-        // from edge-on, where the image's gap is the noisier of the two.
+        // landmarks, which survive that, so it ends a pinch on its own. It starts one too, while the
+        // shape has collapsed, as pinching itself can make it do, or when it plainly shows a pinch the
+        // shape misses (ImagePinch); either way with the hand well away from edge-on, where the image's
+        // gap is the noisier of the two.
         //
-        // And only after a collapse. While the shape still fits, it's the better witness: pressing
+        // It ends one only after a collapse, or if it started it. While the shape still fits, it's the
+        // better witness: pressing
         // the fingertips together hides one behind the other, and on the iPhone the image then
         // threw one away, reading 1.0 to 1.6 palm-widths open for up to 0.8 s at a time, while the
         // 3D shape kept them together. Every pinch lost dragging a cube was that.
@@ -231,6 +238,17 @@ namespace CardboardXR.Hands
                 else
                 {
                     m_Pinch.Update(m_Tracker.PinchDistance / scale);
+                    if (m_Pinch.IsPinched)
+                    {
+                        m_ImagePinch.Reset();
+                    }
+                    else if (newResult && m_ImagePinch.TryStart(m_Tracker.PinchRatio, PinchGap.CloseRatio,
+                                 !m_Turn.IsTurning && Mathf.Abs(m_Side) > k_MinSide, m_Tracker.PinchDistance >= m_OpenDistance))
+                    {
+                        Debug.Log($"[Hands] Pinched by the image, {m_Tracker.PinchRatio:F2} of the palm's width, though the 3D " +
+                                  $"shape held the fingertips {m_Tracker.PinchDistance * 100f:F1} cm apart");
+                        m_Pinch.Update(0f);
+                    }
                 }
                 if (!m_Turn.IsTurning)
                     m_LoggedTurn = false;
@@ -240,6 +258,10 @@ namespace CardboardXR.Hands
             // Pinched: whether this result says the fingers have opened, by the 3D shape while it fits,
             // by the image's gap once it has collapsed.
             var opens = m_Tracker.ShapeFits ? m_Tracker.PinchDistance > m_ReleaseDistance * PinchGap.DistanceScale : m_Tracker.PinchRatio > m_OpenRatio;
+            // One the image started, over a shape that read open, holds until the image opens as well.
+            if (m_ImagePinch.StillHolds(m_Tracker.PinchRatio, PinchGap.CloseRatio,
+                    m_Tracker.ShapeFits && m_Tracker.PinchDistance < m_PinchDistance * PinchGap.DistanceScale))
+                opens = false;
             if (m_Tracker.ShapeFits && !opens && m_Tracker.PinchRatio > m_OpenRatio)
                 m_IgnoredOpens++;
             if (!opens)
@@ -269,6 +291,7 @@ namespace CardboardXR.Hands
                 Debug.Log($"[Hands] Fingers opened to {m_Tracker.PinchRatio:F2} of the palm's width; ending the pinch, " +
                           "whose 3D shape had collapsed");
             m_Pinch.Reset();
+            m_ImagePinch.Reset();
             m_OpenResults = 0;
         }
 
