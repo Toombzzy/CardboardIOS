@@ -135,7 +135,7 @@ namespace CardboardXR.Stereo
                 return;
             }
             Close(true);
-            m_Room.Say("Your room is saved on this phone only");
+            m_Room.Say("Your room is saved on this phone. Walk around it in My Room");
         }
 
         void Delete()

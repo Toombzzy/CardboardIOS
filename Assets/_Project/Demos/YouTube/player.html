@@ -40,7 +40,6 @@ input[type=range]{width:100%;accent-color:#6fd3e8}
 /* The camera's view, which the app draws behind this page. */
 :root.clear,:root.clear body,:root.clear #vr,:root.clear #solo{background:transparent}
 #solo iframe{color-scheme:normal}
-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #hint{position:absolute;bottom:14px;left:0;width:50%;text-align:center;font-size:15px;pointer-events:none;text-shadow:0 1px 3px #000}
 #quit{position:absolute;top:12px;right:max(16px,env(safe-area-inset-right));padding:10px 16px;border:0;border-radius:10px;background:#1a1d25;color:#eceef2;font-size:16px}
 #solo{position:fixed;inset:0;background:#000}
@@ -66,8 +65,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 </main>
 <div id="vr" hidden>
   <div id="solo"></div>
-  <div class="eye l"><div class="world"><div class="obj so"><div class="screen"><div id="pl"></div></div></div><div class="obj po"><div class="panel"></div></div></div><canvas></canvas><div class="dot"></div></div>
-  <div class="eye r"><div class="world"><div class="obj so"><div class="screen"><div id="pr"></div></div></div><div class="obj po"><div class="panel"></div></div></div><canvas></canvas><div class="dot"></div></div>
+  <div class="eye l"><div class="world"><div class="obj so"><div class="screen"><div id="pl"></div></div></div><div class="obj po"><div class="panel"></div></div></div><div class="dot"></div></div>
+  <div class="eye r"><div class="world"><div class="obj so"><div class="screen"><div id="pr"></div></div></div><div class="obj po"><div class="panel"></div></div></div><div class="dot"></div></div>
   <button id="quit" aria-label="Close">Close</button>
   <div id="hint">Tap play on this video, then put the phone in</div>
 </div>
@@ -142,21 +141,41 @@ function onOrientation(e) {
   head = mul(rotY(-center), raw);
 }
 // The app sends the phone's rotation itself: three rows, from the phone to a level room with z up.
-// turning is how fast it turns, in radians a second about the phone's own axes: the picture is drawn for
-// where the head will be when it shows, by the app's Head prediction and the frame it takes to draw here.
-window.nativeHead = (w, screenAngle, turning) => {
-  if (turning) {
-    const ahead = (native.prediction || 0) / 1000 + 0.016, speed = Math.hypot(...turning), a = speed * ahead;
-    if (a > 1e-5) {
-      const [x, y, z] = turning.map(t => t / speed), c = Math.cos(a), s = Math.sin(a), n = 1 - c;
-      w = mul(w, [c+x*x*n, x*y*n-z*s, x*z*n+y*s, y*x*n+z*s, c+y*y*n, y*z*n-x*s, z*x*n-y*s, z*y*n+x*s, c+z*z*n]);
-    }
-  }
-  raw = mul(mul(rotX(-Math.PI / 2), w), rotZ(-screenAngle * RAD));
-  if (center == null) center = yawOf(raw);
-  alignPlace(turning ? Math.hypot(...turning) : 0, performance.now());
-  head = mul(rotY(-center), raw);
+// turning is how fast it turns, in radians a second about the phone's own axes, and seconds when that was, on the
+// phone's clock. The app's thread can be busy for a few frames, with the hand models, and nothing comes meanwhile. So
+// each frame turns the head on from the last word, by how old that is, to when the picture will show: the app's Head
+// prediction and the frame it takes to draw here.
+const DRAW_MS = 16, HEAD_LATE_MS = 80;
+// Another clock's seconds as this page's milliseconds, by the quickest word so far. Slowly forgets it, as clocks drift.
+const clockFrom = () => { let least = null, heard = 0; return seconds => {
+  const now = performance.now(), gap = now - seconds * 1000;
+  least = least === null || Math.abs(gap - least) > 1000 ? gap : Math.min(gap, least + (now - heard) * 0.0002);
+  heard = now; return seconds * 1000 + least;
+}; };
+const headClock = clockFrom(), placeClock = clockFrom();
+let told = null;
+window.nativeHead = (w, screenAngle, turning, seconds) => {
+  told = { w, screenAngle, turning, at: headClock(seconds) };
+  if (center == null) turnHead();
 };
+// Where the head was or will be at a time, in the phone's own level room.
+function headThen(ms) {
+  let w = told.w;
+  const speed = Math.hypot(...told.turning), a = speed * (Math.min(HEAD_LATE_MS, ms - told.at) + (native.prediction || 0)) / 1000;
+  if (Math.abs(a) > 1e-5) {
+    const [x, y, z] = told.turning.map(t => t / speed), c = Math.cos(a), s = Math.sin(a), n = 1 - c;
+    w = mul(w, [c+x*x*n, x*y*n-z*s, x*z*n+y*s, y*x*n+z*s, c+y*y*n, y*z*n-x*s, z*x*n-y*s, z*y*n+x*s, c+z*z*n]);
+  }
+  return mul(mul(rotX(-Math.PI / 2), w), rotZ(-told.screenAngle * RAD));
+}
+function turnHead() {
+  if (!told) return;
+  const now = performance.now();
+  raw = headThen(now + DRAW_MS);
+  if (center == null) center = yawOf(raw);
+  alignPlace(Math.hypot(...told.turning), now);
+  head = mul(rotY(-center), raw);
+}
 // For the app's log of what moves by itself (Stability): what happened to the screen, then how.
 const tellMoved = (what, how) => { if (native) tellApp({ note: `screen:${what}:${how}${screenAt()}` }); };
 // Where the screen is in the app's world, after a "|", for the app to keep with the saved room: its middle, heading, tilt
@@ -191,18 +210,19 @@ const recenter = how => {
 // straight ahead there, and origin where the head was. Without 6DoF nothing is sent, and the head stays where it is.
 const turnBy = (m, v) => [0, 3, 6].map(i => m[i] * v[0] + m[i+1] * v[1] + m[i+2] * v[2]);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-const ALIGN_STILL = 0.2 * RAD, ALIGN_SHARE = 0.05, PLACE_LATE_MS = 50, PLACE_EASE_MS = 25;
+const ALIGN_STILL = 0.2 * RAD, ALIGN_SHARE = 0.05, PLACE_LATE_MS = 80, PLACE_EASE_MS = 25;
 let place = null, align = 0, aligned = false, alignedAt = 0, screenYaw = 0, origin = [0, 0, 0], placeShown = [0, 0, 0], held = [0, 0, 0];
 // In meters (right, up, back) and radians to the left. A new era is a new world, as after the app recenters: the
-// screen stays where it's seen.
-window.nativePlace = (x, y, z, yaw, era) => {
-  const now = performance.now(), p = [x, y, z];
+// screen stays where it's seen. seconds is when the head was there, on Unity's clock.
+window.nativePlace = (x, y, z, yaw, era, seconds) => {
+  const now = placeClock(seconds), p = [x, y, z];
   if (!place || place.era !== era) {
     held = eyeInRoom(); aligned = false;
     place = { p, v: [0, 0, 0], yaw, era, at: now }; placeShown = p;
     return;
   }
-  const s = Math.max(0.005, (now - place.at) / 1000);
+  const s = (now - place.at) / 1000;
+  if (s < 0.002) return;
   place = { p, v: place.v.map((v, i) => v + ((p[i] - place.p[i]) / s - v) * 0.3), yaw, era, at: now };
 };
 // The head from where it was at the last recentering, with straight ahead then as -z.
@@ -217,7 +237,8 @@ function alignPlace(turning, now) {
   alignedAt = now;
   // Looking nearly straight up or down says nothing of the heading.
   if (!place || now - place.at > 300 || Math.abs(raw[5]) > 0.8) return;
-  const off = wrap(yawOf(raw) - place.yaw - align);
+  // The two at the same moment.
+  const off = wrap(yawOf(headThen(place.at)) - place.yaw - align);
   if (!aligned) { const eye = held; align += off; screenYaw = center - align; aligned = true; standAt(eye); return; }
   // While it turns fast the two are of different moments.
   if (turning < 0.6) { const most = (ALIGN_STILL + ALIGN_SHARE * turning) * s; align += Math.max(-most, Math.min(most, off)); }
@@ -225,7 +246,8 @@ function alignPlace(turning, now) {
 }
 function movePlace(ms) {
   if (!place) return;
-  const late = Math.min(PLACE_LATE_MS, performance.now() - place.at) / 1000, share = 1 - Math.exp(-ms / PLACE_EASE_MS);
+  // On to when it shows, and by what the easing trails.
+  const late = (Math.min(PLACE_LATE_MS, performance.now() - place.at) + DRAW_MS + PLACE_EASE_MS) / 1000, share = 1 - Math.exp(-ms / PLACE_EASE_MS);
   placeShown = placeShown.map((v, i) => v + (place.p[i] + place.v[i] * late - v) * share);
 }
 
@@ -407,13 +429,11 @@ const DISTANCE = 300;             // 100 units to a meter
 const EYE_TO_SCREEN_MM = native ? native.lens * 1000 : 40;      // the lenses' distance from the phone, in a Cardboard viewer
 const PHONE_LONG_MM = native ? native.width * 1000 : 145;        // the screen's long side on an iPhone 16 Pro
 const PANEL_GAP = 0.09;           // between the picture and the buttons, over the picture's width
-let focal = 240, eyeX = [0, 0];
+let focal = 240;
 function layout() {
   const w = innerWidth, pxPerMm = w / PHONE_LONG_MM, half = w / 2;
   focal = EYE_TO_SCREEN_MM * pxPerMm;
   const fromMiddle = cfg.ild / 2 * pxPerMm, x = [half - fromMiddle, fromMiddle];
-  eyeX = x;
-  all("canvas").forEach(c => { c.width = half * devicePixelRatio; c.height = innerHeight * devicePixelRatio; });
   all(".eye").forEach((eye, i) => {
     eye.style.perspective = focal + "px";
     eye.style.perspectiveOrigin = x[i] + "px 50%";
@@ -523,16 +543,9 @@ let grab = null;
 const GRAB_M = 0.03, HOLD_MS = 400;
 function handAtRoom() {
   if (!hand) return null;
-  const p = [0, 1, 2].map(i => (hand[12 + i] + hand[24 + i]) / 2);
-  const h = [p[0], p[1], -p[2]], r = [0, 3, 6].map(i => head[i] * h[0] + head[i+1] * h[1] + head[i+2] * h[2]);
+  const h = [hand[0], hand[1], -hand[2]], r = [0, 3, 6].map(i => head[i] * h[0] + head[i+1] * h[1] + head[i+2] * h[2]);
   const far = Math.hypot(...r);
   return { yaw: Math.atan2(-r[0], -r[2]), pitch: Math.asin(r[1] / far), far, at: r };
-}
-// Whether the hand is behind the screen, for someone who has walked right up to it.
-function handBehind() {
-  if (!hand) return false;
-  const tip = turnBy(headFromScreen(), [hand[24], hand[25], -hand[26]]);
-  return eyeFromScreen()[2] + tip[2] < -FAR;
 }
 function tellGrabbed(was) {
   const turned = Math.hypot(moved.yaw - was.moved.yaw, moved.pitch - was.moved.pitch) / RAD;
@@ -585,7 +598,7 @@ function frameSolo(now) {
     head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: !begun ? "Loading your video" : now < noticeUntil ? notice : "",
     eye: eyeFromScreen(), seat: mul(rotY(-moved.yaw), head), seatEye: turnBy(rotY(-moved.yaw), eyeInRoom()), theatre, clear,
     dotFar: Math.min(20, Math.max(0.3, gazeFar(headFromScreen(), eyeFromScreen()) ?? FAR)),
-    dot: menu && focus === null, seen: handSeen, hand: native.showHand && !handBehind() ? hand : null, pinching: handPinching, panelAt: panelAt(),
+    dot: menu && focus === null, seen: handSeen, panelAt: panelAt(),
     panel: !menu ? null : { ...PANEL, time: Math.floor(time), length, looked: g.on, along: Math.round(g.along * 200) / 200,
       buttons: soloButtons() },
   } }, "*");
@@ -678,56 +691,24 @@ window.nativeButton = name => {
   if (name === "Right") { skip(10); say("Ahead 10 seconds"); }
 };
 
-// The tracked hand, as the app draws it elsewhere: 21 joints colored by finger with rods between, in
-// each eye's own perspective. The joints are in meters from the head: right, up and ahead.
-const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],
-  [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
-const FINGERS = ["#ff0000", "#ff8000", "#ffeb04", "#00ff00", "#3366ff"];
-const fingerColor = i => i === 0 ? "#fff" : FINGERS[(i - 1) >> 2];
-const JOINT_M = 0.012, BONE_M = 0.006, EYE_M = 0.0315, NEAREST_M = 0.08;
-let hand = null, handPinching = false, handAt = 0, handDrawn = false;
+// Where the thumb and index finger meet, in meters from the head: right, up and ahead.
+let hand = null, handPinching = false, handAt = 0;
 // Without joints, the second is whether a hand is seen at all, as the pinch camera knows it.
 let handSeen = false;
-window.nativeHand = (joints, pinching) => {
-  hand = joints; handPinching = !!joints && !!pinching; handSeen = !!joints || !!pinching; handAt = performance.now();
+window.nativeHand = (fingers, pinching) => {
+  hand = fingers; handPinching = !!fingers && !!pinching; handSeen = !!fingers || !!pinching; handAt = performance.now();
 };
-function drawHand(now) {
-  // Not left hanging if the app stops sending.
-  if (hand && now - handAt > 400) hand = null;
-  $("vr").classList.toggle("hand", !!hand);
-  if (!hand && !handDrawn) return;
-  handDrawn = !!hand;
-  all("canvas").forEach((canvas, eye) => {
-    const g = canvas.getContext("2d"), dpr = devicePixelRatio, side = eye ? EYE_M : -EYE_M;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    if (!hand) return;
-    g.setTransform(dpr, 0, 0, dpr, eyeX[eye] * dpr, innerHeight / 2 * dpr);
-    const at = i => { const z = hand[i*3+2]; return z < NEAREST_M ? null : [focal * (hand[i*3] - side) / z, -focal * hand[i*3+1] / z, focal / z]; };
-    const points = Array.from({ length: 21 }, (_, i) => at(i));
-    g.lineCap = "round";
-    for (const [a, b] of BONES) {
-      if (!points[a] || !points[b]) continue;
-      g.strokeStyle = b - a === 1 || a === 0 ? fingerColor(b) : "#fff";
-      g.lineWidth = BONE_M * (points[a][2] + points[b][2]) / 2;
-      g.beginPath(); g.moveTo(points[a][0], points[a][1]); g.lineTo(points[b][0], points[b][1]); g.stroke();
-    }
-    points.forEach((p, i) => {
-      if (!p) return;
-      g.fillStyle = fingerColor(i);
-      g.beginPath(); g.arc(p[0], p[1], JOINT_M / 2 * p[2] * (handPinching && (i === 4 || i === 8) ? 2 : 1), 0, 7); g.fill();
-    });
-  });
-}
 function press(i) { fired = true; buttons[i][1](); }
 function frame(now) {
   if ($("vr").hidden) return;
+  turnHead();
   if (isSolo()) { frameSolo(now); requestAnimationFrame(frame); return; }
   // World to head, with y pointing down as CSS has it.
   const v = transpose(head), m = [v[0],-v[1],v[2], -v[3],v[4],-v[5], v[6],-v[7],v[8]].map(n => n.toFixed(6));
   const spin = `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,0,1)`;
   all(".world").forEach((w, i) => w.style.transform = `translateZ(${focal}px) translateX(${i ? -3.15 : 3.15}px) ${spin}`);
-  drawHand(now);
+  if (hand && now - handAt > 400) hand = null;
+  $("vr").classList.toggle("hand", !!hand);
   let g = $("hint").hidden ? gazeAt() : { button: -1, near: false };
   if (native && !menu) {
     if (!g.near) belowSince = 0;

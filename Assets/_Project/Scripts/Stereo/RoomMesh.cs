@@ -10,10 +10,10 @@ namespace CardboardXR.Stereo
     // another scan's map.
     public sealed class RoomMesh
     {
-        // A scan has several hundred thousand triangles, with points about 3 cm apart; this many is quick to draw twice
-        // a frame and to collide with.
-        public const int k_MostTriangles = 60000;
-        const float k_Cell = 0.06f;
+        // A scan has several hundred thousand triangles, with points about 3 cm apart. This many keeps the shape of the
+        // furniture, and a recent phone can still draw it twice a frame and collide with it.
+        public const int k_MostTriangles = 150000;
+        const float k_Cell = 0.045f;
         const int k_FileMark = 0x4D525843;
         const int k_FileVersion = 1;
         const int k_MostPoints = 4000000;

@@ -159,12 +159,7 @@ void main() {
   }
   color = vec4(min(rgb, vec3(solid)), solid);
 }`;
-const HAND_VERTEX = `#version 300 es
-in vec2 p; in vec3 c; out vec3 tint; void main() { tint = c; gl_Position = vec4(p, 0., 1.); }`;
-const HAND_FRAGMENT = `#version 300 es
-precision mediump float; in vec3 tint; out vec4 color; void main() { color = vec4(tint, 1.); }`;
-
-let set = null, canvas = null, gl = null, main = null, handProgram = null, quad = null, handBuffer = null, at = {};
+let set = null, canvas = null, gl = null, main = null, quad = null, at = {};
 let video = null, newFrame = false, watched = null, lastTime = -1, hasFrame = false, told = false, failed = false;
 const maps = {};
 
@@ -202,8 +197,7 @@ function build() {
   if (!gl) throw new Error("no WebGL 2");
   canvas.addEventListener("webglcontextlost", () => fail(new Error("the picture's context was lost")));
   main = program(VERTEX, FRAGMENT, ["p"]);
-  handProgram = program(HAND_VERTEX, HAND_FRAGMENT, ["p", "c"]);
-  quad = gl.createBuffer(); handBuffer = gl.createBuffer();
+  quad = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.useProgram(main);
@@ -303,69 +297,6 @@ function captions() {
 }
 let shownPanel = "", shownWords = "", spoken = "", nextLook = 0;
 
-// ---------- the hand: the app's 21 joints, colored by finger ----------
-const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],
-  [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
-const FINGERS = [[1, 0, 0], [1, .5, 0], [1, .92, .016], [0, 1, 0], [.2, .4, 1]];
-const fingerColor = i => i === 0 ? [1, 1, 1] : FINGERS[(i - 1) >> 2];
-// Where on the screen (0 to 1) the lens shows a tangent: the trace above, solved the other way.
-function toScreen(x, y, side) {
-  if (!set.stereo) return [(x / set.zoom / (canvas.width / canvas.height) + 1) / 2, (y / set.zoom + 1) / 2];
-  const wanted = Math.hypot(x, y);
-  let r = wanted / 1.3;
-  for (let n = 0; n < 8 && wanted > 0; n++) {
-    let f = 1, d = 1, p = 1;
-    set.k.forEach((k, i) => { p *= r * r; f += k * p; d += k * p * (2 * i + 3); });
-    if (d <= .05) break;
-    r -= (r * f - wanted) / d;
-  }
-  const s = wanted > 0 ? r / wanted : 1;
-  return [(x * s * set.lens + (set.width + side * set.spacing) / 2) / set.width, (y * s * set.lens + set.height) / set.tall];
-}
-function drawHand(joints, pinching) {
-  const shape = [], aspect = canvas.width / canvas.height;
-  const triangle = (...a) => { for (const [x, y, c] of a) shape.push(x * 2 - 1, y * 2 - 1, ...c); };
-  for (const side of set.stereo ? [-1, 1] : [0]) {
-    const start = shape.length / 5;
-    const points = Array.from({ length: 21 }, (_, i) => {
-      const z = joints[i * 3 + 2];
-      if (z < .08) return null;
-      const x = joints[i * 3] - side * set.spacing / 2 * set.depth;
-      return [...toScreen(x / z, joints[i * 3 + 1] / z, side), (set.stereo ? set.lens / set.tall : .5 / set.zoom) / z];
-    });
-    for (const [a, b] of BONES) {
-      const p = points[a], q = points[b];
-      if (!p || !q) continue;
-      const c = b - a === 1 || a === 0 ? fingerColor(b) : [1, 1, 1];
-      const dx = (q[0] - p[0]) * aspect, dy = q[1] - p[1], n = Math.hypot(dx, dy) || 1, w = .003 * (p[2] + q[2]) / 2;
-      const ox = -dy / n * w / aspect, oy = dx / n * w;
-      const e = [[p[0] + ox, p[1] + oy, c], [p[0] - ox, p[1] - oy, c], [q[0] + ox, q[1] + oy, c], [q[0] - ox, q[1] - oy, c]];
-      triangle(e[0], e[1], e[2]); triangle(e[2], e[1], e[3]);
-    }
-    points.forEach((p, i) => {
-      if (!p) return;
-      const c = fingerColor(i), r = .006 * p[2] * (pinching && (i === 4 || i === 8) ? 2 : 1);
-      const rim = n => [p[0] + Math.cos(n * Math.PI / 6) * r / aspect, p[1] + Math.sin(n * Math.PI / 6) * r, c];
-      for (let n = 0; n < 12; n++) triangle([p[0], p[1], c], rim(n), rim(n + 1));
-    });
-    spans.push([side, start, shape.length / 5 - start]);
-  }
-  gl.useProgram(handProgram);
-  gl.bindBuffer(gl.ARRAY_BUFFER, handBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(shape), gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 20, 0);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 20, 8);
-  // Each eye keeps to its own half.
-  gl.enable(gl.SCISSOR_TEST);
-  for (const [side, start, count] of spans.splice(0)) {
-    const half = canvas.width / 2;
-    if (side) gl.scissor(side < 0 ? 0 : half, 0, half, canvas.height); else gl.scissor(0, 0, canvas.width, canvas.height);
-    gl.drawArrays(gl.TRIANGLES, start, count);
-  }
-  gl.disable(gl.SCISSOR_TEST); gl.disableVertexAttribArray(1);
-}
-const spans = [];
-
 function draw(f) {
   const dpr = (window.devicePixelRatio || 1) * Math.min(1, set.sharpness), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -405,7 +336,6 @@ function draw(f) {
   gl.uniform1f(at.edgeFade, set.edgeFade); gl.uniform1f(at.dotSize, .006 * set.pointer);
   gl.uniform1f(at.dotShown, f.dot ? 1 : 0); gl.uniform3fv(at.dotColor, f.seen ? [.5, .83, 1] : [1, 1, 1]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
-  if (f.hand) drawHand(f.hand, f.pinching);
 }
 
 addEventListener("message", e => {

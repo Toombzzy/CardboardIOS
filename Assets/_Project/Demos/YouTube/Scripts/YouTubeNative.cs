@@ -30,7 +30,6 @@ namespace CardboardXR.Demos.YouTube
         public float sharpness;
         // In milliseconds.
         public float prediction;
-        public bool showHand;
 
         // viewer is as adjusted by the user (StereoRig.Viewer).
         public static YouTubeSettings For(ViewerParams viewer, Vector2 screen, bool mono)
@@ -58,7 +57,6 @@ namespace CardboardXR.Demos.YouTube
                 pointer = VisionSettings.PointerSize.Value / 100f,
                 sharpness = VisionSettings.Sharpness.Value / 100f,
                 prediction = VisionSettings.Prediction.Value,
-                showHand = VisionSettings.ShowHand.On,
             };
         }
     }
@@ -85,8 +83,8 @@ namespace CardboardXR.Demos.YouTube
         public static void Watch(string video, string settings) => CardboardXR_YouTubeWatch(video, settings);
         public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
         public static int State() => CardboardXR_YouTubeState();
-        public static void Hand(float[] joints, bool pinching) => CardboardXR_YouTubeHand(joints, pinching ? 1 : 0);
-        public static void Place(float[] place, int era) => CardboardXR_YouTubePlace(place, era);
+        public static void Hand(float[] fingers, bool pinching) => CardboardXR_YouTubeHand(fingers, pinching ? 1 : 0);
+        public static void Place(float[] place, int era, double seconds) => CardboardXR_YouTubePlace(place, era, seconds);
         public static void Screen(float[] at) => CardboardXR_YouTubeScreen(at);
         public static void Pinch() => CardboardXR_YouTubePinch();
         public static void Button(string name) => CardboardXR_YouTubeButton(name);
@@ -117,8 +115,8 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeWatch(string video, string settings);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeBrowse(string settings);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
-        [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] joints, int pinching);
-        [DllImport("__Internal")] static extern void CardboardXR_YouTubePlace(float[] place, int era);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] fingers, int pinching);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubePlace(float[] place, int era, double seconds);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeScreen(float[] at);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePinch();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeButton(string name);
@@ -148,8 +146,8 @@ namespace CardboardXR.Demos.YouTube
         public static void Watch(string video, string settings) { }
         public static void Browse(string settings) { }
         public static int State() => 0;
-        public static void Hand(float[] joints, bool pinching) { }
-        public static void Place(float[] place, int era) { }
+        public static void Hand(float[] fingers, bool pinching) { }
+        public static void Place(float[] place, int era, double seconds) { }
         public static void Screen(float[] at) { }
         public static void Pinch() { }
         public static void Button(string name) { }

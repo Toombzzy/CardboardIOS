@@ -159,8 +159,6 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   passthrough, hands) and leaving puts back what you had.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
-  Your hand shows in front of menus and screens farther away than it: your real one in passthrough, cut out
-  around its tracked joints, and the drawn one in VR.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
   watches for pinches, from a plain camera feed, and slows down while no hand is in view.
   Every pinch goes through one order (`PinchRouter`): the palm's settings gear, then a button under
@@ -193,7 +191,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   With LiDAR it also saves the room's shape, which is only measured during the scan. Once the room is recognized, things
   collide with the real walls and furniture, and passthrough can hide what's behind them (*Hide behind furniture*, off by default).
 - **My Room** (iPhone with LiDAR): your scanned room in VR, at its real size and, once it's recognized, lined up with
-  the real one, so you can walk around in it. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
+  the real one, so you can walk around in it. It opens by itself after a scan, and is in the app library. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
   anything moved since, and for people and pets.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
@@ -207,7 +205,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
-  live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
+  live hand check that shows when your hand and pinches are seen, the hand reminder, the
   hold to recenter and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
   view steady while your head is still (*Steady when still*), the wall warning, *Hide behind furniture*, and how steady
   tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing

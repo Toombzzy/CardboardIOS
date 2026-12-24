@@ -539,8 +539,10 @@ static CardboardXRYouTubeController* s_Controller = nil;
     [_motion startDeviceMotionUpdatesUsingReferenceFrame:CMAttitudeReferenceFrameXArbitraryZVertical
                                                  toQueue:NSOperationQueue.mainQueue
                                              withHandler:^(CMDeviceMotion* motion, NSError* error) {
-        if (motion != nil)
-            [weakSelf sendHead:motion];
+        // Those that waited while the main thread was busy come all at once: only the newest is any use.
+        CardboardXRYouTubeController* me = weakSelf;
+        if (me != nil && motion != nil)
+            [me sendHead:me->_motion.deviceMotion ?: motion];
     }];
 }
 
@@ -555,8 +557,8 @@ static CardboardXRYouTubeController* s_Controller = nil;
     CMRotationRate turning = motion.rotationRate;
     int angle = self.view.window.windowScene.interfaceOrientation == UIInterfaceOrientationLandscapeLeft ? -90 : 90;
     NSString* script = [NSString stringWithFormat:
-        @"window.nativeHead && nativeHead([%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f],%d,[%.4f,%.4f,%.4f]); 0",
-        r.m11, r.m21, r.m31, r.m12, r.m22, r.m32, r.m13, r.m23, r.m33, angle, turning.x, turning.y, turning.z];
+        @"window.nativeHead && nativeHead([%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f],%d,[%.4f,%.4f,%.4f],%.4f); 0",
+        r.m11, r.m21, r.m31, r.m12, r.m22, r.m32, r.m13, r.m23, r.m33, angle, turning.x, turning.y, turning.z, motion.timestamp];
     __weak CardboardXRYouTubeController* weakSelf = self;
     [_player evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
         CardboardXRYouTubeController* me = weakSelf;
@@ -565,24 +567,14 @@ static CardboardXRYouTubeController* s_Controller = nil;
     }];
 }
 
-// The hand's 21 joints from the head, in meters (right, up, ahead), and whether it's pinching; or null
-// where there are no joints, and then whether a hand is seen at all.
-- (void)sendHand:(const float*)joints pinching:(BOOL)pinching
+// Where the thumb's and index finger's tips meet, from the head, in meters (right, up, ahead), and whether they
+// pinch; or null where there are no joints, and then whether a hand is seen at all.
+- (void)sendHand:(const float*)fingers pinching:(BOOL)pinching
 {
-    if (_state != CardboardXRYouTubeWatching || (_sendingHand && joints != nullptr))
+    if (_state != CardboardXRYouTubeWatching || (_sendingHand && fingers != nullptr))
         return;
-    NSMutableString* script = [NSMutableString stringWithString:@"window.nativeHand && nativeHand("];
-    if (joints == nullptr)
-    {
-        [script appendString:@"null"];
-    }
-    else
-    {
-        for (int i = 0; i < 63; i++)
-            [script appendFormat:@"%s%.4f", i == 0 ? "[" : ",", joints[i]];
-        [script appendString:@"]"];
-    }
-    [script appendFormat:@",%d); 0", pinching ? 1 : 0];
+    NSString* at = fingers == nullptr ? @"null" : [NSString stringWithFormat:@"[%.4f,%.4f,%.4f]", fingers[0], fingers[1], fingers[2]];
+    NSString* script = [NSString stringWithFormat:@"window.nativeHand && nativeHand(%@,%d); 0", at, pinching ? 1 : 0];
     _sendingHand = YES;
     __weak CardboardXRYouTubeController* weakSelf = self;
     [_player evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
@@ -593,14 +585,15 @@ static CardboardXRYouTubeController* s_Controller = nil;
 }
 
 // Where the head is in Unity's world, in the page's axes (right, up and back, in meters), which way it faces
-// (radians to the left), and a number that changes when that world is turned or moved.
-- (void)sendPlace:(const float*)place era:(int)era
+// (radians to the left), a number that changes when that world is turned or moved, and when it was
+// there, in seconds on Unity's clock.
+- (void)sendPlace:(const float*)place era:(int)era seconds:(double)seconds
 {
     if (_state != CardboardXRYouTubeWatching || _sendingPlace)
         return;
     _sendingPlace = YES;
-    NSString* script = [NSString stringWithFormat:@"window.nativePlace && nativePlace(%.4f,%.4f,%.4f,%.5f,%d); 0",
-        place[0], place[1], place[2], place[3], era];
+    NSString* script = [NSString stringWithFormat:@"window.nativePlace && nativePlace(%.4f,%.4f,%.4f,%.5f,%d,%.4f); 0",
+        place[0], place[1], place[2], place[3], era, seconds];
     __weak CardboardXRYouTubeController* weakSelf = self;
     [_player evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
         CardboardXRYouTubeController* me = weakSelf;
@@ -927,15 +920,15 @@ extern "C" int CardboardXR_YouTubeState()
     return s_Controller == nil ? 0 : (int)s_Controller.state;
 }
 
-extern "C" void CardboardXR_YouTubeHand(const float* joints, int pinching)
+extern "C" void CardboardXR_YouTubeHand(const float* fingers, int pinching)
 {
-    [s_Controller sendHand:joints pinching:pinching != 0];
+    [s_Controller sendHand:fingers pinching:pinching != 0];
 }
 
 // Four numbers, as sendPlace has them.
-extern "C" void CardboardXR_YouTubePlace(const float* place, int era)
+extern "C" void CardboardXR_YouTubePlace(const float* place, int era, double seconds)
 {
-    [s_Controller sendPlace:place era:era];
+    [s_Controller sendPlace:place era:era seconds:seconds];
 }
 
 // Six numbers, as sendScreen has them.

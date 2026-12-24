@@ -239,8 +239,6 @@ namespace CardboardXR.Stereo
             v => v < 0.5f ? "Low" : v < 1.5f ? "Normal" : "High");
         public static readonly VisionSetting HandHint = Toggle(VisionPage.Controls, "handHint", "Raise hand reminder",
             "Says so when the camera can't see a hand to pinch with", true);
-        public static readonly VisionSetting ShowHand = Toggle(VisionPage.Controls, "showHand", "Show my hand",
-            "Draws your tracked hand when passthrough is off", true);
         public static readonly VisionSetting HoldTime = Range(VisionPage.Controls, "holdTime", "Hold to recenter",
             "How long to hold a screen tap before the view recenters", 0.5f, 3f, 0.25f, () => 1f, v => Number(v, "0.##") + " s");
 

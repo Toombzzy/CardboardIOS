@@ -104,7 +104,11 @@ namespace CardboardXR.Demos.YouTube
         readonly float[] m_ScreenAt = new float[6];
         bool m_VideoStarted;
         bool m_ScreenReturned;
-        readonly float[] m_Joints = new float[HandGeometry.JointCount * 3];
+        // Between the thumb's and index finger's tips, and when it was last sent.
+        readonly float[] m_Fingers = new float[3];
+        float m_HandSentAt;
+        bool m_WasPinching;
+        const float k_HandSeconds = 0.1f;
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -425,7 +429,7 @@ namespace CardboardXR.Demos.YouTube
             if (!m_Before.SixDof || m_Core.Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
                 return;
             ToPage(m_Core.Head.position, m_Core.Head.forward, m_Place);
-            YouTubeNative.Place(m_Place, m_Core.Fusion.RecenteredFrame);
+            YouTubeNative.Place(m_Place, m_Core.Fusion.RecenteredFrame, m_Core.Fusion.PoseTime);
         }
 
         // In the page's axes: right, up and back in meters, then the heading in radians to the left. Public, for testing.
@@ -437,8 +441,8 @@ namespace CardboardXR.Demos.YouTube
             place[3] = -Mathf.Atan2(forward.x, forward.z);
         }
 
-        // The joints as the eyes see them: from the head, in meters. Without them, as in 3DoF, whether the
-        // camera sees a hand.
+        // Where the fingers pinch, from the head, in meters: the page moves the screen by it. Each frame during a pinch, and
+        // otherwise only often enough to say there's a hand. Without joints, as in 3DoF, whether the camera sees a hand.
         void SendHand()
         {
             var tracker = m_Core.HandTracker;
@@ -450,14 +454,17 @@ namespace CardboardXR.Demos.YouTube
                 m_HandSent = seen;
                 return;
             }
-            for (var i = 0; i < HandGeometry.JointCount; i++)
-            {
-                var joint = m_Core.Head.InverseTransformPoint(tracker.Joints[i]);
-                m_Joints[i * 3] = joint.x;
-                m_Joints[i * 3 + 1] = joint.y;
-                m_Joints[i * 3 + 2] = joint.z;
-            }
-            YouTubeNative.Hand(m_Joints, m_Core.HandRig.IsPinching);
+            var pinching = m_Core.HandRig.IsPinching;
+            if (!pinching && !m_WasPinching && Time.unscaledTime - m_HandSentAt < k_HandSeconds)
+                return;
+            m_WasPinching = pinching;
+            m_HandSentAt = Time.unscaledTime;
+            var between = (tracker.Joints[HandGeometry.ThumbTip] + tracker.Joints[HandGeometry.IndexTip]) / 2f;
+            var fingers = m_Core.Head.InverseTransformPoint(between);
+            m_Fingers[0] = fingers.x;
+            m_Fingers[1] = fingers.y;
+            m_Fingers[2] = fingers.z;
+            YouTubeNative.Hand(m_Fingers, pinching);
             m_HandSent = true;
         }
 

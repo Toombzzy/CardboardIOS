@@ -154,6 +154,9 @@ namespace CardboardXR.Stereo
         // of it again. In 3DoF the head has turned by the frame after.
         public int RecenteredFrame { get; private set; }
 
+        // When the pose was last worked out in 6DoF, on Time.realtimeSinceStartupAsDouble's clock.
+        public double PoseTime { get; private set; }
+
         // Whether ARCore is tracking the phone in 6DoF right now.
         public bool IsArTracking => m_Mode == Mode.SixDof && m_Tracking;
 
@@ -293,6 +296,7 @@ namespace CardboardXR.Stereo
                 return;
 
             var nowNs = m_Tracker.NowNs;
+            PoseTime = Time.realtimeSinceStartupAsDouble;
             RideOutHitch(nowNs);
             MeasureTurn(trackerRotation, nowNs);
             var predictNs = nowNs + (long)(m_Tracker.PredictionSeconds * 1e9);
