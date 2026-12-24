@@ -1,0 +1,191 @@
+using CardboardXR.Interaction;
+using CardboardXR.Stereo;
+using UnityEngine;
+
+namespace CardboardXR.Hands
+{
+    // What a controller asks for, apart from pressing what's looked at.
+    public enum ControllerAction
+    {
+        // B
+        Back,
+        // +
+        Menu,
+        // -
+        Recenter,
+        // X
+        Play,
+        // Y
+        Extra,
+        // Either stick or the direction buttons, again and again while held.
+        Up,
+        Down,
+        Left,
+        Right,
+    }
+
+    // A demo's PinchRouter.Handler that also has uses for a controller's other buttons.
+    public interface IControllerHandler
+    {
+        // True to take it, false for what it does everywhere. Not asked while the settings panel is open.
+        bool TryControllerAction(ControllerAction action);
+    }
+
+    // Works the app with a Bluetooth controller: the head aims, and A or any shoulder button or trigger
+    // presses what's looked at, just as a pinch does (PinchRouter). B goes back, + opens and closes the
+    // settings panel and - recenters, unless the demo has its own use for them (IControllerHandler).
+    // Joy-Cons can't point by being moved, because iOS doesn't pass on their motion. All connected
+    // controllers count as one, so two single Joy-Cons work as a pair. The Controllers page of the
+    // settings menu shows what's connected. Put it on the XR Origin, beside SettingsSummoner. Logs [Controller].
+    public class ControllerInput : MonoBehaviour
+    {
+        const PadButtons k_Press = PadButtons.A | PadButtons.L | PadButtons.R | PadButtons.ZL | PadButtons.ZR;
+
+        [SerializeField] GazePointer m_Gaze;
+
+        readonly StickSteps m_Steps = new();
+        SettingsSummoner m_Settings;
+        PadButtons m_Last;
+        bool m_Pressing;
+        int m_Count;
+
+        void Start() => m_Settings = GetComponent<SettingsSummoner>();
+
+        void OnDisable() => EndPress();
+
+        void Update()
+        {
+            Controllers.Refresh();
+            var pads = Controllers.Pads;
+            if (pads.Count != m_Count)
+            {
+                m_Count = pads.Count;
+                Debug.Log($"[Controller] {m_Count} connected");
+                foreach (var pad in pads)
+                    Debug.Log($"[Controller] {pad.Status}");
+            }
+
+            var buttons = PadButtons.None;
+            var stick = Vector2.zero;
+            if (VisionSettings.UseController.On)
+            {
+                foreach (var pad in pads)
+                {
+                    buttons |= pad.Buttons;
+                    stick = Larger(stick, Larger(pad.LeftStick, pad.RightStick));
+                }
+                if (VisionSettings.SwapAb.On)
+                    buttons = SwapAb(buttons);
+            }
+            var began = buttons & ~m_Last;
+            m_Last = buttons;
+
+            var press = (buttons & k_Press) != 0;
+            if (press && !m_Pressing)
+            {
+                m_Pressing = true;
+                PinchRouter.Begin(PinchSource.Controller, m_Gaze, false);
+            }
+            else if (!press)
+            {
+                EndPress();
+            }
+
+            if ((began & PadButtons.B) != 0)
+                Do(ControllerAction.Back);
+            if ((began & PadButtons.Plus) != 0)
+                Do(ControllerAction.Menu);
+            if ((began & PadButtons.Minus) != 0)
+                Do(ControllerAction.Recenter);
+            if ((began & PadButtons.X) != 0)
+                Do(ControllerAction.Play);
+            if ((began & PadButtons.Y) != 0)
+                Do(ControllerAction.Extra);
+            if (m_Steps.Update(Larger(stick, Directions(buttons)), Time.unscaledTime) is { } step)
+                Do(step);
+        }
+
+        void EndPress()
+        {
+            if (!m_Pressing)
+                return;
+            m_Pressing = false;
+            PinchRouter.End();
+        }
+
+        void Do(ControllerAction action)
+        {
+            var open = SettingsSummoner.IsPanelOpen;
+            if (!open && PinchRouter.Handler is IControllerHandler handler && handler.TryControllerAction(action))
+                return;
+            switch (action)
+            {
+                case ControllerAction.Back when open:
+                case ControllerAction.Menu when open:
+                    m_Settings.Close();
+                    break;
+                case ControllerAction.Menu:
+                    m_Settings.Open();
+                    break;
+                case ControllerAction.Recenter:
+                    m_Gaze.OnHold.Invoke();
+                    break;
+            }
+        }
+
+        static Vector2 Larger(Vector2 a, Vector2 b) => b.sqrMagnitude > a.sqrMagnitude ? b : a;
+
+        // The direction buttons as a stick pushed all the way.
+        static Vector2 Directions(PadButtons buttons) => new(
+            ((buttons & PadButtons.Right) != 0 ? 1f : 0f) - ((buttons & PadButtons.Left) != 0 ? 1f : 0f),
+            ((buttons & PadButtons.Up) != 0 ? 1f : 0f) - ((buttons & PadButtons.Down) != 0 ? 1f : 0f));
+
+        // Pure, for testing.
+        public static PadButtons SwapAb(PadButtons buttons)
+        {
+            var others = buttons & ~(PadButtons.A | PadButtons.B);
+            if ((buttons & PadButtons.A) != 0)
+                others |= PadButtons.B;
+            if ((buttons & PadButtons.B) != 0)
+                others |= PadButtons.A;
+            return others;
+        }
+    }
+
+    // Turns a stick into steps: one as it's pushed, then more while it's held, as a held key repeats.
+    // Pure, for testing.
+    public class StickSteps
+    {
+        public const float k_Push = 0.6f;
+        public const float k_LetGo = 0.4f;
+        public const float k_FirstSeconds = 0.45f;
+        public const float k_RepeatSeconds = 0.25f;
+
+        ControllerAction? m_Held;
+        float m_Next;
+
+        public ControllerAction? Update(Vector2 stick, float now)
+        {
+            var across = Mathf.Abs(stick.x) > Mathf.Abs(stick.y);
+            var pushed = across ? Mathf.Abs(stick.x) : Mathf.Abs(stick.y);
+            if (pushed < (m_Held.HasValue ? k_LetGo : k_Push))
+            {
+                m_Held = null;
+                return null;
+            }
+            var way = across
+                ? stick.x > 0f ? ControllerAction.Right : ControllerAction.Left
+                : stick.y > 0f ? ControllerAction.Up : ControllerAction.Down;
+            if (way != m_Held)
+            {
+                m_Held = way;
+                m_Next = now + k_FirstSeconds;
+                return way;
+            }
+            if (now < m_Next)
+                return null;
+            m_Next = now + k_RepeatSeconds;
+            return way;
+        }
+    }
+}

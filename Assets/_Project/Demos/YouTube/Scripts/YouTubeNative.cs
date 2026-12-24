@@ -87,6 +87,9 @@ namespace CardboardXR.Demos.YouTube
         public static int State() => CardboardXR_YouTubeState();
         public static void Hand(float[] joints, bool pinching) => CardboardXR_YouTubeHand(joints, pinching ? 1 : 0);
         public static void Pinch() => CardboardXR_YouTubePinch();
+        public static void Button(string name) => CardboardXR_YouTubeButton(name);
+        public static bool WantsCamera() => CardboardXR_YouTubeWantsCamera() != 0;
+        public static void Camera(int state) => CardboardXR_YouTubeCamera(state);
         public static string TakeProblem() => CardboardXR_YouTubeTakeProblem() ?? "";
         public static string TakePlaying() => CardboardXR_YouTubeTakePlaying() ?? "";
         public static string TakeNote() => CardboardXR_YouTubeTakeNote() ?? "";
@@ -109,6 +112,9 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] joints, int pinching);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePinch();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeButton(string name);
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeWantsCamera();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeCamera(int state);
         [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeProblem();
         [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakePlaying();
         [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeNote();
@@ -132,6 +138,9 @@ namespace CardboardXR.Demos.YouTube
         public static int State() => 0;
         public static void Hand(float[] joints, bool pinching) { }
         public static void Pinch() { }
+        public static void Button(string name) { }
+        public static bool WantsCamera() => false;
+        public static void Camera(int state) { }
         public static string TakeProblem() => "";
         public static string TakePlaying() => "";
         public static string TakeNote() => "";

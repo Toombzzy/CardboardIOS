@@ -13,6 +13,7 @@ namespace CardboardXR.Stereo
         Comfort,
         Speed,
         Controls,
+        Controllers,
     }
 
     // One of the user's settings: its place in the menu, range and default, and its value, which is
@@ -239,12 +240,19 @@ namespace CardboardXR.Stereo
             "In VR, shows real surfaces when you get this close to them", new[] { 0f, 50f, 75f, 100f, 150f, 200f }, 0f,
             v => v < 0.5f ? "Off" : Number(v / 100f, "0.##") + " m", "boundaryCm");
 
+        // Controllers, with what's connected below them (VisionPanel).
+        public static readonly VisionSetting UseController = Toggle(VisionPage.Controllers, "useController", "Use controller",
+            "Presses what you look at with a Bluetooth controller", true);
+        public static readonly VisionSetting SwapAb = Toggle(VisionPage.Controllers, "swapAb", "Swap A and B",
+            "Turn on if B presses things and A goes back", false);
+
         public static string PageTitle(VisionPage page) => page.ToString();
 
         // The page's icon, by name (see M3Icons).
         public static string PageIcon(VisionPage page) => page switch
         {
             VisionPage.Lenses => "lens",
+            VisionPage.Controllers => "sports_esports",
             VisionPage.Edges => "vrpano",
             VisionPage.Picture => "contrast",
             VisionPage.Comfort => "self_improvement",

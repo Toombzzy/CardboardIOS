@@ -19,7 +19,7 @@ namespace CardboardXR.Demos.YouTube
     // for the hand but draws nothing: this sends the page the hand's joints and the pinches. Both are
     // loaded on entering, and whichever of 3DoF and 6DoF is on stays on, so that starting is quick.
     // iOS only. Logs [YouTube].
-    public class YouTubeDemo : Demo, IPinchHandler
+    public class YouTubeDemo : Demo, IPinchHandler, IControllerHandler
     {
         [Serializable]
         public class Video
@@ -54,6 +54,11 @@ namespace CardboardXR.Demos.YouTube
         const string k_RecentsKey = "YouTube.Recents";
         // The web views draw the video; Unity only tracks the hand.
         const int k_WatchingFrameRate = 60;
+        // How long to wait for the camera's picture; how long the page takes to cover it again, and more; and
+        // how long the camera then stays ready, if 6DoF was only turned on for it, before it's let go.
+        const float k_CameraWaitSeconds = 10f;
+        const float k_CameraFadeSeconds = 0.6f;
+        const float k_CameraKeptSeconds = 30f;
         const string k_Hint = "Look at a button and pinch";
         const string k_OnlyIPhone = "YouTube only works on an iPhone.";
 
@@ -78,6 +83,7 @@ namespace CardboardXR.Demos.YouTube
         readonly List<(M3Button item, TMP_Text supporting)> m_Items = new();
         readonly Dictionary<Page, RectTransform> m_Pages = new();
         readonly Dictionary<Page, M3Button> m_Tabs = new();
+        Page m_Shown;
         SiteScreen m_SiteScreen;
         SearchKeyboard m_Keyboard;
         VoiceState m_Voice;
@@ -87,6 +93,10 @@ namespace CardboardXR.Demos.YouTube
         CoreState m_Before;
         int m_FrameRate;
         bool m_HandSent;
+        // The camera's view behind the player: whether it's wanted, since when, and if the page has been told.
+        bool m_CameraWanted;
+        bool m_CameraTold;
+        float m_CameraSince;
         readonly float[] m_Joints = new float[HandGeometry.JointCount * 3];
 
         public override void OnDemoEnter(CoreServices core)
@@ -133,6 +143,7 @@ namespace CardboardXR.Demos.YouTube
             if (m_State != State.Watching)
                 return;
             SendHand();
+            UpdateCamera();
             var playing = YouTubeNative.TakePlaying();
             if (playing.Length > k_IdLength)
             {
@@ -200,9 +211,52 @@ namespace CardboardXR.Demos.YouTube
             m_HandSent = false;
         }
 
+        // The page shows the camera's view of the room behind the video, by its Camera button or while the
+        // user looks at the floor. Unity draws that view, and only that, under the page, which leaves itself
+        // clear there once it's told there's a picture.
+        void UpdateCamera()
+        {
+            var now = Time.unscaledTime;
+            var wanted = YouTubeNative.WantsCamera();
+            if (wanted != m_CameraWanted)
+            {
+                m_CameraWanted = wanted;
+                m_CameraTold = false;
+                m_CameraSince = now;
+                Debug.Log($"[YouTube] Camera view {(wanted ? "wanted" : "no longer wanted")}");
+                if (wanted)
+                {
+                    m_Core.Rig.OnlyPassthrough = true;
+                    m_Core.Rig.enabled = true;
+                    m_Core.Passthrough.Choose(true);
+                    // The rig sets its own as it starts.
+                    Application.targetFrameRate = k_WatchingFrameRate;
+                }
+            }
+            var elapsed = now - m_CameraSince;
+            if (wanted)
+            {
+                if (m_CameraTold || (!m_Core.Passthrough.IsLive && elapsed < k_CameraWaitSeconds))
+                    return;
+                m_CameraTold = true;
+                Debug.Log($"[YouTube] Camera view {(m_Core.Passthrough.IsLive ? "showing" : "never came")} after {elapsed:F1} s");
+                YouTubeNative.Camera(m_Core.Passthrough.IsLive ? 1 : -1);
+                return;
+            }
+            if (m_Core.Rig.enabled && elapsed > k_CameraFadeSeconds)
+            {
+                m_Core.Passthrough.Choose(false);
+                m_Core.Rig.enabled = false;
+            }
+            if (!m_Before.SixDof && m_Core.State.SixDof && elapsed > k_CameraKeptSeconds)
+                m_Core.Fusion.SetMode(HeadPoseFusion.Mode.ThreeDof);
+        }
+
         void RestoreCore()
         {
             PinchRouter.Clear();
+            m_CameraWanted = false;
+            m_Core.Rig.OnlyPassthrough = false;
             m_Core.Rig.enabled = true;
             m_Core.Settings.enabled = true;
             Application.targetFrameRate = m_FrameRate;
@@ -227,6 +281,41 @@ namespace CardboardXR.Demos.YouTube
         {
             if (m_State == State.Menu)
                 m_SiteScreen.End();
+        }
+
+        // A game controller. In a video the page has a use for every button; in the menu, B goes back, the
+        // sticks scroll the site, X searches and Y listens.
+        public bool TryControllerAction(ControllerAction action)
+        {
+            if (m_State != State.Menu)
+            {
+                if (m_State == State.Watching)
+                    YouTubeNative.Button(action.ToString());
+                return true;
+            }
+            switch (action)
+            {
+                case ControllerAction.Back when m_Shown == Page.Site:
+                    YouTubeNative.SiteBack();
+                    return true;
+                case ControllerAction.Back when m_Shown == Page.Keyboard && m_Keyboard.Text.Length > 0:
+                    m_Keyboard.Backspace();
+                    return true;
+                case ControllerAction.Back when m_Shown == Page.Keyboard:
+                    ShowPage(Page.Recent);
+                    return true;
+                case ControllerAction.Up or ControllerAction.Down when m_Shown == Page.Site:
+                    YouTubeNative.SiteScroll(action == ControllerAction.Up ? -0.35f : 0.35f, true);
+                    return true;
+                case ControllerAction.Play:
+                    ShowPage(Page.Keyboard);
+                    return true;
+                case ControllerAction.Extra:
+                    Speak();
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         // The joints as the eyes see them: from the head, in meters. Without them, as in 3DoF, whether the
@@ -401,6 +490,7 @@ namespace CardboardXR.Demos.YouTube
         {
             if (page != Page.Keyboard)
                 StopVoice();
+            m_Shown = page;
             foreach (var (each, group) in m_Pages)
                 group.gameObject.SetActive(each == page);
             foreach (var (each, tab) in m_Tabs)

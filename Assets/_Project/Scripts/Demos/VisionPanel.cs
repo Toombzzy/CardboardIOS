@@ -24,7 +24,7 @@ namespace CardboardXR.Demos
         const float k_RowHeight = M3Theme.k_Target + 4f;
         const float k_FooterHeight = 64f;
         // The most settings a page has room for.
-        public const int k_MaxRows = 6;
+        public const int k_MaxRows = 7;
         public const float k_Height = 2f * k_Padding + k_MaxRows * k_RowHeight + k_FooterHeight;
         const float k_RailWidth = 152f;
         const float k_RowsWidth = k_Width - 2f * k_Padding - k_RailWidth - k_Padding;
@@ -60,6 +60,10 @@ namespace CardboardXR.Demos
         TMP_Text m_Hint;
         // Whether the hand and its pinches are seen, under the Controls settings.
         TMP_Text m_HandCheck;
+        // What's connected and how to connect it, under the Controllers settings.
+        TMP_Text m_PadTitle;
+        TMP_Text m_PadText;
+        M3Button m_PadSettings;
         const float k_PinchShownSeconds = 0.6f;
         M3Button m_ResetAll;
         VisionPage m_Page;
@@ -91,6 +95,8 @@ namespace CardboardXR.Demos
         {
             if (m_ConfirmUntil > 0f && Time.unscaledTime > m_ConfirmUntil)
                 StopConfirming();
+            if (m_PadTitle != null && m_PadTitle.isActiveAndEnabled)
+                ShowControllers(Controllers.Pads);
             if (m_HandCheck == null || !m_HandCheck.isActiveAndEnabled)
                 return;
             var pinched = Time.unscaledTime - PinchRouter.LastPinch < k_PinchShownSeconds;
@@ -188,6 +194,8 @@ namespace CardboardXR.Demos
                 m_Rows.Add(BuildRow(group, settings[i], size.y / 2f - k_RowHeight / 2f - i * k_RowHeight));
             if (page == VisionPage.Controls)
                 BuildHandCheck(group, size.y / 2f - k_RowHeight / 2f - settings.Count * k_RowHeight);
+            if (page == VisionPage.Controllers)
+                BuildControllers(group, size.y / 2f - settings.Count * k_RowHeight, (k_MaxRows - settings.Count) * k_RowHeight);
             return group;
         }
 
@@ -201,6 +209,62 @@ namespace CardboardXR.Demos
             m_HandCheck = M3.Text("Hand Check", page, "No hand in view", M3Theme.Type.LabelLarge,
                 new Vector2(x + k_TitleWidth + 8f + width / 2f, y), new Vector2(width, k_RowHeight), M3Theme.OnSurfaceVariant,
                 TextAlignmentOptions.Left);
+        }
+
+        void BuildControllers(RectTransform page, float top, float height)
+        {
+            const float titleHeight = 44f;
+            const float buttonWidth = 200f;
+            m_PadTitle = M3.Text("Controllers Title", page, "", M3Theme.Type.TitleLarge, new Vector2(0f, top - titleHeight / 2f),
+                new Vector2(k_RowsWidth, titleHeight), alignment: TextAlignmentOptions.Left);
+            var textHeight = height - titleHeight - k_RowHeight;
+            m_PadText = M3.Text("Controllers Text", page, "", M3Theme.Type.BodyLarge, new Vector2(0f, top - titleHeight - textHeight / 2f),
+                new Vector2(k_RowsWidth, textHeight), M3Theme.OnSurfaceVariant, TextAlignmentOptions.TopLeft);
+            // As near as an app may go: iOS has no way straight to its Bluetooth page.
+            m_PadSettings = M3.Button("iPhone Settings", page, "iPhone Settings", M3Button.Variant.Tonal,
+                new Vector2(-k_RowsWidth / 2f + buttonWidth / 2f, top - height + k_RowHeight / 2f),
+                () => Press(() => Application.OpenURL("app-settings:")), "smartphone", buttonWidth);
+            ShowControllers(Controllers.Pads);
+        }
+
+        // Which controllers are connected, their batteries and a live test of their buttons, or how to
+        // connect one.
+        public void ShowControllers(IReadOnlyList<Pad> pads)
+        {
+            var title = pads.Count switch { 0 => "No controller connected", 1 => "Controller connected", _ => $"{pads.Count} controllers connected" };
+            string text;
+            if (pads.Count == 0)
+            {
+                text = "1. Take the phone out and open Settings, then Bluetooth\n" +
+                       "2. Hold the controller's small sync button until its lights run\n" +
+                       "3. Tap its name under Other Devices, then come back here\n" +
+                       "For a Joy-Con pair, do both. Needs iOS 16 or later";
+            }
+            else
+            {
+                var lines = new System.Text.StringBuilder();
+                var pressed = "";
+                for (var i = 0; i < pads.Count; i++)
+                {
+                    // Room for two; any more still work.
+                    if (i < 2)
+                        lines.Append(pads[i].Status).Append('\n');
+                    if (pads[i].Pressed.Length > 0)
+                        pressed += (pressed.Length > 0 ? ", " : "") + pads[i].Pressed;
+                }
+                lines.Append(pressed.Length > 0 ? $"<color=#{ColorUtility.ToHtmlStringRGB(M3Theme.Primary)}>Pressed: {pressed}</color>" : "Press any button to test it");
+                lines.Append("\n\nA, L, R or a trigger presses what you look at. B goes back, + opens this panel, - recenters");
+                text = lines.ToString();
+            }
+            if (m_PadTitle.text != title)
+            {
+                m_PadTitle.text = title;
+                m_PadTitle.color = pads.Count > 0 ? M3Theme.Primary : M3Theme.OnSurface;
+            }
+            if (m_PadText.text != text)
+                m_PadText.text = text;
+            if (m_PadSettings.gameObject.activeSelf != (pads.Count == 0))
+                m_PadSettings.gameObject.SetActive(pads.Count == 0);
         }
 
         // Title | minus, slider, plus | value; or the title and an on/off button.

@@ -37,6 +37,9 @@ input[type=range]{width:100%;accent-color:#6fd3e8}
 .near .dot,.menu .dot{opacity:1}
 .hand .dot{background:#7fd4ff}
 #vr.inapp:not(.menu) .panel{visibility:hidden}
+/* The camera's view, which the app draws behind this page. */
+:root.clear,:root.clear body,:root.clear #vr,:root.clear #solo{background:transparent}
+#solo iframe{color-scheme:normal}
 canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #hint{position:absolute;bottom:14px;left:0;width:50%;text-align:center;font-size:15px;pointer-events:none;text-shadow:0 1px 3px #000}
 #quit{position:absolute;top:12px;right:max(16px,env(safe-area-inset-right));padding:10px 16px;border:0;border-radius:10px;background:#1a1d25;color:#eceef2;font-size:16px}
@@ -196,7 +199,7 @@ addEventListener("message", e => {
   if (e.data.ytvr === "fail") sideBySide(e.data.why);
 });
 async function startSolo(id) {
-  current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0;
+  resetAround(); current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0;
   moved = { yaw: 0, pitch: 0 };
   $("setup").hidden = true; $("vr").hidden = false; $("vr").classList.add("solo", "inapp"); $("quit").hidden = true;
   showMenu(false); requestAnimationFrame(frame);
@@ -222,6 +225,8 @@ function onSolo(state) {
 function sideBySide(why) {
   if (soloBroken) return;
   soloBroken = true; clearInterval(soloCheck);
+  if (cameraAsked) tellApp({ camera: 0 });
+  resetAround();
   tellApp({ note: "One player for both eyes didn't work, using two: " + why });
   try { solo?.destroy(); } catch {}
   $("vr").classList.remove("solo");
@@ -284,7 +289,7 @@ function onLeft(state) {
 function stop() {
   if (isSolo()) {
     // Kept, stopped, for the next video.
-    current = null; playing = false; left = right = null; clearInterval(soloCheck);
+    current = null; playing = false; left = right = null; clearInterval(soloCheck); resetAround();
     try { solo?.stopVideo(); } catch {}
     $("vr").hidden = true;
     return;
@@ -367,9 +372,54 @@ function label() { all(".panel").forEach(p => p.children[0].firstChild.data = pl
 
 // The app's own panel, in front of the lower part of the picture and always the same size: a bar to jump
 // along the video, over the buttons. Drawn by eyes.txt; lengths in the panel's units.
-const PANEL = { width: 960, height: 200, bar: { x: 100, y: 48, w: 760 }, row: { x: 20, y: 84, w: 920 / 7 } };
+const PANEL = { width: 960, height: 200, bar: { x: 100, y: 48, w: 760 }, row: { x: 20, y: 84, w: 920 / 9 } };
 const FAR = 3, PANEL_HALF = Math.tan(24 * RAD) * FAR;
-const ICON = ["pause", "back10", "ahead10", "less", "more", "center", "close"];
+const SOLO = [
+  ["play", "Play", buttons[0][1]], ["back10", "Back", buttons[1][1]], ["ahead10", "Ahead", buttons[2][1]],
+  ["less", "Smaller", buttons[3][1]], ["more", "Bigger", buttons[4][1]], ["center", "Center", buttons[5][1]],
+  ["theatre", "Theatre", () => choose("theatre")], ["camera", "Camera", () => choose("camera")], ["close", "Exit", buttons[6][1]],
+];
+const soloButtons = () => SOLO.map(([icon, label], i) => i === 0 && playing ? { icon: "pause", label: "Pause" }
+  : icon === around ? { icon, label: icon === "camera" && !cameraOn ? "Starting" : label, active: true } : { icon, label });
+
+// ---------- around the screen ----------
+// Darkness, a theatre, or the room through the phone's camera. The app draws the camera's view behind this
+// page, so showing it means asking the app, waiting until it says there's a picture (nativeCamera), and
+// then leaving the page clear there. Looking straight down for a while shows it too, to see the floor,
+// until the user looks up again.
+let around = store.get("theatre", false) ? "theatre" : "dark";
+let cameraOn = false, cameraAsked = false, cameraFailed = false, clear = 0, theatre = 0, notice = "", noticeUntil = 0;
+let downSince = 0, floor = false, lastFrame = 0;
+const DOWN = Math.sin(55 * RAD), UP = Math.sin(42 * RAD), DOWN_MS = 1500, FADE_MS = 350;
+function choose(what) {
+  around = around === what ? "dark" : what;
+  if (around === "camera") cameraFailed = false;
+  if (what === "theatre") store.set("theatre", around === "theatre");
+}
+// 1 once the camera's picture is there, 0 once it isn't, -1 if it didn't come.
+window.nativeCamera = state => {
+  cameraOn = state === 1;
+  if (state !== -1) return;
+  cameraFailed = true; floor = false;
+  if (around === "camera") around = "dark";
+  notice = "The camera isn't available"; noticeUntil = performance.now() + 3000;
+};
+function updateAround(now) {
+  const step = Math.min(100, now - lastFrame) / FADE_MS; lastFrame = now;
+  const down = head[5];
+  if (floor ? down < UP : down < DOWN) { downSince = 0; floor = false; }
+  else if (!downSince) downSince = now;
+  else if (now - downSince >= DOWN_MS && begun && !cameraFailed) floor = true;
+  const wanted = around === "camera" || floor;
+  if (wanted !== cameraAsked) { cameraAsked = wanted; tellApp({ camera: wanted ? 1 : 0 }); if (!wanted) cameraOn = false; }
+  const toward = (from, to) => from + Math.max(-step, Math.min(step, to - from));
+  clear = toward(clear, wanted && cameraOn ? 1 : 0); theatre = toward(theatre, around === "theatre" ? 1 : 0);
+  document.documentElement.classList.toggle("clear", clear > 0);
+}
+function resetAround() {
+  cameraOn = cameraAsked = cameraFailed = floor = false; clear = 0; downSince = 0; notice = "";
+  document.documentElement.classList.remove("clear");
+}
 const pictureHalf = () => { const w = Math.tan(cfg.size / 2 * RAD) * FAR; return [w, w * 9 / 16]; };
 function panelAt() {
   const h = PANEL_HALF * PANEL.height / PANEL.width;
@@ -384,7 +434,7 @@ function gazeSolo() {
   const u = ((x - cx) / hw + 1) / 2 * PANEL.width, v = (1 - (y - cy) / hh) / 2 * PANEL.height;
   if (u < 0 || v < 0 || u > PANEL.width || v > PANEL.height) return { on: null, along: 0 };
   if (v < PANEL.row.y) return { on: "bar", along: Math.min(1, Math.max(0, (u - PANEL.bar.x) / PANEL.bar.w)) };
-  return { on: Math.min(buttons.length - 1, Math.max(0, Math.floor((u - PANEL.row.x) / PANEL.row.w))), along: 0 };
+  return { on: Math.min(SOLO.length - 1, Math.max(0, Math.floor((u - PANEL.row.x) / PANEL.row.w))), along: 0 };
 }
 // Pinching away from the buttons takes hold of the screen: moving the hand moves it, and pulling the
 // hand closer or pushing it away makes it bigger or smaller. Letting go without moving is a click.
@@ -420,7 +470,7 @@ function selectSolo(now) {
   if (menu && g.on !== null) {
     menuUntil = now + MENU_MS;
     if (g.on === "bar") { const t = Math.min(g.along * (left?.getDuration?.() || 0), Math.max(0, (left?.getDuration?.() || 0) - 2)); left?.seekTo?.(t, true); }
-    else if (left?.playVideo || g.on === buttons.length - 1) buttons[g.on][1]();
+    else if (left?.playVideo || g.on === SOLO.length - 1) SOLO[g.on][2]();
   } else if (hand) {
     grab = { since: now, from: null, dragging: false, moved: { ...moved }, size: cfg.size };
   } else {
@@ -429,16 +479,17 @@ function selectSolo(now) {
 }
 function frameSolo(now) {
   if (hand && now - handAt > 400) hand = null;
-  updateGrab();
+  updateGrab(); updateAround(now);
   const g = menu ? gazeSolo() : { on: null, along: 0 };
   if (g.on !== null) menuUntil = now + MENU_MS;
   if (menu && now > menuUntil && playing) showMenu(false);
   const time = begun && left?.getCurrentTime ? left.getCurrentTime() : 0, length = begun && left?.getDuration ? left.getDuration() : 0;
   eyes()?.postMessage({ ytvrFrame: {
-    head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: begun ? "" : "Loading your video",
+    head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: !begun ? "Loading your video" : now < noticeUntil ? notice : "",
+    seat: mul(rotY(-moved.yaw), head), theatre, clear,
     dot: menu, seen: handSeen, hand: native.showHand ? hand : null, pinching: handPinching, panelAt: panelAt(),
     panel: !menu ? null : { ...PANEL, time: Math.floor(time), length, looked: g.on, along: Math.round(g.along * 200) / 200,
-      buttons: buttons.map(([label], i) => i ? { icon: ICON[i], label: i === 1 ? "Back" : i === 2 ? "Ahead" : label } : { icon: playing ? "pause" : "play", label: playing ? "Pause" : "Play" }) },
+      buttons: soloButtons() },
   } }, "*");
 }
 
@@ -484,6 +535,21 @@ function select() {
   press(looked);
 }
 window.nativePinch = select;
+// A game controller's buttons, by ControllerAction's names (ControllerInput.cs). Pressing what's looked at
+// comes as a pinch.
+window.nativeButton = name => {
+  if (!current) return;
+  const ready = !!left?.playVideo, say = text => { notice = text; noticeUntil = performance.now() + 700; };
+  if (name === "Menu") showMenu(!menu);
+  if (name === "Back") { if (menu) showMenu(false); else buttons[6][1](); }
+  if (name === "Recenter") recenter();
+  if (name === "Up" || name === "Down") resize(name === "Up" ? 5 : -5);
+  if (name === "Extra" && isSolo()) choose(around === "dark" ? "theatre" : "camera");
+  if (!ready) return;
+  if (name === "Play") buttons[0][1]();
+  if (name === "Left") { skip(-10); say("Back 10 seconds"); }
+  if (name === "Right") { skip(10); say("Ahead 10 seconds"); }
+};
 
 // The tracked hand, as the app draws it elsewhere: 21 joints colored by finger with rods between, in
 // each eye's own perspective. The joints are in meters from the head: right, up and ahead.

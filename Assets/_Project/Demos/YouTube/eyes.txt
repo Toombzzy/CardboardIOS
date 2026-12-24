@@ -12,7 +12,21 @@ window.ytvrEyes = true;
 const tell = message => top.postMessage({ ytvr: message.kind, ...message }, "*");
 
 const VERTEX = `#version 300 es
-in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
+precision highp float;
+in vec2 p;
+uniform sampler2D video;
+uniform float lit;
+// The picture's light on the theatre: its average color, over its left and right halves.
+flat out vec3 leftLight, rightLight;
+void main() {
+  gl_Position = vec4(p, 0., 1.);
+  leftLight = rightLight = vec3(0.);
+  if (lit > 0.) for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+    vec2 at = (vec2(x, y) + .5) / vec2(8., 4.);
+    vec3 a = texture(video, at).rgb, b = texture(video, at + vec2(.5, 0.)).rgb;
+    leftLight += a * a / 16.; rightLight += b * b / 16.;
+  }
+}`;
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 px;           // the canvas, in pixels
@@ -27,6 +41,9 @@ uniform vec4 grade;
 uniform float edgeFade, dotSize, dotShown;
 uniform vec3 dotColor;
 uniform sampler2D video, panelMap, captionMap;
+uniform mat3 seat;         // from the head to the theatre, which stays level when the picture is tilted
+uniform float theatre, clear;   // how much of the theatre, and of the camera's view behind this page, shows
+flat in vec3 leftLight, rightLight;
 out vec4 color;
 float bend(float r2) {
   float f = 1., p = 1.;
@@ -38,6 +55,53 @@ float bend(float r2) {
 float inside(vec2 q, vec2 soft) { vec2 d = (1. - abs(q)) / max(soft, vec2(1e-5)); return clamp(min(d.x, d.y) + .5, 0., 1.); }
 vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 vec3 display(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+// A dark cinema around the picture, in meters from the eyes: walls with folds of cloth, a floor, a ceiling
+// and two rows of seats in front, all lit by the picture alone. The colors are linear until the end.
+vec3 cinema(vec3 eye, vec3 ray) {
+  float across = max(3.4, picture.z + 1.), low = -max(1.5, picture.w + .3), high = max(2.3, picture.w + .9), front = -far - .35;
+  vec3 light = leftLight + rightLight;
+  // The seats, from the nearest. Their tops stay under the line from the eye to the picture's bottom edge.
+  for (int row = 0; row < 2; row++) {
+    float z = -1.15 - .85 * float(row);
+    float t = (z - eye.z) / min(ray.z, -1e-4);
+    if (t <= 0.) continue;
+    vec2 h = eye.xy + ray.xy * t;
+    float top = min(-.62, picture.w / far * z - .14);
+    vec2 s = vec2(mod(h.x + .31 * float(row), .62) - .31, h.y - top + .3);
+    // Rounded at the top and down to the floor.
+    vec2 d = vec2(abs(s.x) - .25, s.y - .3) + .09;
+    float away = length(max(d, 0.)) + min(max(d.x, d.y), 0.) - .09;
+    if (away < 0. && ray.z < -.02 && h.y > low && abs(h.x) < across) return vec3(.05, .012, .014) * light * (.10 + .9 * smoothstep(-.03, 0., away)) * .5 + vec3(.0006);
+  }
+  // The room is a box: out through whichever side comes first.
+  vec3 far3 = vec3(ray.x > 0. ? across : -across, ray.y > 0. ? high : low, ray.z > 0. ? 4. : front);
+  vec3 t3 = (far3 - eye) / mix(ray, vec3(1e-5), lessThan(abs(ray), vec3(1e-5)));
+  float t = min(t3.x, min(t3.y, t3.z));
+  vec3 h = eye + ray * t, normal, tone;
+  if (t == t3.x) {
+    float fold = h.z * 21.;
+    normal = normalize(vec3(-sign(ray.x), 0., .45 * cos(fold)));
+    tone = vec3(.30, .035, .045) * (.75 + .25 * sin(fold));
+  } else if (t == t3.y) {
+    normal = vec3(0., -sign(ray.y), 0.);
+    tone = ray.y > 0. ? vec3(.05) : vec3(.10, .03, .035);
+  } else {
+    normal = vec3(0., 0., -sign(ray.z));
+    tone = vec3(.04);
+  }
+  // Light from the middle of each half of the picture, softened by the picture's size.
+  vec3 sum = vec3(0.);
+  float area = 4. * picture.z * picture.w;
+  for (int half_ = 0; half_ < 2; half_++) {
+    vec3 to = vec3(picture.z * (half_ == 0 ? -.5 : .5), 0., -far) - h;
+    float r2 = dot(to, to);
+    vec3 dir = to / sqrt(r2);
+    float facing = max(0., dot(normal, dir)) * max(0., -dir.z);
+    sum += (half_ == 0 ? leftLight : rightLight) * facing * area * .5 / (r2 * 3.14 + area);
+  }
+  // The wall behind the picture catches only what comes back from the room.
+  return tone * (sum + light * .012) + tone * .006;
+}
 void main() {
   vec2 at = gl_FragCoord.xy / px;
   float side = 0.;
@@ -59,32 +123,35 @@ void main() {
     qc = (hit - caption.xy) / max(caption.zw, vec2(1e-5));
   vec2 sq = fwidth(q), sp = fwidth(qp), sc = fwidth(qc);
   vec2 flip = vec2(.5, -.5);
+  // Color times how solid it is, and how solid: the camera's view shows through what isn't.
+  float solid = 1. - clear;
   vec3 rgb = vec3(0.);
+  if (theatre > 0. && solid > 0.) rgb = display(cinema(seat * vec3(side * spacing / 2. * depth, 0., 0.), normalize(seat * vec3(tangent, -1.)))) * theatre * solid;
   vec3 v = texture(video, q * flip + .5).rgb;
   vec4 c = texture(captionMap, qc * flip + .5), m = texture(panelMap, qp * flip + .5);
   if (ahead) {
-    if (picture.z > 0.) rgb = v * inside(q, sq);
-    if (caption.z > 0.) { float a = inside(qc, sc); rgb = rgb * (1. - c.a * a) + c.rgb * a; }
-    if (panel.z > 0.) { float a = inside(qp, sp); rgb = rgb * (1. - m.a * a) + m.rgb * a; }
+    if (picture.z > 0.) { float a = inside(q, sq); rgb = mix(rgb, v, a); solid = mix(solid, 1., a); }
+    if (caption.z > 0.) { float a = inside(qc, sc); rgb = rgb * (1. - c.a * a) + c.rgb * a; solid = mix(solid, 1., c.a * a); }
+    if (panel.z > 0.) { float a = inside(qp, sp); rgb = rgb * (1. - m.a * a) + m.rgb * a; solid = mix(solid, 1., m.a * a); }
   }
   if (dotShown > 0.) {
     // As far away as the buttons, or it would be seen double on them.
     float r = length(tangent + vec2(side * spacing / 2. * depth / far, 0.)) / dotSize, soft = fwidth(r);
-    rgb = mix(rgb, vec3(0.), .5 * dotShown * smoothstep(1.5 + soft, 1.5 - soft, r));
-    rgb = mix(rgb, dotColor, dotShown * smoothstep(1. + soft, 1. - soft, r));
+    float ring = .5 * dotShown * smoothstep(1.5 + soft, 1.5 - soft, r), dot_ = dotShown * smoothstep(1. + soft, 1. - soft, r);
+    rgb = mix(mix(rgb, vec3(0.), ring), dotColor, dot_); solid = mix(mix(solid, 1., ring), 1., dot_);
   }
-  if (grade != vec4(1., 1., 1., 0.)) {
-    rgb = linear(rgb) * grade.x;
+  if (grade != vec4(1., 1., 1., 0.) && solid > 0.) {
+    rgb = linear(rgb / solid) * grade.x;
     rgb *= vec3(1. + .25 * grade.w, 1., 1. - .25 * grade.w);
     rgb = (rgb - .214) * grade.y + .214;
-    rgb = display(max(vec3(0.), mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, grade.z)));
+    rgb = display(max(vec3(0.), mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, grade.z))) * solid;
   }
   if (stereo > .5) {
     vec2 in2 = min(edge, 1. - edge);
-    if (min(in2.x, in2.y) < 0.) rgb = vec3(0.);
+    if (min(in2.x, in2.y) < 0.) { rgb = vec3(0.); solid = 1.; }
     if (edgeFade > 0.) { vec2 s = smoothstep(vec2(0.), vec2(.35 * edgeFade), in2); rgb = display(linear(rgb) * s.x * s.y); }
   }
-  color = vec4(rgb, 1.);
+  color = vec4(min(rgb, vec3(solid)), solid);
 }`;
 const HAND_VERTEX = `#version 300 es
 in vec2 p; in vec3 c; out vec3 tint; void main() { tint = c; gl_Position = vec4(p, 0., 1.); }`;
@@ -118,9 +185,14 @@ function map(name, unit) {
 }
 function build() {
   canvas = document.createElement("canvas");
-  canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;pointer-events:none;background:#000";
+  canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;pointer-events:none";
   document.documentElement.append(canvas);
-  gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "high-performance" });
+  // While the camera's view shows behind, YouTube's own page mustn't. The canvas isn't in its body, whose
+  // background a browser would paint over the whole page once the root has none.
+  const style = document.createElement("style");
+  style.textContent = ":root.ytvrClear{background:transparent!important;color-scheme:normal!important}:root.ytvrClear body{background:transparent!important;opacity:0!important}";
+  document.documentElement.append(style);
+  gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, powerPreference: "high-performance" });
   if (!gl) throw new Error("no WebGL 2");
   canvas.addEventListener("webglcontextlost", () => fail(new Error("the picture's context was lost")));
   main = program(VERTEX, FRAGMENT, ["p"]);
@@ -180,6 +252,8 @@ const ICONS = {
   less(g) { g.fillRect(-15, -3, 30, 6); },
   more(g) { g.fillRect(-15, -3, 30, 6); g.fillRect(-3, -15, 6, 30); },
   center(g) { g.beginPath(); g.arc(0, 0, 14, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, 5, 0, 7); g.fill(); },
+  theatre(g) { g.strokeRect(-17, -14, 34, 19); for (const x of [-12, 0, 12]) { g.beginPath(); g.arc(x, 15, 3.5, 0, 7); g.fill(); } },
+  camera(g) { g.beginPath(); g.roundRect(-18, -10, 36, 25, 5); g.moveTo(-7, -10); g.lineTo(-4, -16); g.lineTo(4, -16); g.lineTo(7, -10); g.stroke(); g.beginPath(); g.arc(0, 2, 6, 0, 7); g.stroke(); },
   close(g) { g.beginPath(); g.moveTo(-12, -12); g.lineTo(12, 12); g.moveTo(12, -12); g.lineTo(-12, 12); g.stroke(); },
   back10(g) { g.font = `700 25px ${FONT}`; g.fillText("−10", 0, 1); },
   ahead10(g) { g.font = `700 25px ${FONT}`; g.fillText("+10", 0, 1); },
@@ -197,8 +271,9 @@ function drawPanel(g, p) {
   g.font = `500 21px ${FONT}`; g.fillStyle = "#CAC4D0";
   g.fillText(clock(p.looked === "bar" ? p.along * p.length : p.time), b.x / 2 + 4, b.y);
   g.fillText(clock(p.length), p.width - b.x / 2 - 4, b.y);
-  p.buttons.forEach(({ icon, label }, i) => {
+  p.buttons.forEach(({ icon, label, active }, i) => {
     const x = p.row.x + (i + .5) * p.row.w, on = i === p.looked;
+    if (active) pill(g, x - 48, p.row.y + 2, 96, 64, 32, "#D0BCFF");
     pill(g, x - 44, p.row.y + 6, 88, 56, 28, on ? "#D0BCFF" : "#4A4458");
     g.save(); g.translate(x, p.row.y + 34);
     g.fillStyle = g.strokeStyle = on ? "#381E72" : "#E8DEF8"; g.lineWidth = 5; g.lineCap = "round";
@@ -289,6 +364,7 @@ function draw(f) {
   const dpr = (window.devicePixelRatio || 1) * Math.min(1, set.sharpness), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
+  document.documentElement.classList.toggle("ytvrClear", f.clear > 0);
   const now = performance.now();
   if (now > nextLook) { nextLook = now + 200; findVideo(); spoken = captions(); }
   if (f.video) upload(); else hasFrame = false;
@@ -308,6 +384,8 @@ function draw(f) {
   const k = [...set.k, 0, 0, 0, 0, 0, 0, 0, 0];
   gl.uniform4fv(at.k0, k.slice(0, 4)); gl.uniform4fv(at.k1, k.slice(4, 8));
   gl.uniformMatrix3fv(at.head, true, f.head);
+  gl.uniformMatrix3fv(at.seat, true, f.seat);
+  gl.uniform1f(at.theatre, f.theatre); gl.uniform1f(at.lit, f.theatre > 0 && hasFrame ? 1 : 0); gl.uniform1f(at.clear, f.clear);
   gl.uniform1f(at.far, f.far);
   // The video keeps its own shape inside the picture's space.
   let [halfW, halfH] = f.half;

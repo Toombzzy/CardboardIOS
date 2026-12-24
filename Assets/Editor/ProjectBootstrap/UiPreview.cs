@@ -112,6 +112,13 @@ namespace ProjectBootstrap
                 menu.ShowPage(page);
                 Render(camera, Path.Combine(folder, $"settings-{page.ToString().ToLowerInvariant()}.png"), -8f, 0f, scene);
             }
+            menu.ShowPage(CardboardXR.Stereo.VisionPage.Controllers);
+            menu.ShowControllers(new[]
+            {
+                new CardboardXR.Hands.Pad { Name = "Joy-Con (L)", Battery = 0.8f },
+                new CardboardXR.Hands.Pad { Name = "Joy-Con (R)", Battery = 0.65f, Charging = true, Buttons = CardboardXR.Hands.PadButtons.A | CardboardXR.Hands.PadButtons.ZR },
+            });
+            Render(camera, Path.Combine(folder, "settings-controllers-connected.png"), -8f, 0f, scene);
             panel.gameObject.SetActive(false);
         }
 

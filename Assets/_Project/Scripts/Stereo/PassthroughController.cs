@@ -62,6 +62,8 @@ namespace CardboardXR.Stereo
         Vector2 m_FrustumCenter;
         Vector2 m_FrustumSize;
         bool m_HasImage;
+        // One has arrived since it was last turned on.
+        bool m_IsLive;
         // An image arrived this frame that the room memory hasn't taken.
         bool m_NewImage;
         float? m_FocusDistance;
@@ -72,6 +74,9 @@ namespace CardboardXR.Stereo
         static float Distance => VisionSettings.RoomDistance.Value;
 
         public bool IsOn => m_On;
+
+        // Whether it's on and showing what the camera sees now, which takes a moment, or longer from 3DoF.
+        public bool IsLive => m_On && m_IsLive;
 
         // Where the image should be, in meters from the camera, or null for Distance. It eases there.
         public float? FocusDistance
@@ -140,6 +145,7 @@ namespace CardboardXR.Stereo
                 return;
 
             m_On = on;
+            m_IsLive = false;
             if (on)
             {
                 m_Fusion.SetMode(HeadPoseFusion.Mode.SixDof);
@@ -198,6 +204,7 @@ namespace CardboardXR.Stereo
                 (min.x + max.x - 1f + projection.m02) / projection.m00,
                 (min.y + max.y - 1f + projection.m12) / projection.m11);
             m_NewImage = true;
+            m_IsLive = true;
             if (m_HasImage)
                 return;
 

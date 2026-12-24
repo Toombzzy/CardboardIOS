@@ -188,14 +188,14 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It follows
   you lazily as you turn; the *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
-- **The settings menu** (*Settings* on the panel) has six pages. *Lenses*: focal length, lens
+- **The settings menu** (*Settings* on the panel) has seven pages. *Lenses*: focal length, lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
   3D depth, the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
-  hold to recenter and the wall warning. Changes show at once and are saved on the phone; choosing
+  hold to recenter and the wall warning. *Controllers*: Bluetooth controllers, below. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
   screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,
@@ -205,7 +205,16 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
   asks for the microphone the first time. *By touch* shows the site full screen, for signing in. While
   a video plays, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
-  pinch and move your hand to move the screen.
+  pinch and move your hand to move the screen. *Theatre* puts a dark cinema around the screen, lit by the
+  video, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
+  through the camera until you look up. From 3DoF the camera takes a moment longer to start.
+- **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) press what you
+  look at. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows
+  it, its battery and which buttons are pressed. A, L, R or a trigger presses, B goes back, + opens and
+  closes the settings panel, and - recenters. In a YouTube video, + shows the buttons, X plays and pauses,
+  the stick skips 10 seconds left and right and resizes the screen up and down, and Y steps through dark,
+  theatre and camera. In YouTube's menu, X searches and Y listens. Joy-Cons can't point by being moved: iOS
+  doesn't give apps their motion.
 - **Surfaces** are found by the lobby's scan at launch, which runs until it finds nothing new. When
   6DoF starts again later (after the 360 Video, say) a shorter scan runs until the floor is found,
   to save CPU for the hand models; the Cube Sandbox scans the whole room if the lobby's didn't.

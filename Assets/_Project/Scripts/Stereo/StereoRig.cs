@@ -20,6 +20,9 @@ namespace CardboardXR.Stereo
         public const int LeftEyeOnlyLayer = 27;
         public const int RightEyeOnlyLayer = 28;
 
+        // The camera's view of the room: the live image and what it saw earlier (PassthroughController).
+        public const int PassthroughLayer = 29;
+
         [SerializeField] ViewerParams m_Viewer = ViewerParams.CardboardV1;
         [Tooltip("Physical landscape screen size in meters. Zero uses the size the device reports.")]
         [SerializeField] Vector2 m_ScreenSizeOverride;
@@ -48,6 +51,7 @@ namespace CardboardXR.Stereo
         readonly Camera[] m_EyeCameras = new Camera[2];
         readonly Vector3[] m_EyeOffsets = new Vector3[2];
         bool m_MonoEyes;
+        bool m_OnlyPassthrough;
         readonly RenderTexture[] m_EyeTextures = new RenderTexture[2];
         readonly Mesh[] m_Meshes = new Mesh[2];
         readonly Material[] m_Materials = new Material[2];
@@ -78,6 +82,27 @@ namespace CardboardXR.Stereo
                 PlaceEyes();
             }
         }
+
+        // Draws the camera's view of the room and nothing else, for under a page that covers Unity and
+        // draws the rest itself (YouTubeDemo).
+        public bool OnlyPassthrough
+        {
+            get => m_OnlyPassthrough;
+            set
+            {
+                m_OnlyPassthrough = value;
+                for (var i = 0; i < 2; i++)
+                {
+                    if (m_EyeCameras[i] != null)
+                        m_EyeCameras[i].cullingMask = EyeMask((Eye)i);
+                }
+            }
+        }
+
+        // What an eye sees; the phone view's one eye is the left.
+        int EyeMask(Eye eye) => m_OnlyPassthrough
+            ? 1 << PassthroughLayer
+            : ~(1 << CompositorLayer | 1 << (eye == Eye.Left ? RightEyeOnlyLayer : LeftEyeOnlyLayer));
 
         public ViewerParams Viewer
         {
@@ -263,7 +288,7 @@ namespace CardboardXR.Stereo
             eyeCamera.backgroundColor = m_BackgroundColor;
             eyeCamera.nearClipPlane = m_NearClip;
             eyeCamera.farClipPlane = m_FarClip;
-            eyeCamera.cullingMask &= ~(1 << CompositorLayer | 1 << RightEyeOnlyLayer);
+            eyeCamera.cullingMask = EyeMask(Eye.Left);
             // The viewer's own is far wider, which only makes sense seen through its lenses.
             eyeCamera.fieldOfView = VisionSettings.PhoneZoom.Value;
             eyeCamera.depth = 0;
@@ -292,7 +317,7 @@ namespace CardboardXR.Stereo
             eyeCamera.backgroundColor = m_BackgroundColor;
             eyeCamera.nearClipPlane = m_NearClip;
             eyeCamera.farClipPlane = m_FarClip;
-            eyeCamera.cullingMask &= ~(1 << CompositorLayer | 1 << (eye == Eye.Left ? RightEyeOnlyLayer : LeftEyeOnlyLayer));
+            eyeCamera.cullingMask = EyeMask(eye);
             eyeCamera.depth = -1;
             eyeCamera.targetTexture = m_EyeTextures[index];
             // Asymmetric frustum from the lens field of view; set after the clip planes.

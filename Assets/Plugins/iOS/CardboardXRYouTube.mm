@@ -41,6 +41,8 @@ static NSString* s_Playing = nil;
 static NSString* s_Note = nil;
 static NSString* s_Picked = nil;
 static BOOL s_Typing = NO;
+// Whether the player wants the camera's view, which Unity draws, behind it.
+static BOOL s_WantsCamera = NO;
 
 @interface CardboardXRYouTubeController : UIViewController <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, copy) NSString* page;
@@ -89,7 +91,8 @@ static CardboardXRYouTubeController* s_Controller = nil;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = UIColor.blackColor;
+    // The player's page is black itself, except where it lets the camera's view under it through.
+    self.view.backgroundColor = UIColor.clearColor;
 }
 
 // ---------- made once ----------
@@ -132,7 +135,8 @@ static CardboardXRYouTubeController* s_Controller = nil;
     _player = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
     _player.navigationDelegate = self;
     _player.opaque = NO;
-    _player.backgroundColor = UIColor.blackColor;
+    _player.backgroundColor = UIColor.clearColor;
+    _player.scrollView.backgroundColor = UIColor.clearColor;
     _player.scrollView.scrollEnabled = NO;
     _player.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     [self hideWebView:_player frame:UnityGetGLViewController().view.bounds];
@@ -222,6 +226,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
     if (_state == CardboardXRYouTubeClosed)
         return;
     _watchCount++;
+    s_WantsCamera = NO;
     _state = CardboardXRYouTubeClosed;
     [_motion stopDeviceMotionUpdates];
     _motion = nil;
@@ -411,6 +416,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
         return;
     _state = CardboardXRYouTubeBrowsing;
     [self showOverUnity];
+    self.view.backgroundColor = UIColor.blackColor;
 
     UIButton* leave = [self buttonWithTitle:@"Close" action:@selector(close)];
     _back = [self buttonWithTitle:@"Back" action:@selector(siteBack)];
@@ -465,6 +471,8 @@ static CardboardXRYouTubeController* s_Controller = nil;
         _state == CardboardXRYouTubeWatching)
         return;
     _state = CardboardXRYouTubeWatching;
+    s_WantsCamera = NO;
+    self.view.backgroundColor = UIColor.clearColor;
     [self showOverUnity];
     [_player removeFromSuperview];
     _player.frame = self.view.bounds;
@@ -566,6 +574,19 @@ static CardboardXRYouTubeController* s_Controller = nil;
         [_player evaluateJavaScript:@"window.nativePinch && nativePinch(); 0" completionHandler:nil];
 }
 
+// A game controller's button, by the name player.html knows it by.
+- (void)sendButton:(NSString*)name
+{
+    if (_state == CardboardXRYouTubeWatching)
+        [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeButton && nativeButton('%@'); 0", name] completionHandler:nil];
+}
+
+- (void)sendCamera:(int)state
+{
+    if (_state == CardboardXRYouTubeWatching)
+        [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeCamera && nativeCamera(%d); 0", state] completionHandler:nil];
+}
+
 // The page says what's playing, something for the log, or that it's done: the user's Exit, or a video
 // that won't play. The last two go back to the demo's own panel.
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
@@ -580,6 +601,12 @@ static CardboardXRYouTubeController* s_Controller = nil;
     }
     if (_state != CardboardXRYouTubeWatching)
         return;
+    NSNumber* camera = message.body[@"camera"];
+    if ([camera isKindOfClass:[NSNumber class]])
+    {
+        s_WantsCamera = [camera intValue] != 0;
+        return;
+    }
     NSString* playing = message.body[@"playing"];
     NSString* title = message.body[@"title"];
     if ([playing isKindOfClass:[NSString class]])
@@ -858,6 +885,24 @@ extern "C" void CardboardXR_YouTubeHand(const float* joints, int pinching)
 extern "C" void CardboardXR_YouTubePinch()
 {
     [s_Controller sendPinch];
+}
+
+// name is one of ControllerAction's (ControllerInput.cs).
+extern "C" void CardboardXR_YouTubeButton(const char* name)
+{
+    [s_Controller sendButton:TextFrom(name)];
+}
+
+// Whether the player wants the camera's view behind it.
+extern "C" int CardboardXR_YouTubeWantsCamera()
+{
+    return s_WantsCamera ? 1 : 0;
+}
+
+// Tells the player about that view: 1 once it's drawn, -1 if it can't be.
+extern "C" void CardboardXR_YouTubeCamera(int state)
+{
+    [s_Controller sendCamera:state];
 }
 
 // Each of these is given once, or empty: why the last video wouldn't play; the video that started, its

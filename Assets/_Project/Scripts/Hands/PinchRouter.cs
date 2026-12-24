@@ -6,11 +6,13 @@ using UnityEngine.UI;
 namespace CardboardXR.Hands
 {
     // Where the hand's pinches come from: hand tracking in 6DoF, which knows where the hand is, or the
-    // 3DoF pinch sensor, which only sees that a pinch happened.
+    // 3DoF pinch sensor, which only sees that a pinch happened. Or a game controller's button, which
+    // presses what's looked at just as a pinch does (ControllerInput).
     public enum PinchSource
     {
         Hand,
         Camera,
+        Controller,
     }
 
     // What a pinch did (PinchRouter.Order).
@@ -28,7 +30,7 @@ namespace CardboardXR.Hands
     public interface IPinchHandler
     {
         // A pinch began with the gaze on gazeTarget (or nothing): true to take it, false to let it go on.
-        // A Camera pinch has no hand position, so a handler that needs one declines it.
+        // Only a Hand pinch has a hand position, so a handler that needs one declines it.
         bool TryBeginPinch(GameObject gazeTarget, PinchSource source);
 
         // The pinch it took ended: the fingers opened or the hand was lost.
@@ -89,9 +91,12 @@ namespace CardboardXR.Hands
             var target = gaze.PinchTarget;
             var handler = Handler;
             var now = Time.unscaledTime;
-            LastPinch = now;
-            var lockedOut = now - s_LastClick < k_ClickLockoutSeconds;
-            var route = Order(!lockedOut && SettingsSummoner.TryConsumePinch(), SettingsSummoner.IsPanelOpen, IsButton(target),
+            // A button is never one press seen as two, and has nothing to do with a palm in view.
+            var controller = source == PinchSource.Controller;
+            if (!controller)
+                LastPinch = now;
+            var lockedOut = !controller && now - s_LastClick < k_ClickLockoutSeconds;
+            var route = Order(!controller && !lockedOut && SettingsSummoner.TryConsumePinch(), SettingsSummoner.IsPanelOpen, IsButton(target),
                 handler != null ? () => handler.TryBeginPinch(target, source) : null,
                 canGrab, source == PinchSource.Hand && target != null && target.GetComponentInParent<PlacedObject>() != null, lockedOut);
             if (route is PinchRoute.Settings or PinchRoute.Button or PinchRoute.Click)

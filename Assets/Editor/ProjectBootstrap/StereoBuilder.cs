@@ -59,7 +59,7 @@ namespace ProjectBootstrap
         // Detected surfaces render on their own layer, so the AR debug view can draw only them.
         const int BoundaryLayer = 30;
         // The passthrough screen, which the AR camera must not render into its own texture.
-        const int PassthroughLayer = 29;
+        const int PassthroughLayer = StereoRig.PassthroughLayer;
 
         // Invoke with: -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid
         public static void BuildAndroid()
@@ -594,6 +594,11 @@ namespace ProjectBootstrap
             serializedInput.FindProperty("m_Gaze").objectReferenceValue = gaze;
             serializedInput.FindProperty("m_HandHint").objectReferenceValue = BuildHandHint(fusion.transform);
             serializedInput.ApplyModifiedPropertiesWithoutUndo();
+
+            // Bluetooth controllers press what's looked at, in either mode.
+            var controllerInput = new SerializedObject(origin.AddComponent<ControllerInput>());
+            controllerInput.FindProperty("m_Gaze").objectReferenceValue = gaze;
+            controllerInput.ApplyModifiedPropertiesWithoutUndo();
 
             BuildHandEdgeGlow(fusion.transform, tracker);
 
