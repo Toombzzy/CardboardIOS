@@ -134,11 +134,12 @@ namespace CardboardXR.Stereo
             }
         }
 
-        // Saves the room as ARKit knows it now, and its scanned shape, in place of any saved before. False if it couldn't.
+        // Saves the room as ARKit knows it now, and its scanned shape, in place of any saved before. False if it couldn't, or
+        // the scan was cancelled meanwhile, which leaves the old room as it was.
         public async Awaitable<bool> Save(RoomMesh scanned)
         {
             var arKit = ArKit;
-            if (arKit == null)
+            if (arKit == null || !IsScanning)
                 return false;
             var start = m_Start;
             var map = default(ARWorldMap);
@@ -156,6 +157,8 @@ namespace CardboardXR.Stereo
                     }
                     map = request.GetWorldMap();
                 }
+                if (!IsScanning)
+                    return false;
                 // The same axes as the saved room's only if this session had recognized it.
                 var same = State == RoomState.Recognized;
                 var id = Guid.NewGuid().ToString("N");

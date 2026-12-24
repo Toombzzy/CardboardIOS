@@ -172,6 +172,8 @@ namespace CardboardXR.Demos
         void Fail(Exception e)
         {
             m_Failed = true;
+            // A scene still loading is unloaded when it's done, even if the lobby is already on its way.
+            m_Attempt++;
             Debug.LogException(e);
         }
 
@@ -260,7 +262,7 @@ namespace CardboardXR.Demos
             loading.completed += _ =>
             {
                 // Finished after it was given up on.
-                if (m_Failed || attempt != m_Attempt)
+                if (attempt != m_Attempt)
                     SceneManager.UnloadSceneAsync(SceneManager.GetSceneByPath(path));
             };
             yield return Within(k_MaxLoadSeconds, () => loading.isDone, () => Time.unscaledDeltaTime, $"loading {path}");

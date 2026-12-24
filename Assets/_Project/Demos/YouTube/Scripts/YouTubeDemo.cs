@@ -418,8 +418,6 @@ namespace CardboardXR.Demos.YouTube
             }
         }
 
-        // The joints as the eyes see them: from the head, in meters. Without them, as in 3DoF, whether the
-        // camera sees a hand.
         // Where the head is, for the video's screen to stay at one place in the room. Only if the user had 6DoF on: the
         // camera's view behind the video turns it on for itself.
         void SendPlace()
@@ -439,6 +437,8 @@ namespace CardboardXR.Demos.YouTube
             place[3] = -Mathf.Atan2(forward.x, forward.z);
         }
 
+        // The joints as the eyes see them: from the head, in meters. Without them, as in 3DoF, whether the
+        // camera sees a hand.
         void SendHand()
         {
             var tracker = m_Core.HandTracker;

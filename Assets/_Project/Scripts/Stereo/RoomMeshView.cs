@@ -67,6 +67,11 @@ namespace CardboardXR.Stereo
             {
                 PutAround();
             }
+            else if (!ShowRoom)
+            {
+                // Next time it's put around where the user is then.
+                m_IsAround = false;
+            }
             var hide = m_IsLinedUp && !ShowRoom && VisionSettings.HideBehind.On && m_Passthrough.IsOn;
             var material = ShowRoom ? m_RoomMaterial : m_HideMaterial;
             if (m_Renderer.sharedMaterial != material)
