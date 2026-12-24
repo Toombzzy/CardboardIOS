@@ -10,6 +10,10 @@ namespace CardboardXR.Demos
     //   It watches for the pinch rather than taking its events: a panel that handled presses would take them from
     // the controls on it that only handle clicks, such as sliders. It runs right after HandInteractorRig, so it
     // sees the gaze that PinchRouter went by. WorldUi.Panel adds one to every panel.
+    //   In 6DoF it also keeps the panel pinned to the room. The world itself is held to the room, by an anchor,
+    // and eased back after AR jumps (RoomReturn), so a panel left alone in the world stays at its real spot.
+    // Recentering turns the world around the user, so then the panel is put in front of them again, as it first
+    // was, and stays there.
     [DefaultExecutionOrder(-105)]
     public class PanelGrab : MonoBehaviour
     {
@@ -21,8 +25,48 @@ namespace CardboardXR.Demos
 
         public PanelPlace Place { get; } = new();
 
+        // How it was put in front of the head, from the head and its heading, and the recentering it's good for.
+        Pose m_InFront;
+        bool m_WasPutInFront;
+        int m_RecenteredFrame;
+
         // Whether something else puts the panel at Place, rather than this moving it.
         public bool PlacedByOwner { get; set; }
+
+        // Remembers where the panel is now as in front of the head, for after recentering.
+        public void PutInFront(Transform head)
+        {
+            m_InFront = FromHead(new Pose(transform.position, transform.rotation), head.position, PanelPlace.HeadYaw(head, 0f));
+            m_WasPutInFront = true;
+            m_RecenteredFrame = CoreServices.Instance != null ? CoreServices.Instance.Fusion.RecenteredFrame : 0;
+        }
+
+        // A pose in the world from one relative to a head and its heading, and back. Public, for testing.
+        public static Pose FromHead(Pose world, Vector3 head, float yaw)
+        {
+            var turn = Quaternion.Inverse(Quaternion.Euler(0f, yaw, 0f));
+            return new Pose(turn * (world.position - head), turn * world.rotation);
+        }
+
+        public static Pose ToWorld(Pose fromHead, Vector3 head, float yaw)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            return new Pose(head + turn * fromHead.position, turn * fromHead.rotation);
+        }
+
+        void FollowRecentering(CoreServices core, bool sixDof)
+        {
+            var recentered = core.Fusion.RecenteredFrame;
+            if (PlacedByOwner || !m_WasPutInFront || recentered == m_RecenteredFrame)
+                return;
+            m_RecenteredFrame = recentered;
+            if (!sixDof)
+                return;
+            var pose = ToWorld(m_InFront, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f));
+            Place.LetGo(core.Head.position);
+            Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put in front by recentering");
+            transform.SetPositionAndRotation(pose.position, pose.rotation);
+        }
 
         // A pinch already under way when it's shown isn't for it.
         void OnEnable() => m_WasPinching = true;
@@ -39,6 +83,7 @@ namespace CardboardXR.Demos
             if (core == null)
                 return;
             var sixDof = core.Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
+            FollowRecentering(core, sixDof);
             var pinching = IsPinching(core, sixDof);
             var began = pinching && !m_WasPinching;
             m_WasPinching = pinching;

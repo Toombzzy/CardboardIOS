@@ -100,6 +100,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void RecenteringPutsItInFrontTheSameWayAgain()
+        {
+            var asPlaced = new Pose(new Vector3(-0.6f, 1.8f, 1.3f), Quaternion.Euler(-8f, -25f, 0f));
+            var fromHead = PanelGrab.FromHead(asPlaced, k_Head, 0f);
+            // The head is somewhere else now, a little off straight ahead.
+            var head = new Vector3(0.02f, 1.2f, 0f);
+            var again = PanelGrab.ToWorld(fromHead, head, 90f);
+            AssertNear(head + new Vector3(1.3f, 0.2f, 0.6f), again.position, 1e-4f);
+            Assert.AreEqual(0f, Quaternion.Angle(Quaternion.Euler(0f, 90f, 0f) * asPlaced.rotation, again.rotation), 0.1f);
+        }
+
+        [Test]
         public void ButtonsAndSlidersAreNotForCarrying()
         {
             var panel = new GameObject("Panel", typeof(RectTransform));

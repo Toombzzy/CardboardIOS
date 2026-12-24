@@ -30,6 +30,8 @@ namespace CardboardXR.Demos
             var position = head.position + yaw * Quaternion.Euler(-pitchDegrees, yawDegrees, 0f) * Vector3.forward * distance;
             var movedBy = Vector3.Distance(panel.position, position);
             panel.SetPositionAndRotation(position, Quaternion.LookRotation(position - head.position, Vector3.up));
+            if (panel.TryGetComponent<PanelGrab>(out var grab))
+                grab.PutInFront(head);
             if (movedBy > 0.01f)
                 Stability.Report(StabilityEvent.ScreenMoved, movedBy, $"{panel.name} put in front");
         }
