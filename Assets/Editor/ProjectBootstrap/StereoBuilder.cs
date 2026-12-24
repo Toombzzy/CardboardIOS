@@ -527,6 +527,12 @@ namespace ProjectBootstrap
             serialized.FindProperty("m_Anchors").objectReferenceValue = anchors;
             serialized.FindProperty("m_ObjectPrefab").objectReferenceValue = prefab;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            // What the view goes back by after AR jumps.
+            var room = new SerializedObject(origin.AddComponent<RoomAnchor>());
+            room.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            room.FindProperty("m_Anchors").objectReferenceValue = anchors;
+            room.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // Camera-based hand tracking in 6DoF, shown as dots on the joints. In passthrough the camera

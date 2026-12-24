@@ -14,6 +14,7 @@ namespace CardboardXR.Tracking
         // In m/s.
         public const double k_DriftSpeed = 0.015;
         public const double k_FeltSpeed = 0.06;
+        const double k_SlideSpeed = 0.01;
         // The speed is measured across this long, in seconds, and a lean must also have come this far, in
         // meters: a sway comes back.
         const double k_SpeedSeconds = 0.8;
@@ -37,6 +38,9 @@ namespace CardboardXR.Tracking
         public Vector3d Offset { get; private set; }
 
         public bool IsHolding { get; private set; }
+
+        // Whether AR's position is on the move although the head is still, so it's wrong or about to be.
+        public bool IsSliding => IsHolding && m_Speed > k_SlideSpeed;
 
         public void Reset()
         {
