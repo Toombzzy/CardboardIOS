@@ -3,15 +3,13 @@ using UnityEngine;
 
 namespace CardboardXR.Hands
 {
-    // While a hand is tracked, moves the passthrough image to the hand's distance, so the hand in the
-    // image lines up with its tracked joints in both eyes. The image is flat and can only be at one
-    // depth, and a raised hand is what the user is looking at. Brief tracking gaps don't send the
-    // image back out.
+    // Tells passthrough while a hand is in the image, so it isn't remembered as part of the room. Brief
+    // tracking gaps still count.
     public class PassthroughHandFocus : MonoBehaviour
     {
         [SerializeField] HandTracker m_Tracker;
         [SerializeField] PassthroughController m_Passthrough;
-        [Tooltip("How long the hand can be lost before the image goes back to its usual distance.")]
+        [Tooltip("How long the hand can be lost and still count as in the image.")]
         [SerializeField] float m_HoldSeconds = 0.5f;
 
         float m_LastSeen = float.NegativeInfinity;

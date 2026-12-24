@@ -40,6 +40,13 @@ namespace CardboardXR.Stereo
         const float k_MaxSpeed = 3f;
         // A re-anchor after rejections keeps a bias smaller than this, in m/s^2.
         const double k_TrustedBias = 0.3;
+        // A frame longer than this, in seconds, is a hitch: AR poses couldn't be read meanwhile, which
+        // isn't AR losing track.
+        const float k_HitchSeconds = 0.15f;
+        // Each AR fix corrects the position. The correction is spread over about this long, in seconds, not
+        // shown as a step; one larger than k_MaxEase meters isn't a correction.
+        const float k_EaseSeconds = 0.06f;
+        const float k_MaxEase = 0.1f;
         // How fast the world rises or falls to meet a newly detected floor.
         const float k_FloorEaseMetersPerSecond = 0.5f;
 
@@ -85,6 +92,11 @@ namespace CardboardXR.Stereo
         float m_FloorHeight;
         float m_HeightOffset;
         float m_LastHeightTime;
+        // What's left of the corrections, and when it last faded.
+        Vector3 m_Ease;
+        float m_LastEaseTime;
+        int m_LastHitchFrame;
+        int m_Hitches;
         int m_ConsecutiveRejections;
         int m_ConsecutiveMismatches;
         // The "imuPosition" launch option (0) leaves the accelerometer out, for comparison.
@@ -95,6 +107,8 @@ namespace CardboardXR.Stereo
         int m_UnmatchedSamples;
         int m_MismatchedPairs;
         int m_Reanchors;
+        // Every re-anchoring since the start, not just this log interval's.
+        int m_Anchors;
         int m_AlignmentSamples;
         float m_AlignmentErrorSum;
         float m_TiltErrorSum;
@@ -182,6 +196,7 @@ namespace CardboardXR.Stereo
             m_ConsecutiveMismatches = 0;
             m_ArOffset = Vector3.zero;
             m_LastEyes = Vector3.zero;
+            m_Ease = Vector3.zero;
             m_RecenterRotation = Quaternion.identity;
             m_RecenterPivot = Vector3.zero;
             m_RecenterPending = sixDof;
@@ -223,7 +238,15 @@ namespace CardboardXR.Stereo
                 return;
 
             var nowNs = m_Tracker.NowNs;
+            RideOutHitch(nowNs);
+            var predictNs = nowNs + (long)(m_Tracker.PredictionSeconds * 1e9);
+            var wasTracking = m_Tracking && m_Filter.IsInitialized;
+            var expected = wasTracking ? ToVector3(m_Filter.PredictPosition(predictNs)) : Vector3.zero;
+            var reanchors = m_Anchors;
             ConsumeArPose(nowNs);
+            FadeEase();
+            if (wasTracking && m_Tracking && m_Filter.IsInitialized && m_Anchors == reanchors)
+                m_Ease = Vector3.ClampMagnitude(m_Ease + expected - ToVector3(m_Filter.PredictPosition(predictNs)), k_MaxEase);
 
             m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f : 0f,
                 Time.unscaledDeltaTime / Mathf.Max(0.01f, m_EyeShiftSeconds));
@@ -242,8 +265,7 @@ namespace CardboardXR.Stereo
                 }
                 else
                 {
-                    var predictNs = nowNs + (long)(m_Tracker.PredictionSeconds * 1e9);
-                    eyes = ToVector3(m_Filter.PredictPosition(predictNs)) + rotation * CameraToEyes;
+                    eyes = ToVector3(m_Filter.PredictPosition(predictNs)) + m_Ease + rotation * CameraToEyes;
                     m_LastEyes = eyes;
                 }
             }
@@ -261,6 +283,24 @@ namespace CardboardXR.Stereo
             // Kept fused while AR has lost track, so the view doesn't freeze.
             if (FollowPose != null && IsArTracking)
                 transform.SetPositionAndRotation(FollowPose.position, FollowPose.rotation);
+        }
+
+        // A hitch, as when an app opens, once counted as AR losing track: the heading then started over and
+        // the room was re-anchored where the head had got to, a jolt for every one.
+        void RideOutHitch(long nowNs)
+        {
+            if (Time.unscaledDeltaTime < k_HitchSeconds || m_LastHitchFrame == Time.frameCount)
+                return;
+            m_LastHitchFrame = Time.frameCount;
+            m_Hitches++;
+            m_LastArArrivalNs = nowNs;
+        }
+
+        void FadeEase()
+        {
+            var now = Time.unscaledTime;
+            m_Ease *= Mathf.Exp(-Mathf.Max(0f, now - m_LastEaseTime) / k_EaseSeconds);
+            m_LastEaseTime = now;
         }
 
         // Eases toward lining the detected floor up with the virtual one. Positions carry
@@ -328,6 +368,8 @@ namespace CardboardXR.Stereo
         // filter restarts there at rest.
         void Reanchor(ArPoseSource.Sample sample, bool keepBias)
         {
+            m_Anchors++;
+            m_Ease = Vector3.zero;
             m_ArOffset = m_LastEyes - (sample.position + sample.rotation * CameraToEyes);
             m_Filter.Relocate(sample.timestampNs, ToVector3d(sample.position + m_ArOffset), keepBias);
             m_ConsecutiveRejections = 0;
@@ -438,7 +480,7 @@ namespace CardboardXR.Stereo
                     $"rotation vs ARCore {m_AlignmentErrorSum / m_AlignmentSamples:F1} deg (tilt {m_TiltErrorSum / m_AlignmentSamples:F1}), " +
                     $"{m_MismatchedPairs} mismatched";
                 Debug.Log($"[Pose] 6DoF {(m_Tracking ? "tracking" : "not tracking")}, ARCore {m_ArSamples / seconds:F1} Hz " +
-                          $"({m_UnmatchedSamples} unmatched, {m_Filter.RejectedPositions} rejected, {m_Reanchors} re-anchors), " +
+                          $"({m_UnmatchedSamples} unmatched, {m_Filter.RejectedPositions} rejected, {m_Reanchors} re-anchors, {m_Hitches} hitches), " +
                           $"camera clock {m_CameraClock.Source} with images {m_CameraClock.ArrivalAgeNs * 1e-6:F0} ms old on arrival, " +
                           $"fix vs prediction rms {rms * 1000:F1} mm max {max * 1000:F1} mm over {fixes}, " +
                           $"heading correction {m_Yaw.YawRadians * Mathf.Rad2Deg:F1} deg ({m_Yaw.Outliers} outliers, {m_Yaw.Rejected} tilted), " +
@@ -447,6 +489,7 @@ namespace CardboardXR.Stereo
                           $"accelerometer {(m_UseAccelerometer ? "on" : "off")}, height offset {m_HeightOffset:F2} m, " +
                           $"velocity {m_Filter.Velocity}, accel bias {m_Filter.AccelerometerBias}, eyes {m_LastEyes:F3}");
             }
+            m_Hitches = 0;
             m_ArSamples = m_UnmatchedSamples = m_MismatchedPairs = m_Reanchors = m_AlignmentSamples = 0;
             m_AlignmentErrorSum = m_TiltErrorSum = 0f;
             m_StatsStart = Time.unscaledTime;

@@ -11,8 +11,8 @@ namespace CardboardXR.Demos
     // DemoCatalog.LobbyRequirements), it scans the room: a small panel asks the user to look around
     // at the floor and any tables while the surfaces appear in the scan's wave, and counts what's
     // been found. The scan ends by itself once nothing new turns up (RoomBoundary.ScanRoom), or with
-    // Done or Skip; it waits for tracking to start however long that takes (the phone may still be
-    // face down), and gives up only if 6DoF itself ends. So demos start with
+    // Done or Skip. The apps wait at most k_MaxWaitSeconds for it, and it then goes on behind them: waiting
+    // for the whole scan felt like the app not opening. So demos mostly start with
     // tracking running and the floor and tables known. Then, and on every later visit, the settings
     // panel opens with the app library showing. Hand tracking pauses for the scan's first seconds
     // (RoomBoundary.PausesHands), so the panel's button may need a screen tap at first. The panel follows the head lazily, as the user looks
@@ -22,6 +22,8 @@ namespace CardboardXR.Demos
         const float k_Distance = 1.5f;
         const float k_Pitch = -6f;
         const float k_DeadZone = 35f;
+        // The apps don't wait longer than this for the scan, in seconds; it goes on behind them.
+        const float k_MaxWaitSeconds = 12f;
 
         [SerializeField] CoreServices m_Core;
         [SerializeField] AppLibrary m_Library;
@@ -93,6 +95,11 @@ namespace CardboardXR.Demos
                 if (tracked && !boundary.IsScanning)
                 {
                     how = "finished";
+                    break;
+                }
+                if (Time.unscaledTime - started >= k_MaxWaitSeconds)
+                {
+                    how = "left running";
                     break;
                 }
                 UpdatePanel(tracked);

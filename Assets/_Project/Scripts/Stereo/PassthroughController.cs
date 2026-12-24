@@ -13,13 +13,19 @@ namespace CardboardXR.Stereo
     // true scale, with what the camera saw earlier around it (RoomMemory). The AR camera's pose driver moves it only with each new ARCore pose, which comes
     // with each new image, so the picture stays fixed to the room as the head turns and only its
     // edges trail. The camera sees less than a Cardboard eye, so the image is a window with a dark
-    // border. Passthrough needs 6DoF, since ARCore must run, and hides the virtual environment (every
+    // border. The Live picture size setting makes it reach further than the camera sees: the middle stays at
+    // true scale and the rest is spread outward, more toward the edges (Spread). ARKit tracks with the main
+    // lens only, so a wider lens isn't an option. Where the phone measures depth (LiDAR) and the Real room depth setting is on, the image is
+    // drawn on a grid pushed out to the depth measured in each place, and the eyes stay apart, so the
+    // room, the user's hand and virtual things all have their true depth. What follows about a flat image
+    // is for phones without it. Passthrough needs 6DoF, since ARCore must run, and hides the virtual environment (every
     // VirtualEnvironment, in whichever scene).
     // Switching to 3DoF turns it off until 6DoF is back. The "passthrough" launch option (1) starts
     // with it on. While it's on, the eyes move onto the camera (HeadPoseFusion.EyesAtCamera), so the
     // image is seen from where it was taken. The image is flat, so things in it only line up in both
-    // eyes at its own distance; FocusDistance moves it to what the user is looking at, such as a
-    // tracked hand. Anything else drawn keeps its own depth and fights that flat image, which is seen
+    // eyes at its own distance. It stays there: it once came forward to a tracked hand, and there the
+    // slightest movement between the head and the image, a centimeter, moved the whole room by degrees,
+    // which looked like the camera jolting. Anything else drawn keeps its own depth and fights that flat image, which is seen
     // as doubling, so while passthrough is on the rig's eyes move together (StereoRig.MonoEyes) and
     // the whole view becomes one flat, self-consistent window. In the single phone view the view also
     // takes the AR camera's pose itself, as an ordinary AR app does: the image then sits still on the
@@ -27,6 +33,22 @@ namespace CardboardXR.Stereo
     public class PassthroughController : MonoBehaviour
     {
         static readonly int k_DisplayTransformId = Shader.PropertyToID("_UnityDisplayTransform");
+        static readonly int k_DepthMapId = Shader.PropertyToID("_DepthMap");
+        static readonly int k_DepthTransformId = Shader.PropertyToID("_DepthTransform");
+        static readonly int k_DepthFrustumId = Shader.PropertyToID("_DepthFrustum");
+        static readonly int k_SpreadId = Shader.PropertyToID("_Spread");
+        static readonly int k_RealDepthId = Shader.PropertyToID("_RealDepth");
+        static readonly int k_FlatDistanceId = Shader.PropertyToID("_FlatDistance");
+        static readonly int k_ZWriteId = Shader.PropertyToID("_DepthWrite");
+        static readonly int k_ZTestId = Shader.PropertyToID("_DepthTest");
+        // The grid's cells across and down, finer than which the depth sensor doesn't see.
+        const int k_GridWidth = 128;
+        const int k_GridHeight = 96;
+        // How far away the remembered room around the image is, with the eyes apart and together, in meters.
+        const float k_RoomDistance = 3f;
+        const float k_FarDistance = 50f;
+        // Without a depth image for this long, in seconds, the view goes back to flat.
+        const float k_DepthHoldSeconds = 0.5f;
         // The nearest the image comes, in meters.
         const float k_MinDistance = 0.2f;
         // How quickly the image follows a change of focus: most of the way in this many seconds.
@@ -67,6 +89,11 @@ namespace CardboardXR.Stereo
         // An image arrived this frame that the room memory hasn't taken.
         bool m_NewImage;
         float? m_FocusDistance;
+        AROcclusionManager m_Occlusion;
+        MeshFilter m_ScreenFilter;
+        Mesh m_Grid;
+        bool m_RealDepth;
+        float m_LastDepth = float.NegativeInfinity;
         float m_ShownDistance;
 
         // How far in front of the camera the image is shown without a focus: the user's Room distance.
@@ -78,14 +105,15 @@ namespace CardboardXR.Stereo
         // Whether it's on and showing what the camera sees now, which takes a moment, or longer from 3DoF.
         public bool IsLive => m_On && m_IsLive;
 
-        // Where the image should be, in meters from the camera, or null for Distance. It eases there.
+        // How far away a hand in the image is, in meters, or null without one. The room memory isn't painted
+        // over with it.
         public float? FocusDistance
         {
             get => m_FocusDistance;
             set
             {
                 if (value.HasValue != m_FocusDistance.HasValue && m_On)
-                    Debug.Log(value.HasValue ? $"[Passthrough] Focus at {value.Value:F2} m" : $"[Passthrough] Focus back at {Distance:F1} m");
+                    Debug.Log(value.HasValue ? $"[Passthrough] Hand in the image, {value.Value:F2} m away" : "[Passthrough] No hand in the image");
                 m_FocusDistance = value;
             }
         }
@@ -94,6 +122,8 @@ namespace CardboardXR.Stereo
         {
             m_CameraManager = m_ArCamera.GetComponent<ARCameraManager>();
             m_PoseDriver = m_ArCamera.GetComponent<TrackedPoseDriver>();
+            m_Occlusion = m_ArCamera.GetComponent<AROcclusionManager>();
+            m_ScreenFilter = m_Screen.GetComponent<MeshFilter>();
             m_ShownDistance = Distance;
             VisionSettings.Changed += OnSettingChanged;
         }
@@ -126,6 +156,8 @@ namespace CardboardXR.Stereo
                 Destroy(m_CameraMaterial);
             if (m_Quad != null)
                 Destroy(m_Quad);
+            if (m_Grid != null)
+                Destroy(m_Grid);
             m_Commands?.Release();
         }
 
@@ -158,6 +190,8 @@ namespace CardboardXR.Stereo
 
             m_PoseDriver.enabled = on;
             m_Fusion.EyesAtCamera = on;
+            m_LastDepth = float.NegativeInfinity;
+            SetRealDepth(false);
             if (m_Rig != null)
                 m_Rig.MonoEyes = on;
             // Shown once the first image has arrived.
@@ -203,6 +237,7 @@ namespace CardboardXR.Stereo
             m_FrustumCenter = new Vector2(
                 (min.x + max.x - 1f + projection.m02) / projection.m00,
                 (min.y + max.y - 1f + projection.m12) / projection.m11);
+            TakeDepth(widened);
             m_NewImage = true;
             m_IsLive = true;
             if (m_HasImage)
@@ -214,6 +249,95 @@ namespace CardboardXR.Stereo
                       $"{2f * Mathf.Atan(m_FrustumSize.x / 2f) * Mathf.Rad2Deg:F0} x " +
                       $"{2f * Mathf.Atan(m_FrustumSize.y / 2f) * Mathf.Rad2Deg:F0} deg");
             LogCameraMaterial(args);
+        }
+
+        // Has the screen's shader use the depth measured for this image, if the phone measures it.
+        void TakeDepth(Matrix4x4 widened)
+        {
+            if (!VisionSettings.RealDepth.On || m_Rig == null || m_Rig.IsMono || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled ||
+                Application.platform != RuntimePlatform.IPhonePlayer || !m_Occlusion.TryGetEnvironmentDepthTexture(out var depth) || depth == null)
+                return;
+            ShowDepth(depth, widened);
+        }
+
+        // Pushes the image out to a depth map, in meters along the camera's axis, which this transform takes
+        // the image's coordinates to. Public, for trying it without a phone.
+        public void ShowDepth(Texture depth, Matrix4x4 imageToDepth)
+        {
+            var material = m_Screen.material;
+            material.SetTexture(k_DepthMapId, depth);
+            material.SetMatrix(k_DepthTransformId, imageToDepth);
+            m_LastDepth = Time.unscaledTime;
+            if (!m_RealDepth)
+                SetRealDepth(true);
+        }
+
+        // Between the grid at its measured depths, with the eyes apart, and the flat image.
+        void SetRealDepth(bool real)
+        {
+            if (m_RealDepth != real)
+                Debug.Log(real ? "[Passthrough] Showing the room at its measured depth" : "[Passthrough] Showing the room flat");
+            m_RealDepth = real;
+            if (m_Grid == null)
+                m_ScreenFilter.sharedMesh = m_Grid = CreateGrid(k_GridWidth, k_GridHeight);
+            var material = m_Screen.material;
+            material.SetFloat(k_RealDepthId, real ? 1f : 0f);
+            // Near parts of the grid hide far ones, but nothing virtual (see the shader).
+            material.SetFloat(k_ZWriteId, real ? 1f : 0f);
+            material.SetFloat(k_ZTestId, (float)(real ? CompareFunction.LessEqual : CompareFunction.Always));
+            // The remembered room meets the image's edges about where the walls are, not at the horizon.
+            if (m_Memory != null)
+                m_Memory.SetDistance(real ? k_RoomDistance : k_FarDistance);
+            if (m_Rig != null)
+                m_Rig.MonoEyes = m_On && !real;
+        }
+
+        // Where a point of the image goes, in the camera's x and y at unit distance, for an image with this
+        // frustum that reaches 1 + spread times as far as the camera saw: the middle where it was seen, and
+        // the edges that much further out. The shader does the same.
+        public static Vector2 Spread(Vector2 uv, Vector2 center, Vector2 size, float spread)
+        {
+            var fromMiddle = 2f * uv - Vector2.one;
+            var x = fromMiddle.x * fromMiddle.x;
+            var y = fromMiddle.y * fromMiddle.y;
+            return center + Vector2.Scale(fromMiddle, size) / 2f * (1f + spread * Mathf.Sqrt(x * x + y * y));
+        }
+
+        // A unit quad of this many cells, whose shader places its points, so it's never culled.
+        public static Mesh CreateGrid(int width, int height)
+        {
+            var points = new Vector3[(width + 1) * (height + 1)];
+            var uvs = new Vector2[points.Length];
+            for (var y = 0; y <= height; y++)
+            {
+                for (var x = 0; x <= width; x++)
+                {
+                    var uv = new Vector2(x / (float)width, y / (float)height);
+                    uvs[y * (width + 1) + x] = uv;
+                    points[y * (width + 1) + x] = uv - Vector2.one / 2f;
+                }
+            }
+            var triangles = new int[width * height * 6];
+            var t = 0;
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var i = y * (width + 1) + x;
+                    triangles[t++] = i;
+                    triangles[t++] = i + width + 1;
+                    triangles[t++] = i + 1;
+                    triangles[t++] = i + 1;
+                    triangles[t++] = i + width + 1;
+                    triangles[t++] = i + width + 2;
+                }
+            }
+            var mesh = new Mesh { name = "Passthrough Grid" };
+            mesh.SetVertices(points);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(triangles, 0);
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1000f);
+            return mesh;
         }
 
         // ARCore's background shader maps screen UV to camera-texture UV as
@@ -399,14 +523,23 @@ namespace CardboardXR.Stereo
             if (!m_HasImage)
                 return;
 
+            if (m_RealDepth && (Time.unscaledTime - m_LastDepth > k_DepthHoldSeconds || !VisionSettings.RealDepth.On || m_Rig.IsMono))
+                SetRealDepth(false);
             // Eased in proportion, so moving from 2 m to 0.3 m takes as long as 0.3 m to 0.045 m would.
-            var target = Mathf.Clamp(m_FocusDistance ?? Distance, k_MinDistance, Distance);
+            var target = Mathf.Max(Distance, k_MinDistance);
             var step = 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FocusSeconds);
             m_ShownDistance = Mathf.Exp(Mathf.Lerp(Mathf.Log(m_ShownDistance), Mathf.Log(target), step));
             var d = m_ShownDistance;
+            if (m_Rig != null)
+                m_Rig.FlatDistance = d;
+            // The shader places the grid, from the camera itself.
+            var material = m_Screen.material;
+            material.SetFloat(k_FlatDistanceId, d);
+            material.SetVector(k_DepthFrustumId, new Vector4(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y));
+            material.SetFloat(k_SpreadId, VisionSettings.LiveView.Value / 100f - 1f);
             var screen = m_Screen.transform;
-            screen.SetLocalPositionAndRotation(new Vector3(m_FrustumCenter.x * d, m_FrustumCenter.y * d, d), Quaternion.identity);
-            screen.localScale = new Vector3(m_FrustumSize.x * d, m_FrustumSize.y * d, 1f);
+            screen.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            screen.localScale = Vector3.one;
 
             // Here rather than as the image arrives, when the AR camera may not have its pose yet.
             // A focus means a hand is in the image.

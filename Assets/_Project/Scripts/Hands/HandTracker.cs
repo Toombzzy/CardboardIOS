@@ -90,6 +90,11 @@ namespace CardboardXR.Hands
         // Poses up to this far apart can be interpolated between, for an image with no pose of its own.
         const long k_MaxPoseGapNs = 100_000_000;
         // One Euro filter settings: the cutoff in Hz when still, and how much it rises per m/s.
+        // The palm and the fingers' places around it are smoothed apart. Smoothed together, a moving hand's
+        // speed loosened every joint's filter, so the fingers shook as it moved, and the palm trailed
+        // behind for the sake of fingertips it's far steadier than, being the middle of several joints.
+        const float k_PalmMinCutoff = 2.5f;
+        const float k_PalmBeta = 14f;
         const float k_JointMinCutoff = 1.5f;
         const float k_JointBeta = 8f;
         const float k_DepthMinCutoff = 1f;
@@ -109,6 +114,13 @@ namespace CardboardXR.Hands
         // k_HotVisionInterval once the phone is hot.
         const float k_VisionSearchInterval = 0.066f;
         const float k_HotVisionInterval = 0.05f;
+        // With Apple's model moving the hand on, MediaPipe's runs at most this often, in seconds, unless the
+        // fingertips are near a pinch (within k_NearPinch palm sizes): running both flat out kept every
+        // core busy, which held up the view and everything else, and heated the phone.
+        const float k_SightedTrackInterval = 0.025f;
+        const float k_NearPinch = 1f;
+        // A failure of the models is tried again this many times, a second apart.
+        const int k_MaxRestarts = 5;
         // How old a sighting can be, in seconds, and still say where the hand is.
         const float k_SightedSeconds = 0.15f;
         const long k_SightedNs = 150_000_000;
@@ -286,8 +298,13 @@ namespace CardboardXR.Hands
         float m_NextTrack;
 
         // Whether tracking is paused while the room is scanned, leaving the CPU to plane detection
-        // (RoomBoundary.PausesHands).
-        public bool IsPaused => m_Room != null && m_Room.PausesHands;
+        // (RoomBoundary.PausesHands), or an app opens (Held).
+        public bool IsPaused => Held || m_Room != null && m_Room.PausesHands;
+
+        // Set by DemoManager while the view is black between apps.
+        public bool Held { get; set; }
+
+        int m_Restarts;
 
         // Recent ARCore camera poses, to place each result with its own image's pose.
         readonly List<ArPoseSource.Sample> m_Poses = new();
@@ -303,7 +320,9 @@ namespace CardboardXR.Hands
         readonly Vector3[] m_MetricLandmarks = new Vector3[HandGeometry.JointCount];
         // The user's palm size in 3D, in meters, learned from shapes that fit well.
         float m_PalmSize = k_TypicalPalmSize;
+        readonly OneEuroFilter m_PalmFilter = CreatePalmFilter();
         readonly OneEuroFilter[] m_JointFilters = CreateJointFilters();
+        readonly Vector3[] m_RawJoints = new Vector3[HandGeometry.JointCount];
         // The latest result's smoothed joints, their image's time, and the hand's smoothed speed.
         readonly Vector3[] m_ResultJoints = new Vector3[HandGeometry.JointCount];
         // The palm's, which every joint is moved on by. Each joint once had its own, and a pinch's
@@ -456,7 +475,7 @@ namespace CardboardXR.Hands
             if (paused != m_WasPaused)
             {
                 m_WasPaused = paused;
-                Debug.Log(paused ? "[Hands] Paused while the room is scanned" : "[Hands] Resumed after the scan");
+                Debug.Log(paused ? $"[Hands] Paused while {(Held ? "an app opens" : "the room is scanned")}" : "[Hands] Resumed");
             }
             UseSightings();
             m_Easing.Fade(Time.unscaledDeltaTime, m_MovingSpeed.magnitude);
@@ -828,6 +847,16 @@ namespace CardboardXR.Hands
                 Teardown();
                 m_LoopActive = false;
             }
+            // Only an exception gets here with it still running: without this, one ended hand tracking until
+            // the app was restarted.
+            if (!m_Running || m_Restarts++ >= k_MaxRestarts)
+                return;
+            Lose();
+            await Awaitable.WaitForSecondsAsync(1f);
+            if (!m_Running || m_LoopActive)
+                return;
+            Debug.Log($"[Hands] Starting the models again ({m_Restarts} of {k_MaxRestarts})");
+            RunLoop();
         }
 
         void Setup()
@@ -950,7 +979,8 @@ namespace CardboardXR.Hands
             var region = MoveRegion(m_Region.Value, imageNs);
             if (m_Grace.Following)
                 m_Tries++;
-            m_NextTrack = Time.unscaledTime + m_TrackInterval;
+            var rest = IsSighted && !m_Missed && PinchRatio > k_NearPinch ? k_SightedTrackInterval : 0f;
+            m_NextTrack = Time.unscaledTime + Mathf.Max(m_TrackInterval, rest);
             stopwatch.Restart();
             ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
             m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
@@ -1102,8 +1132,9 @@ namespace CardboardXR.Hands
                 // The AR camera's local space has x right, y up and z forward on the screen.
                 var across = m_ImageXOnScreen * joint.x + m_ImageYOnScreen * joint.y;
                 var session = pose.position + pose.rotation * new Vector3(across.x, across.y, joint.z);
-                m_ResultJoints[i] = m_JointFilters[i].Filter(transform.TransformPoint(session), imageNs * 1e-9);
+                m_RawJoints[i] = transform.TransformPoint(session);
             }
+            Smooth(m_RawJoints, m_PalmFilter, m_JointFilters, imageNs * 1e-9, m_ResultJoints);
             m_HandSpeed = hasSpeed
                 ? Vector3.Lerp(m_HandSpeed, (PalmCentre(m_ResultJoints) - heldPalm) / (float)gap, k_SpeedBlend)
                 : Vector3.zero;
@@ -1288,6 +1319,7 @@ namespace CardboardXR.Hands
             m_Region = null;
             m_Grace.Reset();
             m_Motion.Reset();
+            m_PalmFilter.Reset();
             foreach (var filter in m_JointFilters)
                 filter.Reset();
             m_DepthFilter.Reset();
@@ -1316,7 +1348,18 @@ namespace CardboardXR.Hands
                       $"({toEdge * 100f:F0}% from the nearest edge), last {m_LastDistance:F2} m away");
         }
 
-        static OneEuroFilter[] CreateJointFilters()
+        // Smooths the palm, and each joint's place from it, at a time in seconds. Public, for testing.
+        public static void Smooth(Vector3[] joints, OneEuroFilter palmFilter, OneEuroFilter[] jointFilters, double time, Vector3[] smoothed)
+        {
+            var palm = PalmCentre(joints);
+            var smoothPalm = palmFilter.Filter(palm, time);
+            for (var i = 0; i < joints.Length; i++)
+                smoothed[i] = smoothPalm + jointFilters[i].Filter(joints[i] - palm, time);
+        }
+
+        public static OneEuroFilter CreatePalmFilter() => new(k_PalmMinCutoff, k_PalmBeta);
+
+        public static OneEuroFilter[] CreateJointFilters()
         {
             var filters = new OneEuroFilter[HandGeometry.JointCount];
             for (var i = 0; i < filters.Length; i++)

@@ -190,9 +190,9 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   pinch. Holding a tap recenters.
 - **The settings menu** (*Settings* on the panel) has seven pages. *Lenses*: focal length, lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
-  far each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
+  far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
-  3D depth, the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
+  3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
   hold to recenter and the wall warning. *Controllers*: Bluetooth controllers, below. Changes show at once and are saved on the phone; choosing

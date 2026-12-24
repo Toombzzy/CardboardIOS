@@ -49,7 +49,7 @@ namespace CardboardXR.Stereo
         const float k_FloorLogChange = 0.02f;
         // How long a scan runs on after finding the floor, to fill it out, in seconds.
         const float k_SettleSeconds = 3f;
-        const float k_HandPauseSeconds = 8f;
+        const float k_HandPauseSeconds = 2f;
         // A room scan tracks for at least k_MinScanSeconds, and ends once it has found
         // no more than k_NewArea square meters of new surface in k_NothingNewSeconds of tracking.
         const float k_MinScanSeconds = 5f;
@@ -117,23 +117,38 @@ namespace CardboardXR.Stereo
         public bool HasFloor => m_Floor.HasValue;
 
         // Whether hand tracking should pause, leaving the CPU to plane detection: at the start of a scan,
-        // for at most k_HandPauseSeconds of tracking. A floor scan with the floor never in view paused
-        // the hands for a whole minute, which looked like hand tracking failing.
-        public bool PausesHands => m_Scanning && m_ScanTime < k_HandPauseSeconds;
+        // for at most k_HandPauseSeconds, whether or not tracking has started. A floor scan with the floor
+        // never in view paused the hands for a whole minute, and 8 s of tracking after each switch to 6DoF
+        // left the menus deaf to pinches just as an app opened.
+        public bool PausesHands => m_Scanning && Time.unscaledTime - m_ScanStart < k_HandPauseSeconds;
 
         // Whether a room scan (ScanRoom) has run its course since 6DoF began, so another isn't needed.
         public bool HasScannedRoom { get; private set; }
 
         void OnEnable()
         {
+            Application.onBeforeRender += FollowSession;
             ReadWarning(VisionSettings.WallWarning);
             VisionSettings.Changed += ReadWarning;
         }
 
         void OnDisable()
         {
+            Application.onBeforeRender -= FollowSession;
             VisionSettings.Changed -= ReadWarning;
             Shader.SetGlobalFloat(k_RadiusId, 0f);
+        }
+
+        // After HeadPoseFusion's last update of the frame, which is where it takes in each AR pose: when that
+        // moved the session (re-anchoring, or easing to the floor), the camera's picture and everything
+        // placed on surfaces stayed behind for a frame, seen as a jolt.
+        [BeforeRenderOrder(100)]
+        void FollowSession()
+        {
+            if (m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
+                return;
+            var sessionToWorld = m_Fusion.SessionToWorld;
+            transform.SetPositionAndRotation(sessionToWorld.position, sessionToWorld.rotation);
         }
 
         // The user's Wall warning setting, or the "boundaryCm" launch option, turns the warning on, at

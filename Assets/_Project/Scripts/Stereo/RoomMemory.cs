@@ -48,6 +48,9 @@ namespace CardboardXR.Stereo
             m_Commands?.Release();
         }
 
+        // How far away it seems to eyes that are apart, in meters: far enough to be the room behind.
+        public void SetDistance(float meters) => m_Surround.transform.localScale = Vector3.one * (2f * meters);
+
         public void Show(bool shown)
         {
             if (shown)

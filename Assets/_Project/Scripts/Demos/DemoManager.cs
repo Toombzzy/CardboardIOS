@@ -1,4 +1,6 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using CardboardXR.Hands;
 using CardboardXR.Stereo;
 using UnityEngine;
@@ -15,7 +17,9 @@ namespace CardboardXR.Demos
     // turned AR off and on again, which restarted tracking. The "demo" launch option (an index into the catalog) starts in a
     // demo instead of the lobby. Demos are picked in the app library (AppLibrary), from the lobby or
     // from another demo. Nothing is placed on surfaces in the lobby, and entering a demo starts it with
-    // no objects placed. Lives in the Core scene.
+    // no objects placed. A pick made while another scene is still opening is opened next, not dropped, and
+    // an error while one opens is logged and goes back to the lobby: either once left every later pick
+    // doing nothing. Lives in the Core scene.
     public class DemoManager : MonoBehaviour
     {
         [SerializeField] DemoCatalog m_Catalog;
@@ -28,6 +32,11 @@ namespace CardboardXR.Demos
         CoreState m_BeforeDemo;
         GameObject m_DefaultPrefab;
         bool m_Busy;
+        // While busy: what's being opened, and what was picked meanwhile (null for the lobby).
+        DemoCatalog.Entry m_Opening;
+        bool m_HasNext;
+        DemoCatalog.Entry m_Next;
+        bool m_Failed;
         Coroutine m_Fading;
 
         // Fading out of a scene, quickly, then into the next more slowly, once it has started.
@@ -67,7 +76,7 @@ namespace CardboardXR.Demos
             if (m_Catalog.TryGet(index, out var entry))
             {
                 Debug.Log($"[Demos] Starting in demo {index} ({entry.Id}), from the launch option");
-                yield return Switch(entry);
+                yield return Open(entry);
             }
             else
             {
@@ -81,7 +90,7 @@ namespace CardboardXR.Demos
                     Debug.Log($"[Demos] Starting the lobby in {state}");
                     m_Core.Apply(state);
                 }
-                yield return Switch(null);
+                yield return Open(null);
             }
         }
 
@@ -93,23 +102,117 @@ namespace CardboardXR.Demos
 
         public void Enter(DemoCatalog.Entry entry)
         {
-            if (m_Busy || entry == m_Current)
-                return;
-            StartCoroutine(Switch(entry));
+            if (m_Busy)
+                OpenNext(entry);
+            else if (entry != m_Current)
+                StartCoroutine(Open(entry));
         }
 
         // The app library's Lobby, and a demo's own way out.
         public void ExitToLobby()
         {
-            if (m_Busy || m_Current == null)
-                return;
-            StartCoroutine(Switch(null));
+            if (m_Busy)
+                OpenNext(null);
+            else if (m_Current != null)
+                StartCoroutine(Open(null));
+        }
+
+        // Picked while another scene is opening. The last pick wins.
+        void OpenNext(DemoCatalog.Entry entry)
+        {
+            m_HasNext = entry != m_Opening;
+            m_Next = entry;
+            Debug.Log($"[Demos] {Name(entry)} picked while {Name(m_Opening)} opens{(m_HasNext ? ": opening it next" : "")}");
+        }
+
+        static string Name(DemoCatalog.Entry entry) => entry != null ? entry.Title : "Lobby";
+
+        // Opens a demo, or the lobby for null, and then whatever was picked meanwhile. The view is black, so
+        // loading gets as much of each frame as it can use, and the hand models leave it the processor.
+        IEnumerator Open(DemoCatalog.Entry entry)
+        {
+            m_Busy = true;
+            var priority = Application.backgroundLoadingPriority;
+            Application.backgroundLoadingPriority = ThreadPriority.High;
+            m_Core.HandTracker.Held = true;
+            while (true)
+            {
+                m_Opening = entry;
+                m_HasNext = false;
+                m_Failed = false;
+                yield return Safely(Switch(entry), Fail);
+                if (m_Failed && entry != null && !m_HasNext)
+                {
+                    Debug.LogWarning($"[Demos] {entry.Title} didn't open; going back to the lobby");
+                    entry = null;
+                    continue;
+                }
+                if (!m_HasNext || m_Next == m_Current && !m_Failed)
+                    break;
+                entry = m_Next;
+            }
+            // Nothing opened, not even the lobby: the menu still works, so let it be seen.
+            if (m_Failed && m_Fade != null)
+                m_Fade.Alpha = 0f;
+            Application.backgroundLoadingPriority = priority;
+            m_Core.HandTracker.Held = false;
+            m_Opening = null;
+            m_Busy = false;
+        }
+
+        void Fail(Exception e)
+        {
+            m_Failed = true;
+            Debug.LogException(e);
+        }
+
+        // Runs a coroutine and those it waits on, stopping at an exception, which Unity would otherwise end
+        // the whole chain with, leaving m_Busy set for good.
+        public static IEnumerator Safely(IEnumerator routine, Action<Exception> failed)
+        {
+            var running = new Stack<IEnumerator>();
+            running.Push(routine);
+            while (running.Count > 0)
+            {
+                object current;
+                try
+                {
+                    var top = running.Peek();
+                    if (!top.MoveNext())
+                    {
+                        running.Pop();
+                        continue;
+                    }
+                    current = top.Current;
+                }
+                catch (Exception e)
+                {
+                    failed(e);
+                    yield break;
+                }
+                if (current is IEnumerator inner)
+                    running.Push(inner);
+                else
+                    yield return current;
+            }
+        }
+
+        // One demo's own mistake on entering or leaving doesn't stop the rest.
+        static void Try(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
         }
 
         // Unloads what's loaded and loads the demo, or the lobby for null.
         IEnumerator Switch(DemoCatalog.Entry next)
         {
-            m_Busy = true;
             var started = Time.realtimeSinceStartup;
             // The first scene comes up out of black; any later one fades the last out first.
             if (m_Fade != null)
@@ -143,13 +246,7 @@ namespace CardboardXR.Demos
             var path = next != null ? next.ScenePath : m_Catalog.LobbyScenePath;
             var loading = SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
             if (loading == null)
-            {
-                Debug.LogError($"[Demos] Couldn't load {path}: is it in the build?");
-                m_Busy = false;
-                if (m_Fade != null)
-                    m_Fade.Alpha = 0f;
-                yield break;
-            }
+                throw new InvalidOperationException($"[Demos] Couldn't load {path}: is it in the build?");
             yield return loading;
 
             var scene = SceneManager.GetSceneByPath(path);
@@ -158,9 +255,8 @@ namespace CardboardXR.Demos
             m_LoadedScene = path;
             m_Current = next;
             foreach (var demo in Demos(scene))
-                demo.OnDemoEnter(m_Core);
+                Try(() => demo.OnDemoEnter(m_Core));
             Debug.Log($"[Demos] {(next != null ? next.Title : "Lobby")} loaded in {Time.realtimeSinceStartup - started:F1} s");
-            m_Busy = false;
             Loaded?.Invoke(next);
             if (m_Fade != null)
                 m_Fading = StartCoroutine(FadeIn());
@@ -193,7 +289,7 @@ namespace CardboardXR.Demos
 
             var scene = SceneManager.GetSceneByPath(m_LoadedScene);
             foreach (var demo in Demos(scene))
-                demo.OnDemoExit(m_Core);
+                Try(() => demo.OnDemoExit(m_Core));
 
             var leaving = m_Current;
             m_Current = null;
@@ -218,14 +314,17 @@ namespace CardboardXR.Demos
             SceneManager.SetActiveScene(gameObject.scene);
             yield return SceneManager.UnloadSceneAsync(scene);
             // Demo assets, such as a video's textures, are only unloaded once nothing refers to them.
-            yield return Resources.UnloadUnusedAssets();
+            // Not after the lobby, which has next to nothing: looking through everything loaded for what's
+            // unused takes a while, and made the first app opened the slowest.
+            if (leaving != null)
+                yield return Resources.UnloadUnusedAssets();
         }
 
         static Demo[] Demos(Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded)
                 return System.Array.Empty<Demo>();
-            var found = new System.Collections.Generic.List<Demo>();
+            var found = new List<Demo>();
             foreach (var root in scene.GetRootGameObjects())
                 found.AddRange(root.GetComponentsInChildren<Demo>());
             return found.ToArray();

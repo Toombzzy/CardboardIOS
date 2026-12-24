@@ -174,6 +174,8 @@ namespace CardboardXR.Stereo
             "How much bending is undone. Change it if straight lines look curved", 0f, 200f, 5f, 100f);
 
         // Edges: how much there is to see around the middle.
+        public static readonly VisionSetting LiveView = Percent(VisionPage.Edges, "liveView", "Live picture size",
+            "How far the camera's live picture reaches. Its middle stays life-size", 100f, 150f, 5f, 120f);
         public static readonly VisionSetting OuterEdge = Edge("outerEdge", "Outer view", "How far each eye sees out to the side", 0);
         public static readonly VisionSetting InnerEdge = Edge("innerEdge", "Inner view", "How far each eye sees toward the nose", 1);
         public static readonly VisionSetting TopEdge = Edge("topEdge", "Upper view", "How far you see upward", 3);
@@ -197,13 +199,15 @@ namespace CardboardXR.Stereo
 
         // Comfort.
         public static readonly VisionSetting Depth = Percent(VisionPage.Comfort, "depth", "3D depth",
-            "How deep 3D looks. Passthrough is always flat", 0f, 150f, 10f, 100f);
+            "How deep 3D looks, in VR and the camera's view", 0f, 150f, 10f, 100f);
+        public static readonly VisionSetting RealDepth = Toggle(VisionPage.Comfort, "realDepth", "Real room depth",
+            "The camera's view in true 3D, on iPhones with LiDAR. Turn off if edges ripple", true);
         public static readonly VisionSetting MenuSize = Percent(VisionPage.Comfort, "menuSize", "Menu size",
             "The size of menus and their text", 100f, 220f, 10f, 160f, "uiScale");
         public static readonly VisionSetting PointerSize = Percent(VisionPage.Comfort, "pointerSize", "Pointer size",
             "The size of the dot you aim with", 50f, 300f, 25f, 100f);
         public static readonly VisionSetting RoomDistance = Range(VisionPage.Comfort, "roomDistance", "Room distance",
-            "How far away the camera's picture of the room sits", 0.5f, 5f, 0.25f, () => 2f, v => Number(v, "0.##") + " m");
+            "How far away the camera's flat picture sits, without Real room depth", 0.5f, 5f, 0.25f, () => 2f, v => Number(v, "0.##") + " m");
         public static readonly VisionSetting PhoneZoom = Range(VisionPage.Comfort, "phoneZoom", "Phone view width",
             "How wide a view the phone shows without a viewer", 40f, 100f, 5f, () => 60f, Degrees);
 
@@ -266,7 +270,8 @@ namespace CardboardXR.Stereo
 
         // Whether a setting changes how the picture meets the lenses, so the eyes have to be made again.
         public static bool IsLens(VisionSetting setting) =>
-            setting.Page == VisionPage.Lenses || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges;
+            setting.Page == VisionPage.Lenses || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges &&
+            setting != LiveView;
 
         public static void ResetPage(VisionPage page)
         {
