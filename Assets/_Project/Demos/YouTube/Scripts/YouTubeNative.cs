@@ -99,6 +99,11 @@ namespace CardboardXR.Demos.YouTube
         public static void SiteTap(Vector2 at) => CardboardXR_YouTubeSiteTap(at.x, at.y);
         public static void SiteScroll(float share, bool smooth) => CardboardXR_YouTubeSiteScroll(share, smooth ? 1 : 0);
         public static void SiteBack() => CardboardXR_YouTubeSiteBack();
+        // For a game controller: to the next link that way (right, down), or none if both are 0; and presses it.
+        public static void SiteStep(int right, int down) => CardboardXR_YouTubeSiteStep(right, down);
+        public static void SitePress() => CardboardXR_YouTubeSitePress();
+        // Once after a step with nothing that way.
+        public static bool TakeSiteEdge() => CardboardXR_YouTubeTakeSiteEdge() != 0;
         public static bool SitePicture(byte[] pixels) => CardboardXR_YouTubeSitePicture(pixels, pixels.Length) != 0;
         public static void VoiceStart() => CardboardXR_VoiceStart();
         public static void VoiceStop() => CardboardXR_VoiceStop();
@@ -124,6 +129,9 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteTap(float across, float down);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteScroll(float share, int smooth);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteBack();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteStep(int right, int down);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSitePress();
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeTakeSiteEdge();
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeSitePicture([Out] byte[] pixels, int capacity);
         [DllImport("__Internal")] static extern void CardboardXR_VoiceStart();
         [DllImport("__Internal")] static extern void CardboardXR_VoiceStop();
@@ -150,6 +158,9 @@ namespace CardboardXR.Demos.YouTube
         public static void SiteTap(Vector2 at) { }
         public static void SiteScroll(float share, bool smooth) { }
         public static void SiteBack() { }
+        public static void SiteStep(int right, int down) { }
+        public static void SitePress() { }
+        public static bool TakeSiteEdge() => false;
         public static bool SitePicture(byte[] pixels) => false;
         public static void VoiceStart() { }
         public static void VoiceStop() { }

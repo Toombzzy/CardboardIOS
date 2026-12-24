@@ -119,6 +119,17 @@ namespace ProjectBootstrap
                 new CardboardXR.Hands.Pad { Name = "Joy-Con (R)", Battery = 0.65f, Charging = true, Buttons = CardboardXR.Hands.PadButtons.A | CardboardXR.Hands.PadButtons.ZR },
             });
             Render(camera, Path.Combine(folder, "settings-controllers-connected.png"), -8f, 0f, scene);
+            // With the controller's ring, two steps up from the panel's Apps button.
+            var pointer = camera.gameObject.AddComponent<CardboardXR.Interaction.GazePointer>();
+            var focus = new CardboardXR.Interaction.ButtonFocus(pointer);
+            foreach (var step in new[] { Vector2.down, Vector2.left, Vector2.left, Vector2.left, Vector2.left, Vector2.left, Vector2.up, Vector2.up })
+            {
+                focus.Step(step, panel);
+                Debug.Log($"[UiPreview] Controller ring on {(focus.Target != null ? focus.Target.name : "nothing")}");
+            }
+            Render(camera, Path.Combine(folder, "settings-controller-ring.png"), -8f, 0f, scene);
+            focus.Clear();
+            Object.DestroyImmediate(pointer);
             panel.gameObject.SetActive(false);
         }
 

@@ -16,8 +16,8 @@ namespace CardboardXR.Interaction
     // scene recenters with it. Real surfaces, such as detected planes, don't hide world-space UI or
     // clickable objects behind them: in VR those are seen and the surfaces aren't, and in passthrough
     // they draw over the surfaces. Other virtual things behind a real surface, like a virtual room's
-    // walls, stay hidden, so the surface can still be pointed at. Another ray, such as a tracked
-    // hand's, can point instead of the head (RayOverride).
+    // walls, stay hidden, so the surface can still be pointed at. Another ray can point instead
+    // of the head (RayOverride), as a game controller's does (ButtonFocus).
     public class GazePointer : MonoBehaviour
     {
         [SerializeField] GazeReticle m_Reticle;
@@ -187,7 +187,10 @@ namespace CardboardXR.Interaction
             {
                 m_TapOnScreenUi = IsOverScreenUi(pointer.position.ReadValue());
                 if (!m_TapOnScreenUi)
+                {
+                    ReturnToHead();
                     TriggerDown();
+                }
             }
 
             if (m_Held && !m_ClickCancelled && Time.unscaledTime - m_PressTime >= VisionSettings.HoldTime.Value)
@@ -200,6 +203,23 @@ namespace CardboardXR.Interaction
 
             if (pointer.press.wasReleasedThisFrame && !m_TapOnScreenUi)
                 TriggerUp();
+        }
+
+        // What a ray would point at.
+        public bool TryHit(Ray ray, out GameObject hit)
+        {
+            var found = Raycast(ray, out var result);
+            hit = result.gameObject;
+            return found;
+        }
+
+        // Points with the head again, once a pinch or tap is used while a game controller has the pointer.
+        public void ReturnToHead()
+        {
+            if (RayOverride == null)
+                return;
+            RayOverride = null;
+            UpdateGaze();
         }
 
         // The nearest collider or GazeCanvas graphic along the ray, except that a real surface doesn't

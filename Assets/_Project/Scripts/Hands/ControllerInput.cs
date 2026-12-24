@@ -31,30 +31,49 @@ namespace CardboardXR.Hands
         bool TryControllerAction(ControllerAction action);
     }
 
-    // Works the app with a Bluetooth controller: the head aims, and A or any shoulder button or trigger
-    // presses what's looked at, just as a pinch does (PinchRouter). B goes back, + opens and closes the
+    // Works the app with a Bluetooth controller: the direction buttons or a stick step from button to button
+    // (ButtonFocus), or the head aims, and A or any shoulder button or trigger presses the one ringed or
+    // looked at, just as a pinch does (PinchRouter). B goes back, + opens and closes the
     // settings panel and - recenters, unless the demo has its own use for them (IControllerHandler).
     // Joy-Cons can't point by being moved, because iOS doesn't pass on their motion. All connected
     // controllers count as one, so two single Joy-Cons work as a pair. The Controllers page of the
     // settings menu shows what's connected. Put it on the XR Origin, beside SettingsSummoner. Logs [Controller].
+    // Before GazePointer, which points where this says.
+    [DefaultExecutionOrder(-10)]
     public class ControllerInput : MonoBehaviour
     {
         const PadButtons k_Press = PadButtons.A | PadButtons.L | PadButtons.R | PadButtons.ZL | PadButtons.ZR;
 
         [SerializeField] GazePointer m_Gaze;
+        [Tooltip("The settings panel, which the ring stays in while it's open.")]
+        [SerializeField] RectTransform m_Panel;
 
         readonly StickSteps m_Steps = new();
         SettingsSummoner m_Settings;
+        ButtonFocus m_Focus;
         PadButtons m_Last;
         bool m_Pressing;
         int m_Count;
+        float m_LastPinch = float.NegativeInfinity;
 
         void Start() => m_Settings = GetComponent<SettingsSummoner>();
 
-        void OnDisable() => EndPress();
+        void OnDisable()
+        {
+            EndPress();
+            m_Focus?.Clear();
+        }
 
         void Update()
         {
+            m_Focus ??= new ButtonFocus(m_Gaze);
+            // A pinch presses the ringed button like any other, and then the head aims again.
+            if (PinchRouter.LastPinch > m_LastPinch)
+            {
+                m_LastPinch = PinchRouter.LastPinch;
+                m_Gaze.ReturnToHead();
+            }
+            m_Focus.Update();
             Controllers.Refresh();
             var pads = Controllers.Pads;
             if (pads.Count != m_Count)
@@ -84,6 +103,7 @@ namespace CardboardXR.Hands
             if (press && !m_Pressing)
             {
                 m_Pressing = true;
+                m_Focus.Use();
                 PinchRouter.Begin(PinchSource.Controller, m_Gaze, false);
             }
             else if (!press)
@@ -118,8 +138,21 @@ namespace CardboardXR.Hands
             var open = SettingsSummoner.IsPanelOpen;
             if (!open && PinchRouter.Handler is IControllerHandler handler && handler.TryControllerAction(action))
                 return;
+            var root = open ? m_Panel : null;
             switch (action)
             {
+                case ControllerAction.Up:
+                    m_Focus.Step(Vector2.up, root);
+                    break;
+                case ControllerAction.Down:
+                    m_Focus.Step(Vector2.down, root);
+                    break;
+                case ControllerAction.Left:
+                    m_Focus.Step(Vector2.left, root);
+                    break;
+                case ControllerAction.Right:
+                    m_Focus.Step(Vector2.right, root);
+                    break;
                 case ControllerAction.Back when open:
                 case ControllerAction.Menu when open:
                     m_Settings.Close();

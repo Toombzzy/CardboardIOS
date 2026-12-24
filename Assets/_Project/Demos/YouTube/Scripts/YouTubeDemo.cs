@@ -266,12 +266,16 @@ namespace CardboardXR.Demos.YouTube
         // menu, those on the site's picture are for the site; buttons have had theirs already.
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source)
         {
-            if (m_State == State.Watching)
+            if (m_State == State.Watching && source == PinchSource.Controller)
+                YouTubeNative.Button("Press");
+            else if (m_State == State.Watching)
                 YouTubeNative.Pinch();
             if (m_State != State.Menu)
                 return true;
             if (gazeTarget == null || gazeTarget.GetComponentInParent<SiteScreen>() == null)
                 return false;
+            if (source == PinchSource.Controller && m_SiteScreen.TryPressChosen())
+                return true;
             var hand = source == PinchSource.Hand && m_Core.HandTracker.IsTracking;
             m_SiteScreen.Begin(hand ? m_Core.HandTracker.PinchPoint : null);
             return true;
@@ -283,8 +287,8 @@ namespace CardboardXR.Demos.YouTube
                 m_SiteScreen.End();
         }
 
-        // A game controller. In a video the page has a use for every button; in the menu, B goes back, the
-        // sticks scroll the site, X searches and Y listens.
+        // A game controller. In a video the page has a use for every button; in the menu, B goes back, X
+        // searches and Y listens, and the directions step between buttons, and links on the site, as everywhere.
         public bool TryControllerAction(ControllerAction action)
         {
             if (m_State != State.Menu)
@@ -303,9 +307,6 @@ namespace CardboardXR.Demos.YouTube
                     return true;
                 case ControllerAction.Back when m_Shown == Page.Keyboard:
                     ShowPage(Page.Recent);
-                    return true;
-                case ControllerAction.Up or ControllerAction.Down when m_Shown == Page.Site:
-                    YouTubeNative.SiteScroll(action == ControllerAction.Up ? -0.35f : 0.35f, true);
                     return true;
                 case ControllerAction.Play:
                     ShowPage(Page.Keyboard);

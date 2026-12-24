@@ -208,12 +208,14 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   pinch and move your hand to move the screen. *Theatre* puts a dark cinema around the screen, lit by the
   video, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
-- **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) press what you
-  look at. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows
+- **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every
+  menu: the arrows or a stick move a ring from button to button and A presses it, or look at a button and
+  press A. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows
   it, its battery and which buttons are pressed. A, L, R or a trigger presses, B goes back, + opens and
-  closes the settings panel, and - recenters. In a YouTube video, + shows the buttons, X plays and pauses,
-  the stick skips 10 seconds left and right and resizes the screen up and down, and Y steps through dark,
-  theatre and camera. In YouTube's menu, X searches and Y listens. Joy-Cons can't point by being moved: iOS
+  closes the settings panel, and - recenters. In a YouTube video, A or + shows the buttons, which the stick then moves
+  between, up to the time bar too. While they're hidden the stick skips 10 seconds left and right and resizes the screen up and down. X plays and
+  pauses, and Y steps through dark, theatre and camera. In YouTube's menu the ring also goes from link to
+  link on the site, X searches and Y listens. Joy-Cons can't point by being moved: iOS
   doesn't give apps their motion.
 - **Surfaces** are found by the lobby's scan at launch, which runs until it finds nothing new. When
   6DoF starts again later (after the 360 Video, say) a shorter scan runs until the floor is found,

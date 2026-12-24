@@ -244,7 +244,7 @@ namespace CardboardXR.Stereo
 
         // Controllers, with what's connected below them (VisionPanel).
         public static readonly VisionSetting UseController = Toggle(VisionPage.Controllers, "useController", "Use controller",
-            "Presses what you look at with a Bluetooth controller", true);
+            "Moves between buttons and presses them with a Bluetooth controller", true);
         public static readonly VisionSetting SwapAb = Toggle(VisionPage.Controllers, "swapAb", "Swap A and B",
             "Turn on if B presses things and A goes back", false);
 

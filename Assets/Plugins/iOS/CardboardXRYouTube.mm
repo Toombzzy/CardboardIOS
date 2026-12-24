@@ -41,6 +41,8 @@ static NSString* s_Playing = nil;
 static NSString* s_Note = nil;
 static NSString* s_Picked = nil;
 static BOOL s_Typing = NO;
+// A game controller's step on the site had nowhere to go there.
+static BOOL s_SiteEdge = NO;
 // Whether the player wants the camera's view, which Unity draws, behind it.
 static BOOL s_WantsCamera = NO;
 
@@ -307,8 +309,28 @@ static CardboardXRYouTubeController* s_Controller = nil;
 
 - (void)tapSiteAcross:(float)across down:(float)down
 {
+    [self pressSite:[NSString stringWithFormat:@"window.ytvrTap ? ytvrTap(%.4f, %.4f) : ''", across, down]];
+}
+
+// Presses the link a game controller has stepped to.
+- (void)pressSiteChoice
+{
+    [self pressSite:@"window.ytvrPress ? ytvrPress() : ''"];
+}
+
+- (void)stepSite:(int)right down:(int)down
+{
     [self siteBusy];
-    NSString* script = [NSString stringWithFormat:@"window.ytvrTap ? ytvrTap(%.4f, %.4f) : ''", across, down];
+    [_browser evaluateJavaScript:[NSString stringWithFormat:@"window.ytvrStep ? ytvrStep(%d, %d) : 'edge'", right, down]
+               completionHandler:^(id result, NSError* error) {
+        if (error != nil || ([result isKindOfClass:[NSString class]] && [result isEqualToString:@"edge"]))
+            s_SiteEdge = YES;
+    }];
+}
+
+- (void)pressSite:(NSString*)script
+{
+    [self siteBusy];
     __weak CardboardXRYouTubeController* weakSelf = self;
     [_browser evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
         [weakSelf heardTyping:result];
@@ -935,6 +957,25 @@ extern "C" void CardboardXR_YouTubeSiteTap(float across, float down)
 extern "C" void CardboardXR_YouTubeSiteScroll(float share, int smooth)
 {
     [s_Controller scrollSite:share smooth:smooth != 0];
+}
+
+// To the next link that way for a game controller; 0 and 0 lets go of it.
+extern "C" void CardboardXR_YouTubeSiteStep(int right, int down)
+{
+    [s_Controller stepSite:right down:down];
+}
+
+extern "C" void CardboardXR_YouTubeSitePress()
+{
+    [s_Controller pressSiteChoice];
+}
+
+// Whether a step had nowhere to go on the site, once.
+extern "C" int CardboardXR_YouTubeTakeSiteEdge()
+{
+    BOOL edge = s_SiteEdge;
+    s_SiteEdge = NO;
+    return edge ? 1 : 0;
 }
 
 extern "C" void CardboardXR_YouTubeSiteBack()

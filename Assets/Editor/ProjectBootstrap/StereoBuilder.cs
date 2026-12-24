@@ -301,6 +301,9 @@ namespace ProjectBootstrap
             BuildHands(origin, fusion, poseSource, arCamera, passthrough, unlit);
             ArrangeToolbar(panel, toolbar);
             var settings = BuildSettings(origin, fusion, panel);
+            var controllerInput = new SerializedObject(origin.GetComponent<ControllerInput>());
+            controllerInput.FindProperty("m_Panel").objectReferenceValue = panel;
+            controllerInput.ApplyModifiedPropertiesWithoutUndo();
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
             BuildVisionMenu(panel, demos, settings, toolbar[5]);
             BuildArDebugView(origin, rig, fusion, boundary, arCamera, arViewOnly);
