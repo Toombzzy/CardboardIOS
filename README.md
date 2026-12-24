@@ -204,8 +204,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,
   read when a video starts.
 - **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on. *Recent* lists what you watched last;
-  *Browse* shows YouTube's site: look and pinch to press, or pinch and move your hand to scroll (in
-  6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
+  *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand, or
+  by pointing a finger at the lower half of the page and swiping up or down (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
   asks for the microphone the first time. *By touch* shows the site full screen, for signing in. While
   a video plays, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
   pinch for a moment, then move your hand to move the screen. In 6DoF the screen stays where it is in the room: lean in,

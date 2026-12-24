@@ -6,7 +6,8 @@ using UnityEngine.UI;
 namespace CardboardXR.Demos.YouTube
 {
     // YouTube's site as a picture on the panel. A pinch presses what's looked at; pinching and moving
-    // the hand up or down pulls the page along, as a finger would. A screen tap presses too.
+    // the hand up or down pulls the page along, as a finger would. So does pointing at its lower half and swiping
+    // (FingerScroll). A screen tap presses too.
     // A game controller steps from link to link, which the page rings itself (site.txt).
     [RequireComponent(typeof(RawImage))]
     public class SiteScreen : MonoBehaviour, IPointerClickHandler, IFocusArea
@@ -24,6 +25,8 @@ namespace CardboardXR.Demos.YouTube
         bool m_Scrolling;
         Vector3 m_From;
         float m_Sent;
+        readonly FingerScroll m_Finger = new();
+        float m_Unsent;
         // A game controller is choosing on the page, and which way it last went.
         bool m_Choosing;
         Vector2 m_Way;
@@ -63,7 +66,33 @@ namespace CardboardXR.Demos.YouTube
             m_Texture.Apply(false);
         }
 
-        void OnDisable() => m_Pressed = false;
+        void OnDisable()
+        {
+            m_Pressed = false;
+            m_Finger.Reset();
+        }
+
+        // Whether a finger is scrolling the page, which a pinch mustn't press then.
+        public bool IsSwiped => m_Finger.IsBusy;
+
+        // Each frame, with the hand's joints in the room, or null without a hand or while it pinches. The finger is where it's
+        // seen on the page.
+        public void Point(System.Collections.Generic.IReadOnlyList<Vector3> joints)
+        {
+            float? at = null;
+            if (!m_Pressed && FingerScroll.IsPointing(joints))
+            {
+                var tip = joints[Hands.HandGeometry.IndexTip];
+                // A swipe can run past the page's top or bottom, but not its sides.
+                if (TryPoint((RectTransform)transform, new Ray(m_Eyes.position, tip - m_Eyes.position), out var on) || on.x is > 0f and < 1f)
+                    at = on.y;
+            }
+            m_Unsent += m_Finger.Update(at, Time.unscaledDeltaTime);
+            if (Mathf.Abs(m_Unsent) < 0.002f)
+                return;
+            YouTubeNative.SiteScroll(m_Unsent, false);
+            m_Unsent = 0f;
+        }
 
         public void EnterFocus(Vector2 direction)
         {

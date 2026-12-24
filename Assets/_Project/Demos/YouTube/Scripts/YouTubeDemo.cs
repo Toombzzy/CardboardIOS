@@ -188,6 +188,11 @@ namespace CardboardXR.Demos.YouTube
                 ShowPage(Page.Keyboard);
             if (m_Core.HandRig.IsPinching && m_Core.HandTracker.IsTracking)
                 m_SiteScreen.Move(m_Core.HandTracker.PinchPoint);
+            if (m_Shown == Page.Site)
+            {
+                var free = m_Core.HandTracker.isActiveAndEnabled && m_Core.HandTracker.IsTracking && !m_Core.HandRig.IsPinching && !m_Core.Settings.IsOpen;
+                m_SiteScreen.Point(free ? m_Core.HandTracker.Joints : null);
+            }
             UpdateVoice();
         }
 
@@ -296,6 +301,9 @@ namespace CardboardXR.Demos.YouTube
                 return true;
             if (gazeTarget == null || gazeTarget.GetComponentInParent<SiteScreen>() == null)
                 return false;
+            // The fingers closing at the end of a swipe.
+            if (source == PinchSource.Hand && m_SiteScreen.IsSwiped)
+                return true;
             if (source == PinchSource.Controller && m_SiteScreen.TryPressChosen())
                 return true;
             var hand = source == PinchSource.Hand && m_Core.HandTracker.IsTracking;
