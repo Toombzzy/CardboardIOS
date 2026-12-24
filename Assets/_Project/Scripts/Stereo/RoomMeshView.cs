@@ -1,0 +1,171 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace CardboardXR.Stereo
+{
+    // The saved room's shape, put where the room is. Once the room is recognized (SavedRoom) the shape is in the same axes
+    // as AR's, so under the XR Origin it lines up by itself. Things then collide with the real furniture and walls, and, if
+    // the user wants (Hide behind furniture), passthrough hides what's behind them. The My Room app shows it as a place
+    // to walk in (ShowRoom); there it also works unrecognized, standing around the user, but not lined up.
+    //   It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
+    public class RoomMeshView : MonoBehaviour
+    {
+        // Unity's own Ignore Raycast layer: the gaze goes through to menus and to AR's surfaces, which are what's pressed.
+        const int k_Layer = 2;
+
+        [SerializeField] SavedRoom m_Room;
+        [SerializeField] HeadPoseFusion m_Fusion;
+        [SerializeField] PassthroughController m_Passthrough;
+        [SerializeField] Material m_RoomMaterial;
+        [Tooltip("Writes depth only (CardboardXR/DepthMask).")]
+        [SerializeField] Material m_HideMaterial;
+        [Tooltip("The virtual floor's height, for a room that isn't recognized.")]
+        [SerializeField] float m_FloorHeight = -1.6f;
+
+        string m_Id;
+        int m_Loading;
+        GameObject m_Object;
+        Mesh m_Mesh;
+        MeshRenderer m_Renderer;
+        MeshCollider m_Collider;
+        Vector3 m_Middle;
+        float m_MeshFloor;
+        bool m_IsLinedUp;
+        bool m_IsAround;
+
+        // Shows it, for the My Room app.
+        public bool ShowRoom { get; set; }
+
+        public bool IsReady => m_Object != null;
+        // Whether it stands exactly on the real room.
+        public bool IsLinedUp => m_IsLinedUp;
+
+        void Update()
+        {
+            // While it's being replaced the old one stays.
+            var id = m_Room.MeshId;
+            if (id != m_Id && (id == null || m_Room.IsKnown || ShowRoom))
+                Load(id);
+            if (m_Room.State != RoomState.Recognized)
+                m_IsLinedUp = false;
+            else if (m_Room.IsKnown)
+                m_IsLinedUp = true;
+            if (m_Object == null)
+                return;
+
+            if (m_IsLinedUp)
+            {
+                if (m_IsAround || m_Object.transform.parent != transform)
+                {
+                    m_Object.transform.SetParent(transform, false);
+                    m_Object.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    m_IsAround = false;
+                }
+            }
+            else if (ShowRoom && !m_IsAround)
+            {
+                PutAround();
+            }
+            var hide = m_IsLinedUp && !ShowRoom && VisionSettings.HideBehind.On && m_Passthrough.IsOn;
+            var material = ShowRoom ? m_RoomMaterial : m_HideMaterial;
+            if (m_Renderer.sharedMaterial != material)
+                m_Renderer.sharedMaterial = material;
+            // In passthrough the real room can be seen.
+            m_Renderer.enabled = ShowRoom ? !m_Passthrough.IsOn && (m_IsLinedUp || m_IsAround) : hide;
+            m_Collider.enabled = m_IsLinedUp || ShowRoom && m_IsAround;
+        }
+
+        // Its middle at the user, its floor at the virtual one.
+        void PutAround()
+        {
+            var head = m_Fusion.transform.position;
+            m_Object.transform.SetParent(null, false);
+            m_Object.transform.SetPositionAndRotation(new Vector3(head.x, m_FloorHeight - m_MeshFloor, head.z) - m_Middle, Quaternion.identity);
+            m_IsAround = true;
+        }
+
+        async void Load(string id)
+        {
+            var loading = ++m_Loading;
+            m_Id = id;
+            if (id == null)
+            {
+                Unload();
+                return;
+            }
+            try
+            {
+                var started = Time.realtimeSinceStartup;
+                await Awaitable.BackgroundThreadAsync();
+                var shape = RoomMesh.FromBytes(m_Room.ReadMesh(), id);
+                var middle = shape?.Middle() ?? Vector3.zero;
+                var floor = shape?.FloorHeight() ?? 0f;
+                await Awaitable.MainThreadAsync();
+                if (this == null || loading != m_Loading)
+                    return;
+                if (shape == null || shape.IsEmpty)
+                {
+                    Unload();
+                    Debug.LogWarning("[Room] The saved room's shape can't be read");
+                    return;
+                }
+                var mesh = new Mesh { name = "Saved Room", indexFormat = IndexFormat.UInt32 };
+                mesh.SetVertices(shape.Points);
+                mesh.SetTriangles(shape.Triangles, 0);
+                var meshId = mesh.GetEntityId();
+                // Otherwise the collider does this work when it's given the mesh, on the main thread.
+                await Awaitable.BackgroundThreadAsync();
+                Physics.BakeMesh(meshId, false);
+                await Awaitable.MainThreadAsync();
+                if (this == null || loading != m_Loading)
+                {
+                    Destroy(mesh);
+                    return;
+                }
+                Unload();
+                m_Mesh = mesh;
+                m_Middle = middle;
+                m_MeshFloor = floor;
+                Make();
+                Debug.Log($"[Room] The room's shape is in, {shape.Triangles.Length / 3} triangles, after {Time.realtimeSinceStartup - started:F1} s");
+            }
+            catch (Exception e)
+            {
+                await Awaitable.MainThreadAsync();
+                Debug.LogException(e);
+            }
+        }
+
+        void Make()
+        {
+            m_Object = new GameObject("Saved Room") { layer = k_Layer };
+            m_Object.transform.SetParent(transform, false);
+            m_Object.AddComponent<MeshFilter>().sharedMesh = m_Mesh;
+            m_Renderer = m_Object.AddComponent<MeshRenderer>();
+            m_Renderer.shadowCastingMode = ShadowCastingMode.Off;
+            m_Renderer.receiveShadows = false;
+            m_Renderer.enabled = false;
+            m_Collider = m_Object.AddComponent<MeshCollider>();
+            m_Collider.enabled = false;
+            m_Collider.sharedMesh = m_Mesh;
+            m_IsAround = false;
+        }
+
+        void Unload()
+        {
+            if (m_Object != null)
+                Destroy(m_Object);
+            if (m_Mesh != null)
+                Destroy(m_Mesh);
+            m_Object = null;
+            m_Mesh = null;
+        }
+
+        void OnDestroy()
+        {
+            m_Loading++;
+            Unload();
+        }
+    }
+}

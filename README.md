@@ -185,11 +185,16 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Portal** opens a doorway on your floor (look at it and pinch) with a night world beyond it.
   Walk through the frame, off the cable, and the world surrounds you, with your room showing
   through the door behind; walk back through to return. It's in passthrough, so all of it is flat.
-- **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu shows the room through the
+- **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu, or *Scan My Room* in the app library, shows the room through the
   camera while you walk around it, phone in hand, and saves it once it's known well enough. The next time 6DoF starts
   there, the app recognizes the room and puts the screens you moved back where you left them. If it doesn't
   within 15 seconds, it says so and tracks normally. *My room* in the same menu has Rescan and Delete room. The scan stays on the
   phone, in a hidden folder that isn't in Files or in backups.
+  With LiDAR it also saves the room's shape, which is only measured during the scan. Once the room is recognized, things
+  collide with the real walls and furniture, and passthrough can hide what's behind them (*Hide behind furniture*, off by default).
+- **My Room** (iPhone with LiDAR): your scanned room in VR, at its real size and, once it's recognized, lined up with
+  the real one, so you can walk around in it. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
+  anything moved since, and for people and pets.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It stays
@@ -204,7 +209,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
   hold to recenter and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
-  view steady while your head is still (*Steady when still*), the wall warning, and how steady
+  view steady while your head is still (*Steady when still*), the wall warning, *Hide behind furniture*, and how steady
   tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the

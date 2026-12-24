@@ -46,6 +46,8 @@ namespace ProjectBootstrap
         const string RoomMemoryShaderPath = "Assets/_Project/Shaders/RoomMemory.shader";
         const string RoomMemoryPaintShaderPath = "Assets/_Project/Shaders/RoomMemoryPaint.shader";
         const string ShadowCatcherShaderPath = "Assets/_Project/Shaders/ShadowCatcher.shader";
+        const string RoomMeshShaderPath = "Assets/_Project/Shaders/RoomMesh.shader";
+        const string DepthMaskShaderPath = "Assets/_Project/Shaders/DepthMask.shader";
         const string HandMaskShaderPath = "Assets/_Project/Shaders/HandMask.shader";
         const string LitShaderName = "Universal Render Pipeline/Simple Lit";
         // Shadows only matter near the user, on the surfaces in reach; a short distance keeps the
@@ -317,6 +319,7 @@ namespace ProjectBootstrap
             var serializedRooms = new SerializedObject(demosObject.GetComponent<CoreServices>());
             serializedRooms.FindProperty("m_Room").objectReferenceValue = savedRoom.room;
             serializedRooms.FindProperty("m_RoomScan").objectReferenceValue = savedRoom.scan;
+            serializedRooms.FindProperty("m_RoomMesh").objectReferenceValue = origin.GetComponent<RoomMeshView>();
             serializedRooms.ApplyModifiedPropertiesWithoutUndo();
             var placement = new SerializedObject(demosObject.AddComponent<SettingsPlacement>());
             placement.FindProperty("m_Core").objectReferenceValue = demosObject.GetComponent<CoreServices>();
@@ -339,6 +342,21 @@ namespace ProjectBootstrap
             serializedRoom.FindProperty("m_Session").objectReferenceValue = Object.FindAnyObjectByType<ARSession>();
             serializedRoom.ApplyModifiedPropertiesWithoutUndo();
 
+            var roomMaterial = SaveAsset(new Material(AssetDatabase.LoadAssetAtPath<Shader>(RoomMeshShaderPath)) { name = "Room Mesh" },
+                $"{GeneratedFolder}/Room Mesh.mat");
+            var scanner = origin.AddComponent<RoomMeshScanner>();
+            var serializedScanner = new SerializedObject(scanner);
+            serializedScanner.FindProperty("m_Material").objectReferenceValue = roomMaterial;
+            serializedScanner.ApplyModifiedPropertiesWithoutUndo();
+            var view = new SerializedObject(origin.AddComponent<RoomMeshView>());
+            view.FindProperty("m_Room").objectReferenceValue = room;
+            view.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            view.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
+            view.FindProperty("m_RoomMaterial").objectReferenceValue = roomMaterial;
+            view.FindProperty("m_HideMaterial").objectReferenceValue = SaveAsset(
+                new Material(AssetDatabase.LoadAssetAtPath<Shader>(DepthMaskShaderPath)) { name = "Room Hide" }, $"{GeneratedFolder}/Room Hide.mat");
+            view.ApplyModifiedPropertiesWithoutUndo();
+
             var setup = Object.FindAnyObjectByType<ViewerSetupController>();
             var scan = new GameObject("Room Scan").AddComponent<RoomScanScreen>();
             var serializedScan = new SerializedObject(scan);
@@ -346,6 +364,7 @@ namespace ProjectBootstrap
             serializedScan.FindProperty("m_Fusion").objectReferenceValue = fusion;
             serializedScan.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
             serializedScan.FindProperty("m_Room").objectReferenceValue = room;
+            serializedScan.FindProperty("m_Scanner").objectReferenceValue = scanner;
             serializedScan.ApplyModifiedPropertiesWithoutUndo();
 
             var serializedSetup = new SerializedObject(setup);

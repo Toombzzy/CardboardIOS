@@ -255,6 +255,9 @@ namespace CardboardXR.Stereo
             "In VR, shows real surfaces when you get this close to them", new[] { 0f, 50f, 75f, 100f, 150f, 200f }, 0f,
             v => v < 0.5f ? "Off" : Number(v / 100f, "0.##") + " m", "boundaryCm");
 
+        public static readonly VisionSetting HideBehind = Toggle(VisionPage.Room, "hideBehind", "Hide behind furniture",
+            "In a room you've scanned, passthrough hides things that are behind your walls and furniture", false);
+
         // Controllers, with what's connected below them (VisionPanel).
         public static readonly VisionSetting UseController = Toggle(VisionPage.Controllers, "useController", "Use controller",
             "Moves between buttons and presses them with a Bluetooth controller", true);

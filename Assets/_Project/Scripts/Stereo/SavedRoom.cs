@@ -52,6 +52,9 @@ namespace CardboardXR.Stereo
         public bool HasRoom => Store.HasRoom;
         public DateTime SavedAt => Store.SavedAt;
         public RoomState State => m_Recognition.State;
+        public string MeshId => Store.MeshId;
+        // Reads a file; not for the main thread.
+        public byte[] ReadMesh() => Store.ReadMesh();
 
         // Whether the room is recognized and the view has settled on it, so places in it can be used.
         public bool IsKnown => State == RoomState.Recognized && m_KnownFor >= k_SettleSeconds && m_Fusion.IsArTracking;
@@ -131,8 +134,8 @@ namespace CardboardXR.Stereo
             }
         }
 
-        // Saves the room as ARKit knows it now, in place of any saved before. False if it couldn't.
-        public async Awaitable<bool> Save()
+        // Saves the room as ARKit knows it now, and its scanned shape, in place of any saved before. False if it couldn't.
+        public async Awaitable<bool> Save(RoomMesh scanned)
         {
             var arKit = ArKit;
             if (arKit == null)
@@ -160,10 +163,11 @@ namespace CardboardXR.Stereo
                 byte[] bytes;
                 using (var native = map.Serialize(Allocator.Persistent))
                     bytes = native.ToArray();
-                Store.Save(id, bytes, same);
+                var shape = scanned == null || scanned.IsEmpty ? null : scanned.Simplified();
+                Store.Save(id, bytes, shape?.ToBytes(id), same);
                 await Awaitable.MainThreadAsync();
                 HideFromBackups();
-                Debug.Log($"[Room] Saved the room, {bytes.Length / 1e6f:F1} MB");
+                Debug.Log($"[Room] Saved the room, {bytes.Length / 1e6f:F1} MB, and {(shape != null ? $"{shape.Triangles.Length / 3} triangles" : "no shape")}");
                 if (this != null && start == m_Start)
                     m_Recognition.Know();
                 return true;
@@ -185,7 +189,7 @@ namespace CardboardXR.Stereo
         public RoomMapping Mapping => RoomMapping.None;
         void TakeMapAway() { }
         void Load() { }
-        public async Awaitable<bool> Save()
+        public async Awaitable<bool> Save(RoomMesh scanned)
         {
             await Awaitable.NextFrameAsync();
             return false;

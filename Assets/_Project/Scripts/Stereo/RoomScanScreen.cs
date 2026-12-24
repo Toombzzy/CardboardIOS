@@ -18,6 +18,7 @@ namespace CardboardXR.Stereo
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] PassthroughController m_Passthrough;
         [SerializeField] SavedRoom m_Room;
+        [SerializeField] RoomMeshScanner m_Scanner;
 
         enum Step
         {
@@ -38,6 +39,7 @@ namespace CardboardXR.Stereo
         float m_ConfirmUntil;
         float m_ScanStart;
         float m_NextCheck;
+        bool m_MeshStarted;
         bool m_WasMono;
         bool m_WasSixDof;
         bool m_WasPassthrough;
@@ -87,6 +89,7 @@ namespace CardboardXR.Stereo
             m_Rig.SetMono(true);
             m_Fusion.SetMode(HeadPoseFusion.Mode.SixDof);
             m_Passthrough.Choose(true);
+            m_MeshStarted = false;
             m_ScanStart = Time.unscaledTime;
             m_NextCheck = 0f;
             Debug.Log("[Room] Scanning");
@@ -100,6 +103,12 @@ namespace CardboardXR.Stereo
                 return;
             m_NextCheck = Time.unscaledTime + k_CheckSeconds;
             var seconds = Time.unscaledTime - m_ScanStart;
+            // Once the session runs.
+            if (!m_MeshStarted && Stability.IsTracking)
+            {
+                m_MeshStarted = true;
+                m_Scanner.Begin();
+            }
             var mapping = m_Room.Mapping;
             m_Status.text = RoomScanAdvice.Text(Stability.IsTracking, Stability.Reason, mapping, seconds);
             m_Save.Interactable = RoomScanAdvice.CanSave(Stability.IsTracking, mapping, seconds);
@@ -113,12 +122,14 @@ namespace CardboardXR.Stereo
             m_Save.Interactable = false;
             m_Status.text = "Saving. Hold the phone still.";
             var opening = m_Opening;
-            var saved = await m_Room.Save();
+            var shape = await m_Scanner.Take();
+            var saved = this != null && await m_Room.Save(shape);
             if (this == null || opening != m_Opening || m_Step != Step.Saving)
                 return;
             if (!saved)
             {
                 m_Step = Step.Scanning;
+                m_Scanner.Resume();
                 m_Status.text = "That didn't save. Look around a little more, then try again.";
                 m_NextCheck = Time.unscaledTime + 3f;
                 return;
@@ -150,6 +161,7 @@ namespace CardboardXR.Stereo
         {
             if (m_Step == Step.Scanning || m_Step == Step.Saving)
             {
+                m_Scanner.End();
                 m_Room.EndScan();
                 m_Rig.SetMono(m_WasMono);
                 if (!m_WasPassthrough)

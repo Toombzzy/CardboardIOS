@@ -24,6 +24,7 @@ namespace CardboardXR.Demos
         [SerializeField] SettingsSummoner m_Settings;
         [SerializeField] SavedRoom m_Room;
         [SerializeField] RoomScanScreen m_RoomScan;
+        [SerializeField] RoomMeshView m_RoomMesh;
 
         public static CoreServices Instance { get; private set; }
 
@@ -42,6 +43,7 @@ namespace CardboardXR.Demos
         // The room the user scanned, and the screen that scans it.
         public SavedRoom Room => m_Room;
         public RoomScanScreen RoomScan => m_RoomScan;
+        public RoomMeshView RoomMesh => m_RoomMesh;
         // The head: where the user is and which way they look.
         public Transform Head => m_Fusion.transform;
 

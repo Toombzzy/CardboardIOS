@@ -1,0 +1,26 @@
+using CardboardXR.Demos;
+using CardboardXR.Demos.MyRoom;
+using UnityEngine;
+
+namespace ProjectBootstrap
+{
+    // Scan My Room: only the demo, which makes everything else itself.
+    class ScanRoomSetup : DemoSetup
+    {
+        public override string Name => "ScanRoom";
+        public override int Order => 21;
+
+        public override DemoCatalog.Entry Entry => new()
+        {
+            Id = "scan-room",
+            Title = "Scan My Room",
+            Description = "Take the phone out of the viewer and walk around, to save your room on this phone.",
+            Tagline = "Save your room on this phone",
+            Icon = "radar",
+            Tint = new Color(0.3f, 0.42f, 0.62f),
+            Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.On, Hands = Need.Off },
+        };
+
+        public override void BuildScene(string folder) => new GameObject("Scan Room Demo").AddComponent<ScanRoomDemo>();
+    }
+}

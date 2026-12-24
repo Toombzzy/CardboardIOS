@@ -13,6 +13,12 @@ MonoBehaviour:
   m_Name: DemoCatalog
   m_EditorClassIdentifier: CardboardXR.Demos::CardboardXR.Demos.DemoCatalog
   m_LobbyScenePath: Assets/_Project/Demos/Lobby/Lobby.unity
+  m_LobbyRequirements:
+    SixDof: 2
+    Passthrough: 2
+    Hands: 2
+    ScanSurfaces: 0
+    KeepPlacedObjects: 0
   m_Demos:
   - Id: sandbox
     Title: Cube Sandbox
@@ -27,7 +33,6 @@ MonoBehaviour:
       Hands: 2
       ScanSurfaces: 1
       KeepPlacedObjects: 0
-      HideCorePanel: 0
   - Id: youtube
     Title: YouTube
     Description: Watch YouTube on a big screen. Search by typing or speaking, or browse the site, all by looking and pinching.
@@ -39,6 +44,32 @@ MonoBehaviour:
       SixDof: 0
       Passthrough: 0
       Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+  - Id: scan-room
+    Title: Scan My Room
+    Description: Take the phone out of the viewer and walk around, to save your room on this phone.
+    Tagline: Save your room on this phone
+    Icon: radar
+    Tint: {r: 0.3, g: 0.42, b: 0.62, a: 1}
+    ScenePath: Assets/_Project/Demos/ScanRoom/ScanRoom.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 2
+      Hands: 1
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+  - Id: my-room
+    Title: My Room
+    Description: Your own room in VR, from your scan of it, at its real size. Walk around in it.
+    Tagline: Walk around in your scanned room
+    Icon: home
+    Tint: {r: 0.2, g: 0.5, b: 0.38, a: 1}
+    ScenePath: Assets/_Project/Demos/MyRoom/MyRoom.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 1
+      Hands: 2
       ScanSurfaces: 0
       KeepPlacedObjects: 0
   - Id: video
@@ -54,7 +85,6 @@ MonoBehaviour:
       Hands: 1
       ScanSurfaces: 0
       KeepPlacedObjects: 0
-      HideCorePanel: 1
   - Id: paint
     Title: Air Paint
     Description: Paint in the air around you with your hand, like Tilt Brush. Pinch to paint; look at the tool panel and pinch to change color, brush and size.
@@ -68,7 +98,6 @@ MonoBehaviour:
       Hands: 2
       ScanSurfaces: 0
       KeepPlacedObjects: 0
-      HideCorePanel: 1
   - Id: rush
     Title: Orb Rush
     Description: 'Orbs fly toward you: hit them with your hand as they reach the rings. One hand, a minute a round, getting faster.'
@@ -82,7 +111,6 @@ MonoBehaviour:
       Hands: 2
       ScanSurfaces: 0
       KeepPlacedObjects: 0
-      HideCorePanel: 1
   - Id: portal
     Title: Portal
     Description: Open a doorway on your floor and walk through it into another world, then look back at your room through the door.
@@ -96,4 +124,3 @@ MonoBehaviour:
       Hands: 2
       ScanSurfaces: 0
       KeepPlacedObjects: 0
-      HideCorePanel: 1

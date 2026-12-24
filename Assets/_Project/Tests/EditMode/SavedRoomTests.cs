@@ -32,7 +32,7 @@ namespace CardboardXR.Stereo.Tests
         {
             var store = new RoomStore(m_Folder);
             Assert.IsFalse(store.HasRoom);
-            store.Save("one", new byte[] { 1, 2, 3 }, false);
+            store.Save("one", new byte[] { 1, 2, 3 }, null, false);
             store.SetScreen(new RoomScreen { name = "Panel", position = new Vector3(1f, 2f, 3f), rotation = Quaternion.identity, size = 60f });
 
             var again = new RoomStore(m_Folder);
@@ -47,12 +47,12 @@ namespace CardboardXR.Stereo.Tests
         public void ANewScanReplacesTheOldAndKeepsScreensOnlyInTheSameAxes()
         {
             var store = new RoomStore(m_Folder);
-            store.Save("one", new byte[] { 1 }, false);
+            store.Save("one", new byte[] { 1 }, null, false);
             store.SetScreen(new RoomScreen { name = "Panel" });
-            store.Save("two", new byte[] { 2 }, true);
+            store.Save("two", new byte[] { 2 }, null, true);
             Assert.IsTrue(store.TryGetScreen("Panel", out _));
             Assert.IsFalse(File.Exists(Path.Combine(m_Folder, "one.map")));
-            store.Save("three", new byte[] { 3 }, false);
+            store.Save("three", new byte[] { 3 }, null, false);
             Assert.IsFalse(store.TryGetScreen("Panel", out _));
             Assert.AreEqual(new byte[] { 3 }, new RoomStore(m_Folder).ReadMap());
         }
@@ -61,7 +61,7 @@ namespace CardboardXR.Stereo.Tests
         public void DeletingLeavesNothing()
         {
             var store = new RoomStore(m_Folder);
-            store.Save("one", new byte[] { 1 }, false);
+            store.Save("one", new byte[] { 1 }, null, false);
             store.Delete();
             Assert.IsFalse(store.HasRoom);
             Assert.IsEmpty(Directory.GetFiles(m_Folder));

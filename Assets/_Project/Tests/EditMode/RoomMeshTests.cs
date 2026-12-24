@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace CardboardXR.Stereo.Tests
+{
+    public class RoomMeshTests
+    {
+        // A floor of small squares, as a scan's: every triangle's points are its own, so nothing is joined.
+        static RoomMesh Floor(float size, float step, float height = 0f)
+        {
+            var points = new List<Vector3>();
+            var triangles = new List<int>();
+            var n = Mathf.RoundToInt(size / step);
+            for (var x = 0; x < n; x++)
+            {
+                for (var z = 0; z < n; z++)
+                {
+                    var a = new Vector3(x * step, height, z * step);
+                    foreach (var p in new[] { a, a + Vector3.forward * step, a + Vector3.right * step, a + Vector3.right * step, a + Vector3.forward * step, a + new Vector3(step, 0f, step) })
+                    {
+                        triangles.Add(points.Count);
+                        points.Add(p);
+                    }
+                }
+            }
+            return new RoomMesh(points.ToArray(), triangles.ToArray());
+        }
+
+        [Test]
+        public void SimplifyingKeepsTheRoomsSizeWithFarFewerTriangles()
+        {
+            var scan = Floor(4f, 0.03f);
+            var simple = scan.Simplified();
+            Assert.Less(simple.Triangles.Length, scan.Triangles.Length / 2);
+            Assert.Less(simple.Points.Length, simple.Triangles.Length / 3, "the pieces are joined");
+            var bounds = new Bounds(simple.Points[0], Vector3.zero);
+            foreach (var p in simple.Points)
+                bounds.Encapsulate(p);
+            Assert.AreEqual(4f, bounds.size.x, 0.1f);
+            Assert.AreEqual(4f, bounds.size.z, 0.1f);
+        }
+
+        [Test]
+        public void ABigRoomIsMadeSimpleEnough()
+        {
+            Assert.LessOrEqual(Floor(6f, 0.04f).Simplified(1000).Triangles.Length / 3, 1000);
+        }
+
+        [Test]
+        public void ItComesBackFromItsFileOnlyForItsOwnRoom()
+        {
+            var room = Floor(0.4f, 0.1f, 0.5f);
+            var bytes = room.ToBytes("one");
+            var again = RoomMesh.FromBytes(bytes, "one");
+            Assert.AreEqual(room.Points, again.Points);
+            Assert.AreEqual(room.Triangles, again.Triangles);
+            Assert.IsNull(RoomMesh.FromBytes(bytes, "two"));
+            Assert.IsNull(RoomMesh.FromBytes(bytes[..^5], "one"), "cut short");
+            Assert.IsNull(RoomMesh.FromBytes(new byte[] { 1, 2 }, "one"));
+            Assert.IsNull(RoomMesh.FromBytes(null, "one"));
+        }
+
+        [Test]
+        public void TheFloorIsFoundUnderAFewStrayPoints()
+        {
+            var points = new List<Vector3>(Floor(2f, 0.1f, -1.3f).Points) { new Vector3(0f, -4f, 0f) };
+            for (var i = 0; i < 500; i++)
+                points.Add(new Vector3(0f, i * 0.002f, 0f));
+            Assert.AreEqual(-1.3f, new RoomMesh(points.ToArray(), Array.Empty<int>()).FloorHeight(), 1e-3f);
+        }
+
+        [Test]
+        public void TheShapeIsSavedBesideTheMapAndGoesWithIt()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "RoomMeshTest" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new RoomStore(folder);
+                store.Save("one", new byte[] { 1 }, new byte[] { 7, 8 }, false);
+                var again = new RoomStore(folder);
+                Assert.AreEqual("one", again.MeshId);
+                Assert.AreEqual(new byte[] { 7, 8 }, again.ReadMesh());
+                again.Save("two", new byte[] { 2 }, null, false);
+                Assert.IsNull(again.MeshId);
+                Assert.IsNull(again.ReadMesh());
+                Assert.AreEqual(2, Directory.GetFiles(folder).Length, "the old shape is gone");
+            }
+            finally
+            {
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder, true);
+            }
+        }
+
+        [Test]
+        public void HidingBehindFurnitureIsOffUnlessAskedFor() => Assert.AreEqual(0f, VisionSettings.HideBehind.Default);
+    }
+}

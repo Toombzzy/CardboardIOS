@@ -28,11 +28,13 @@ namespace CardboardXR.Stereo
             public string id;
             // When it was scanned, in universal time, as ticks.
             public long savedAt;
+            public bool hasMesh;
             public List<RoomScreen> screens = new();
         }
 
         const string k_InfoName = "room.json";
         const string k_MapEnd = ".map";
+        const string k_MeshEnd = ".mesh";
 
         readonly string m_Folder;
         readonly object m_Lock = new();
@@ -64,6 +66,8 @@ namespace CardboardXR.Stereo
         public string Folder => m_Folder;
         public bool HasRoom => m_Info != null;
         public string Id => m_Info?.id;
+        // The room's ID if its shape was saved too, which takes LiDAR.
+        public string MeshId => m_Info is { hasMesh: true } info ? info.id : null;
         public DateTime SavedAt => m_Info != null ? new DateTime(m_Info.savedAt, DateTimeKind.Utc) : default;
 
         string PathOf(string end) => Path.Combine(m_Folder, m_Info.id + end);
@@ -74,17 +78,25 @@ namespace CardboardXR.Stereo
                 return HasRoom ? File.ReadAllBytes(PathOf(k_MapEnd)) : null;
         }
 
-        // Replaces the room. keepScreens: it's the same room in the same axes, so the screens' places still hold. Off the
+        public byte[] ReadMesh()
+        {
+            lock (m_Lock)
+                return MeshId != null && File.Exists(PathOf(k_MeshEnd)) ? File.ReadAllBytes(PathOf(k_MeshEnd)) : null;
+        }
+
+        // Replaces the room. mesh is null without a shape. keepScreens: it's the same room in the same axes, so the screens' places still hold. Off the
         // main thread, since a map is tens of megabytes.
-        public void Save(string id, byte[] map, bool keepScreens)
+        public void Save(string id, byte[] map, byte[] mesh, bool keepScreens)
         {
             lock (m_Lock)
             {
                 Directory.CreateDirectory(m_Folder);
-                var info = new Info { id = id, savedAt = DateTime.UtcNow.Ticks };
+                var info = new Info { id = id, savedAt = DateTime.UtcNow.Ticks, hasMesh = mesh != null };
                 if (keepScreens && m_Info != null)
                     info.screens = m_Info.screens;
                 File.WriteAllBytes(Path.Combine(m_Folder, id + k_MapEnd), map);
+                if (mesh != null)
+                    File.WriteAllBytes(Path.Combine(m_Folder, id + k_MeshEnd), mesh);
                 WriteInfo(info);
                 m_Info = info;
                 RemoveFiles(except: id);
@@ -147,10 +159,13 @@ namespace CardboardXR.Stereo
         {
             if (!Directory.Exists(m_Folder))
                 return;
-            foreach (var path in Directory.GetFiles(m_Folder, "*" + k_MapEnd))
+            foreach (var end in new[] { k_MapEnd, k_MeshEnd })
             {
-                if (except == null || Path.GetFileNameWithoutExtension(path) != except)
-                    File.Delete(path);
+                foreach (var path in Directory.GetFiles(m_Folder, "*" + end))
+                {
+                    if (except == null || Path.GetFileNameWithoutExtension(path) != except)
+                        File.Delete(path);
+                }
             }
         }
     }
