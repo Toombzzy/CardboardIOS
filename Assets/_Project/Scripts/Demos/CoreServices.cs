@@ -22,6 +22,8 @@ namespace CardboardXR.Demos
         [SerializeField] DemoManager m_Demos;
         [Tooltip("The app's settings panel, summoned by looking at a palm and pinching.")]
         [SerializeField] SettingsSummoner m_Settings;
+        [SerializeField] SavedRoom m_Room;
+        [SerializeField] RoomScanScreen m_RoomScan;
 
         public static CoreServices Instance { get; private set; }
 
@@ -37,6 +39,9 @@ namespace CardboardXR.Demos
         public HandInteractorRig HandRig => m_HandRig;
         public DemoManager Demos => m_Demos;
         public SettingsSummoner Settings => m_Settings;
+        // The room the user scanned, and the screen that scans it.
+        public SavedRoom Room => m_Room;
+        public RoomScanScreen RoomScan => m_RoomScan;
         // The head: where the user is and which way they look.
         public Transform Head => m_Fusion.transform;
 

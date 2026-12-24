@@ -8,6 +8,7 @@
         "UnityEngine.UI",
         "CardboardXR.Tracking",
         "Unity.XR.Management",
+        "Unity.XR.ARKit",
         "CardboardXR.UI",
         "Unity.TextMeshPro"
     ],

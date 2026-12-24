@@ -1,0 +1,337 @@
+using System;
+using CardboardXR.UI;
+using TMPro;
+using Unity.Collections;
+using UnityEngine;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+#if UNITY_IOS || UNITY_EDITOR
+using UnityEngine.XR.ARKit;
+#endif
+
+namespace CardboardXR.Stereo
+{
+    // How well ARKit knows the room so far, as its ARWorldMappingStatus.
+    public enum RoomMapping
+    {
+        None,
+        Limited,
+        Extending,
+        Mapped,
+    }
+
+    // Knows the user's room again after the app restarts. Each time 6DoF starts, ARKit is given the map saved
+    // by a scan (RoomScanScreen). Once it recognizes the room, its space is the scan's again, so what was left somewhere
+    // in the room can be put back there (TryGetScreen). If it doesn't in time (RoomRecognition), the map is taken away and
+    // tracking starts normally. Without a saved room, and on Android, this does nothing. Files are read and maps unpacked
+    // off the main thread. Put it on the XR Origin. Logs [Room].
+    public class SavedRoom : MonoBehaviour
+    {
+        // The view's height and heading settle on the room for a moment after it's recognized. Nothing is put back
+        // until then, or for longer than this, in seconds.
+        const float k_SettleSeconds = 1.5f;
+        const float k_NoticeSeconds = 5f;
+        const float k_MapRequestSeconds = 15f;
+
+        [SerializeField] HeadPoseFusion m_Fusion;
+        [SerializeField] ARSession m_Session;
+
+        readonly RoomRecognition m_Recognition = new();
+        RoomStore m_Store;
+        bool m_WasSixDof;
+        // Goes up whenever 6DoF starts or stops, to drop a map that was still being read.
+        int m_Start;
+        bool m_MapGiven;
+        float m_KnownFor;
+        GameObject m_Notice;
+        TMP_Text m_NoticeText;
+        float m_NoticeUntil;
+
+        RoomStore Store => m_Store ??= new RoomStore(RoomStore.FolderFor(Application.persistentDataPath, Application.platform == RuntimePlatform.IPhonePlayer));
+
+        public bool HasRoom => Store.HasRoom;
+        public DateTime SavedAt => Store.SavedAt;
+        public RoomState State => m_Recognition.State;
+
+        // Whether the room is recognized and the view has settled on it, so places in it can be used.
+        public bool IsKnown => State == RoomState.Recognized && m_KnownFor >= k_SettleSeconds && m_Fusion.IsArTracking;
+
+        // A scan is under way: the room isn't looked for.
+        public bool IsScanning { get; private set; }
+
+        // For the Room settings page.
+        public string Summary => !HasRoom ? "None. Scan it from the phone's gear menu" : State switch
+        {
+            RoomState.Looking => "Looking for it",
+            RoomState.Recognized => "Recognized",
+            RoomState.NotRecognized => "Not recognized here",
+            _ => $"Saved {SavedAt.ToLocalTime():d MMM}",
+        };
+
+#if UNITY_IOS || UNITY_EDITOR
+        ARKitSessionSubsystem ArKit => m_Session != null ? m_Session.subsystem as ARKitSessionSubsystem : null;
+
+        public bool IsSupported => Application.platform == RuntimePlatform.IPhonePlayer && ARKitSessionSubsystem.worldMapSupported;
+
+        public RoomMapping Mapping => ArKit is { running: true } arKit ? (RoomMapping)(int)arKit.worldMappingStatus : RoomMapping.None;
+
+        void GiveMap(ARWorldMap map)
+        {
+            ArKit?.ApplyWorldMap(map);
+            m_MapGiven = map.valid;
+        }
+
+        void TakeMapAway()
+        {
+            if (m_MapGiven)
+                GiveMap(default);
+        }
+
+        async void Load()
+        {
+            var start = m_Start;
+            m_Recognition.Look();
+            var began = Time.realtimeSinceStartup;
+            var map = default(ARWorldMap);
+            try
+            {
+                await Awaitable.BackgroundThreadAsync();
+                var bytes = Store.ReadMap();
+                var read = false;
+                if (bytes != null)
+                {
+                    using var native = new NativeArray<byte>(bytes, Allocator.Persistent);
+                    read = ARWorldMap.TryDeserialize(native, out map);
+                }
+                await Awaitable.MainThreadAsync();
+                if (this == null || start != m_Start || ArKit == null)
+                    return;
+                if (!read)
+                {
+                    m_Recognition.Stop();
+                    Debug.LogWarning("[Room] The saved room's map can't be read");
+                    Say("Your saved room can't be read. Scan it again.");
+                    return;
+                }
+                GiveMap(map);
+                m_Recognition.Look();
+                Debug.Log($"[Room] Looking for the saved room; its map, {bytes.Length / 1e6f:F1} MB, took {Time.realtimeSinceStartup - began:F1} s to read");
+            }
+            catch (Exception e)
+            {
+                await Awaitable.MainThreadAsync();
+                Debug.LogException(e);
+                if (this != null && start == m_Start)
+                    m_Recognition.Stop();
+            }
+            finally
+            {
+                if (map.valid)
+                    map.Dispose();
+            }
+        }
+
+        // Saves the room as ARKit knows it now, in place of any saved before. False if it couldn't.
+        public async Awaitable<bool> Save()
+        {
+            var arKit = ArKit;
+            if (arKit == null)
+                return false;
+            var start = m_Start;
+            var map = default(ARWorldMap);
+            try
+            {
+                using (var request = arKit.GetARWorldMapAsync())
+                {
+                    var until = Time.realtimeSinceStartup + k_MapRequestSeconds;
+                    while (!request.status.IsDone() && Time.realtimeSinceStartup < until)
+                        await Awaitable.NextFrameAsync();
+                    if (request.status != ARWorldMapRequestStatus.Success)
+                    {
+                        Debug.LogWarning($"[Room] ARKit gave no map: {request.status}");
+                        return false;
+                    }
+                    map = request.GetWorldMap();
+                }
+                // The same axes as the saved room's only if this session had recognized it.
+                var same = State == RoomState.Recognized;
+                var id = Guid.NewGuid().ToString("N");
+                await Awaitable.BackgroundThreadAsync();
+                byte[] bytes;
+                using (var native = map.Serialize(Allocator.Persistent))
+                    bytes = native.ToArray();
+                Store.Save(id, bytes, same);
+                await Awaitable.MainThreadAsync();
+                HideFromBackups();
+                Debug.Log($"[Room] Saved the room, {bytes.Length / 1e6f:F1} MB");
+                if (this != null && start == m_Start)
+                    m_Recognition.Know();
+                return true;
+            }
+            catch (Exception e)
+            {
+                await Awaitable.MainThreadAsync();
+                Debug.LogException(e);
+                return false;
+            }
+            finally
+            {
+                if (map.valid)
+                    map.Dispose();
+            }
+        }
+#else
+        public bool IsSupported => false;
+        public RoomMapping Mapping => RoomMapping.None;
+        void TakeMapAway() { }
+        void Load() { }
+        public async Awaitable<bool> Save()
+        {
+            await Awaitable.NextFrameAsync();
+            return false;
+        }
+#endif
+
+        void HideFromBackups()
+        {
+#if UNITY_IOS && !UNITY_EDITOR
+            UnityEngine.iOS.Device.SetNoBackupFlag(Store.Folder);
+#endif
+        }
+
+        void Update()
+        {
+            var sixDof = m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof && m_Session.subsystem is { running: true };
+            if (sixDof != m_WasSixDof)
+            {
+                m_WasSixDof = sixDof;
+                m_Start++;
+                m_Recognition.Stop();
+                m_KnownFor = 0f;
+                if (sixDof && !IsScanning && HasRoom && IsSupported)
+                    Load();
+            }
+            if (m_Recognition.Update(Stability.IsTracking, Time.unscaledDeltaTime))
+            {
+                if (State == RoomState.Recognized)
+                {
+                    Debug.Log("[Room] Recognized the saved room");
+                    Say("This is your saved room");
+                }
+                else
+                {
+                    StartAfresh();
+                    Debug.Log($"[Room] Not recognized in {RoomRecognition.k_GiveUpSeconds:F0} s; tracking starts afresh");
+                    Say("Your saved room wasn't recognized, so tracking has started normally");
+                }
+            }
+            m_KnownFor = State == RoomState.Recognized && m_Fusion.IsArTracking ? m_KnownFor + Time.unscaledDeltaTime : 0f;
+            if (m_Notice != null && M3Fade.IsShown(m_Notice) && Time.unscaledTime > m_NoticeUntil)
+                M3Fade.Hide(m_Notice);
+        }
+
+        void StartAfresh()
+        {
+            TakeMapAway();
+            m_Session.Reset();
+        }
+
+        // In a room that's already recognized the scan adds to what's known. Otherwise ARKit stops looking for the old one.
+        public void BeginScan()
+        {
+            IsScanning = true;
+            if (State != RoomState.Looking)
+                return;
+            m_Start++;
+            m_Recognition.Stop();
+            StartAfresh();
+        }
+
+        public void EndScan() => IsScanning = false;
+
+        public void Delete()
+        {
+            try
+            {
+                Store.Delete();
+                Debug.Log("[Room] Deleted the saved room");
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
+            var looking = State == RoomState.Looking;
+            m_Start++;
+            m_Recognition.Stop();
+            // Tracking goes on as it is, unless it's waiting for the room.
+            if (looking)
+                StartAfresh();
+        }
+
+        // Where the user left a screen in this room, in the world, once the room is known.
+        public bool TryGetScreen(string screen, out Pose world, out float size)
+        {
+            world = Pose.identity;
+            size = 0f;
+            if (!IsKnown || !Store.TryGetScreen(screen, out var saved))
+                return false;
+            world = new Pose(saved.position, saved.rotation).GetTransformedBy(m_Fusion.SessionToWorld);
+            size = saved.size;
+            return true;
+        }
+
+        public void KeepScreen(string screen, Pose world, float size = 0f)
+        {
+            if (!IsKnown)
+                return;
+            var inRoom = InRoom(world, m_Fusion.SessionToWorld);
+            Try(() => Store.SetScreen(new RoomScreen { name = screen, position = inRoom.position, rotation = inRoom.rotation, size = size }));
+        }
+
+        public void ForgetScreen(string screen)
+        {
+            if (IsKnown)
+                Try(() => Store.ForgetScreen(screen));
+        }
+
+        // Public, for testing.
+        public static Pose InRoom(Pose world, Pose sessionToWorld)
+        {
+            var back = Quaternion.Inverse(sessionToWorld.rotation);
+            return new Pose(back * (world.position - sessionToWorld.position), back * world.rotation);
+        }
+
+        static void Try(Action write)
+        {
+            try
+            {
+                write();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Room] Couldn't keep a screen's place: {e.Message}");
+            }
+        }
+
+        // A line in front of the user for a few seconds, a little above the middle of the view, in the viewer or out of it.
+        public void Say(string message)
+        {
+            const float distance = 1f;
+            const float above = 9f;
+            var size = new Vector2(420f, 48f);
+            if (m_Notice == null)
+            {
+                var canvas = M3.Canvas("Room Notice", m_Fusion.transform, size, distance, M3Theme.InverseSurface, M3Theme.k_ShapeSmall);
+                var direction = Quaternion.Euler(-above, 0f, 0f) * Vector3.forward;
+                canvas.localPosition = direction * distance;
+                canvas.localRotation = Quaternion.LookRotation(direction, Vector3.up);
+                m_NoticeText = M3.Text("Message", canvas, "", M3Theme.Type.BodyMedium, Vector2.zero, size - new Vector2(24f, 4f), M3Theme.InverseOnSurface);
+                m_Notice = canvas.gameObject;
+                m_Notice.SetActive(false);
+            }
+            m_NoticeText.text = message;
+            m_NoticeUntil = Time.unscaledTime + k_NoticeSeconds;
+            M3Fade.Show(m_Notice);
+        }
+    }
+}

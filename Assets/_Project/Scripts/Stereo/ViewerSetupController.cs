@@ -27,12 +27,16 @@ namespace CardboardXR.Stereo
         [SerializeField] ARSession m_Session;
         [SerializeField] ARCameraManager m_CameraManager;
         [SerializeField] ViewerQrScanner m_Scanner;
+        [Tooltip("Scan my room, Rescan and Delete room.")]
+        [SerializeField] RoomScanScreen m_RoomScan;
+        [SerializeField] SavedRoom m_Room;
 
         // The corner's settings button, and the menu it opens.
         GameObject m_SettingsButton;
         GameObject m_Menu;
         float m_MenuCloseTime;
         M3Button m_View;
+        M3Button m_RoomButton;
         bool m_ShownMono;
         GameObject m_ScanPanel;
         RawImage m_Preview;
@@ -71,6 +75,8 @@ namespace CardboardXR.Stereo
                 M3Fade.Hide(m_Snackbar);
             if (M3Fade.IsShown(m_Menu) && Time.unscaledTime > m_MenuCloseTime)
                 M3Fade.Hide(m_Menu);
+
+            HideButtonWhileScanning();
 
             // The rig reads the "mono" launch option after this UI is built, and the view can change
             // from elsewhere, so the label follows it rather than only the button's own presses.
@@ -125,6 +131,8 @@ namespace CardboardXR.Stereo
 
         void ToggleMenu()
         {
+            if (m_Room != null)
+                m_RoomButton.Text = m_Room.HasRoom ? "My room" : "Scan my room";
             M3Fade.SetShown(m_Menu, !M3Fade.IsShown(m_Menu));
             m_MenuCloseTime = Time.unscaledTime + k_MenuSeconds;
         }
@@ -139,6 +147,22 @@ namespace CardboardXR.Stereo
         {
             M3Fade.Hide(m_Menu);
             SetScanning(true);
+        }
+
+        void ChooseRoom()
+        {
+            M3Fade.Hide(m_Menu);
+            if (m_RoomScan != null)
+                m_RoomScan.Open();
+        }
+
+        // The corner's button would be over the scan's own screen.
+        void HideButtonWhileScanning()
+        {
+            var show = !(m_RoomScan != null && m_RoomScan.IsOpen) && !m_ScanPanel.activeSelf &&
+                       !(m_LicensesPanel != null && m_LicensesPanel.activeSelf);
+            if (m_SettingsButton.activeSelf != show)
+                m_SettingsButton.SetActive(show);
         }
 
         void ChooseResetVision()
@@ -255,16 +279,7 @@ namespace CardboardXR.Stereo
         // the screen (k_DpOnScreen reference pixels each), so it's sized as Material sizes phone UI.
         void BuildUi()
         {
-            var canvasObject = new GameObject("Viewer Setup UI", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasObject.transform.SetParent(transform, false);
-            var canvas = canvasObject.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 100;
-            var scaler = canvasObject.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 1f;
-            var root = (RectTransform)canvasObject.transform;
+            var root = PhoneCanvas("Viewer Setup UI", transform, 100);
             m_Root = root;
 
             // One small settings button in the corner, clear of the alignment marker at the bottom
@@ -275,20 +290,22 @@ namespace CardboardXR.Stereo
             // viewer, where a world-space panel can't be reached.
             var corner = Frame("Corner", root, new Vector2(1f, 1f), new Vector2(-12f, -12f), new Vector2(40f, 40f));
             m_SettingsButton = M3.IconButton("Settings", corner, "settings", M3Button.Variant.Tonal, Vector2.zero, ToggleMenu, 40f).gameObject;
-            var menuFrame = Frame("Menu Frame", root, new Vector2(1f, 1f), new Vector2(-12f, -60f), new Vector2(200f, 308f));
-            var menu = M3.Surface("Menu", menuFrame, Vector2.zero, new Vector2(200f, 308f), M3Theme.SurfaceContainer, M3Theme.k_ShapeSmall);
-            M3.Button("Set viewer", menu.rectTransform, "Set viewer", M3Button.Variant.Text, new Vector2(0f, 120f), ChooseSetViewer,
+            var menuFrame = Frame("Menu Frame", root, new Vector2(1f, 1f), new Vector2(-12f, -56f), new Vector2(200f, 344f));
+            var menu = M3.Surface("Menu", menuFrame, Vector2.zero, new Vector2(200f, 344f), M3Theme.SurfaceContainer, M3Theme.k_ShapeSmall);
+            M3.Button("Set viewer", menu.rectTransform, "Set viewer", M3Button.Variant.Text, new Vector2(0f, 140f), ChooseSetViewer,
                 "qr_code_scanner", 184f);
-            m_View = M3.Button("View", menu.rectTransform, "Phone view", M3Button.Variant.Text, new Vector2(0f, 60f), ToggleView,
+            m_View = M3.Button("View", menu.rectTransform, "Phone view", M3Button.Variant.Text, new Vector2(0f, 84f), ToggleView,
                 "smartphone", 184f);
+            m_RoomButton = M3.Button("My room", menu.rectTransform, "Scan my room", M3Button.Variant.Text, new Vector2(0f, 28f), ChooseRoom,
+                "view_in_ar", 184f);
             // The settings panel is summoned by looking at a palm and pinching; this is for when there's
             // no hand to do it with.
-            M3.Button("Open settings", menu.rectTransform, "Open settings", M3Button.Variant.Text, new Vector2(0f, 0f),
+            M3.Button("Open settings", menu.rectTransform, "Open settings", M3Button.Variant.Text, new Vector2(0f, -28f),
                 ChooseOpenSettings, "settings", 184f);
             // For when the settings menu has made the view too hard to see to use the menu itself.
-            M3.Button("Reset settings", menu.rectTransform, "Reset settings", M3Button.Variant.Text, new Vector2(0f, -60f),
+            M3.Button("Reset settings", menu.rectTransform, "Reset settings", M3Button.Variant.Text, new Vector2(0f, -84f),
                 ChooseResetVision, "restart_alt", 184f);
-            M3.Button("Licenses", menu.rectTransform, "Licenses", M3Button.Variant.Text, new Vector2(0f, -120f),
+            M3.Button("Licenses", menu.rectTransform, "Licenses", M3Button.Variant.Text, new Vector2(0f, -140f),
                 ChooseLicenses, "gavel", 184f);
             m_Menu = menuFrame.gameObject;
             m_Menu.AddComponent<M3Fade>();
@@ -397,8 +414,23 @@ namespace CardboardXR.Stereo
         // Reference pixels per dp: the canvas is 1080 tall, about 412 dp on a phone held sideways.
         const float k_DpOnScreen = 2.6f;
 
+        // A canvas over the whole phone screen, for Frames.
+        internal static RectTransform PhoneCanvas(string name, Transform parent, int sortingOrder)
+        {
+            var canvasObject = new GameObject(name, typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasObject.transform.SetParent(parent, false);
+            var canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = sortingOrder;
+            var scaler = canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 1f;
+            return (RectTransform)canvasObject.transform;
+        }
+
         // A frame laid out in dp, anchored and pivoted at a point of its parent, its own size in dp.
-        static RectTransform Frame(string name, RectTransform parent, Vector2 anchor, Vector2 offsetDp, Vector2 sizeDp)
+        internal static RectTransform Frame(string name, RectTransform parent, Vector2 anchor, Vector2 offsetDp, Vector2 sizeDp)
         {
             var frame = new GameObject(name, typeof(RectTransform));
             frame.transform.SetParent(parent, false);

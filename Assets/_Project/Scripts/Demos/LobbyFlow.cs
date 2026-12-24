@@ -115,7 +115,8 @@ namespace CardboardXR.Demos
         {
             var boundary = m_Core.Boundary;
             var count = boundary.SurfaceCount;
-            m_Status.text = !tracked ? "Starting tracking… move the phone a little."
+            m_Status.text = m_Core.Room != null && m_Core.Room.State == RoomState.Looking ? "Looking for your saved room… look around."
+                : !tracked ? "Starting tracking… move the phone a little."
                 : count == 0 ? "No surfaces yet. Look down at the floor."
                 : $"{count} surface{(count == 1 ? "" : "s")}, {boundary.SurfaceArea:F1} m²" +
                   (boundary.HasFloor ? ", floor found" : ". Look down at the floor.");

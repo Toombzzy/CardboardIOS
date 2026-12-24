@@ -30,6 +30,10 @@ namespace CardboardXR.Demos
         bool m_WasPutInFront;
         int m_RecenteredFrame;
 
+        // Whether it has been put back where it was left in the saved room (SavedRoom): once, and never after the user
+        // has moved it.
+        bool m_IsInRoom;
+
         // Whether something else puts the panel at Place, rather than this moving it.
         public bool PlacedByOwner { get; set; }
 
@@ -62,9 +66,26 @@ namespace CardboardXR.Demos
             m_RecenteredFrame = recentered;
             if (!sixDof)
                 return;
+            // The user asked for it in front, so that's where it belongs now.
+            if (core.Room != null && core.Room.IsKnown)
+            {
+                core.Room.ForgetScreen(name);
+                m_IsInRoom = true;
+            }
             var pose = ToWorld(m_InFront, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f));
             Place.LetGo(core.Head.position);
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put in front by recentering");
+            transform.SetPositionAndRotation(pose.position, pose.rotation);
+        }
+
+        void ReturnToRoom(CoreServices core)
+        {
+            if (m_IsInRoom || PlacedByOwner || core.Room == null || !core.Room.IsKnown)
+                return;
+            m_IsInRoom = true;
+            if (!core.Room.TryGetScreen(name, out var pose, out _))
+                return;
+            Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put back in the saved room");
             transform.SetPositionAndRotation(pose.position, pose.rotation);
         }
 
@@ -84,6 +105,7 @@ namespace CardboardXR.Demos
                 return;
             var sixDof = core.Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             FollowRecentering(core, sixDof);
+            ReturnToRoom(core);
             var pinching = IsPinching(core, sixDof);
             var began = pinching && !m_WasPinching;
             m_WasPinching = pinching;
@@ -95,6 +117,7 @@ namespace CardboardXR.Demos
                 m_Start = transform.position;
                 m_StartRotation = transform.rotation;
                 m_Carried = false;
+                m_IsInRoom = true;
                 Place.Grab(head.position, Hand(core, sixDof));
             }
             if (!Place.IsHeld)
@@ -102,6 +125,8 @@ namespace CardboardXR.Demos
             if (!pinching)
             {
                 Place.LetGo(head.position);
+                if (m_Carried && !PlacedByOwner && core.Room != null)
+                    core.Room.KeepScreen(name, new Pose(transform.position, transform.rotation));
                 if (m_Carried)
                     Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(m_Start, transform.position), $"{name} carried with a pinch");
                 return;

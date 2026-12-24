@@ -98,6 +98,12 @@ namespace CardboardXR.Demos.YouTube
         bool m_CameraTold;
         float m_CameraSince;
         readonly float[] m_Place = new float[4];
+        // The player's screen, as the page tells of it (screenAt in player.html), and whether this video's has been put
+        // back where the user left it in the saved room.
+        const string k_ScreenName = "YouTube screen";
+        readonly float[] m_ScreenAt = new float[6];
+        bool m_VideoStarted;
+        bool m_ScreenReturned;
         readonly float[] m_Joints = new float[HandGeometry.JointCount * 3];
 
         public override void OnDemoEnter(CoreServices core)
@@ -138,7 +144,11 @@ namespace CardboardXR.Demos.YouTube
                 Switch(state);
             var note = YouTubeNative.TakeNote();
             if (TryReadScreenNote(note, out var what, out var how))
+            {
+                TryReadScreenPlace(ref how, m_ScreenAt, out var placed);
                 Stability.Report(what, 0f, $"the YouTube screen, by {how}");
+                KeepScreen(what, placed);
+            }
             else if (note.Length > 0)
                 Debug.LogWarning($"[YouTube] {note}");
             if (m_State == State.Menu)
@@ -146,6 +156,7 @@ namespace CardboardXR.Demos.YouTube
             if (m_State != State.Watching)
                 return;
             SendPlace();
+            ReturnScreen();
             SendHand();
             UpdateCamera();
             var playing = YouTubeNative.TakePlaying();
@@ -174,6 +185,63 @@ namespace CardboardXR.Demos.YouTube
             };
             how = parts[2];
             return true;
+        }
+
+        // Takes the screen's place, which may follow a "|", off the end of a note.
+        public static void TryReadScreenPlace(ref string how, float[] at, out bool placed)
+        {
+            placed = false;
+            var bar = how.LastIndexOf('|');
+            if (bar < 0)
+                return;
+            var numbers = how[(bar + 1)..].Split(',');
+            how = how[..bar];
+            if (numbers.Length != at.Length)
+                return;
+            placed = true;
+            for (var i = 0; i < at.Length; i++)
+                placed &= float.TryParse(numbers[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out at[i]);
+        }
+
+        // Between the page's axes and Unity's: the page's back is Unity's forward, and it turns the other way.
+        public static Pose ScreenToWorld(float[] at) => new(new Vector3(at[0], at[1], -at[2]),
+            Quaternion.Euler(-at[4] * Mathf.Rad2Deg, -at[3] * Mathf.Rad2Deg, 0f));
+
+        public static void ScreenToPage(Pose world, float size, float[] at)
+        {
+            var forward = world.rotation * Vector3.forward;
+            at[0] = world.position.x;
+            at[1] = world.position.y;
+            at[2] = -world.position.z;
+            at[3] = -Mathf.Atan2(forward.x, forward.z);
+            at[4] = Mathf.Asin(Mathf.Clamp(forward.y, -1f, 1f));
+            at[5] = size;
+        }
+
+        // In a known room, where the user puts the screen is kept. Centering it means they want it in front instead.
+        void KeepScreen(StabilityEvent what, bool placed)
+        {
+            var started = !m_VideoStarted;
+            m_VideoStarted = true;
+            if (m_Core.Room == null || started && what == StabilityEvent.Recentered)
+                return;
+            m_ScreenReturned = true;
+            if (what == StabilityEvent.Recentered)
+                m_Core.Room.ForgetScreen(k_ScreenName);
+            else if (placed)
+                m_Core.Room.KeepScreen(k_ScreenName, ScreenToWorld(m_ScreenAt), m_ScreenAt[5]);
+        }
+
+        void ReturnScreen()
+        {
+            if (!m_VideoStarted || m_ScreenReturned || m_Core.Room == null || !m_Core.Room.IsKnown || !m_Before.SixDof)
+                return;
+            m_ScreenReturned = true;
+            if (!m_Core.Room.TryGetScreen(k_ScreenName, out var world, out var size))
+                return;
+            ScreenToPage(world, size, m_ScreenAt);
+            YouTubeNative.Screen(m_ScreenAt);
+            Stability.Report(StabilityEvent.ScreenMoved, 0f, "the YouTube screen, put back in the saved room");
         }
 
         void UpdateMenu()
@@ -224,6 +292,7 @@ namespace CardboardXR.Demos.YouTube
             {
                 StopVoice();
                 m_Before = m_Core.State;
+                m_VideoStarted = m_ScreenReturned = false;
                 // Out of the gaze's way, which nobody can see now.
                 m_Panel.gameObject.SetActive(false);
                 m_Core.Settings.Close();

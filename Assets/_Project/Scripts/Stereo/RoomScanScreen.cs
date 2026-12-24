@@ -1,0 +1,204 @@
+using CardboardXR.UI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace CardboardXR.Stereo
+{
+    // Scan my room, with the phone in the hand, out of the viewer: opened from the phone's gear menu
+    // (ViewerSetupController). The whole screen shows the room through the camera, which is the phone view in
+    // passthrough, while ARKit learns it, and Save keeps it (SavedRoom). With a room saved it first offers Rescan and
+    // Delete room. How the app was showing things before is put back on closing. Logs [Room].
+    public class RoomScanScreen : MonoBehaviour
+    {
+        const float k_ConfirmSeconds = 4f;
+        const float k_CheckSeconds = 0.25f;
+
+        [SerializeField] StereoRig m_Rig;
+        [SerializeField] HeadPoseFusion m_Fusion;
+        [SerializeField] PassthroughController m_Passthrough;
+        [SerializeField] SavedRoom m_Room;
+
+        enum Step
+        {
+            Closed,
+            // A room is saved: rescan or delete it.
+            Choose,
+            Scanning,
+            Saving,
+        }
+
+        Step m_Step;
+        GameObject m_Panel;
+        TMP_Text m_Status;
+        GameObject m_ChooseRow;
+        GameObject m_ScanRow;
+        M3Button m_Delete;
+        M3Button m_Save;
+        float m_ConfirmUntil;
+        float m_ScanStart;
+        float m_NextCheck;
+        bool m_WasMono;
+        bool m_WasSixDof;
+        bool m_WasPassthrough;
+        // Counts openings, for a save that finishes after its screen was closed.
+        int m_Opening;
+
+        public bool IsOpen => m_Step != Step.Closed;
+
+        // Whether it was closed with a room just saved.
+        public event System.Action<bool> Closed;
+
+        public void Open()
+        {
+            if (IsOpen)
+                return;
+            if (!m_Room.IsSupported)
+            {
+                m_Room.Say("Scanning a room only works on an iPhone");
+                Closed?.Invoke(false);
+                return;
+            }
+            Build();
+            m_Opening++;
+            m_Panel.SetActive(true);
+            if (m_Room.HasRoom)
+                Choose();
+            else
+                Scan();
+        }
+
+        void Choose()
+        {
+            m_Step = Step.Choose;
+            StopConfirming();
+            Show(choose: true);
+            m_Status.text = $"Your room was scanned on {m_Room.SavedAt.ToLocalTime():d MMMM}. Take the phone out of the viewer to scan it again.";
+        }
+
+        void Scan()
+        {
+            m_Step = Step.Scanning;
+            Show(choose: false);
+            m_WasMono = m_Rig.IsMono;
+            m_WasSixDof = m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
+            m_WasPassthrough = m_Passthrough.IsOn;
+            m_Room.BeginScan();
+            m_Rig.SetMono(true);
+            m_Fusion.SetMode(HeadPoseFusion.Mode.SixDof);
+            m_Passthrough.Choose(true);
+            m_ScanStart = Time.unscaledTime;
+            m_NextCheck = 0f;
+            Debug.Log("[Room] Scanning");
+        }
+
+        void Update()
+        {
+            if (m_Step == Step.Choose && m_ConfirmUntil > 0f && Time.unscaledTime > m_ConfirmUntil)
+                StopConfirming();
+            if (m_Step != Step.Scanning || Time.unscaledTime < m_NextCheck)
+                return;
+            m_NextCheck = Time.unscaledTime + k_CheckSeconds;
+            var seconds = Time.unscaledTime - m_ScanStart;
+            var mapping = m_Room.Mapping;
+            m_Status.text = RoomScanAdvice.Text(Stability.IsTracking, Stability.Reason, mapping, seconds);
+            m_Save.Interactable = RoomScanAdvice.CanSave(Stability.IsTracking, mapping, seconds);
+        }
+
+        async void Save()
+        {
+            if (m_Step != Step.Scanning)
+                return;
+            m_Step = Step.Saving;
+            m_Save.Interactable = false;
+            m_Status.text = "Saving. Hold the phone still.";
+            var opening = m_Opening;
+            var saved = await m_Room.Save();
+            if (this == null || opening != m_Opening || m_Step != Step.Saving)
+                return;
+            if (!saved)
+            {
+                m_Step = Step.Scanning;
+                m_Status.text = "That didn't save. Look around a little more, then try again.";
+                m_NextCheck = Time.unscaledTime + 3f;
+                return;
+            }
+            Close(true);
+            m_Room.Say("Your room is saved on this phone only");
+        }
+
+        void Delete()
+        {
+            if (m_ConfirmUntil <= 0f)
+            {
+                m_ConfirmUntil = Time.unscaledTime + k_ConfirmSeconds;
+                m_Delete.Text = "Delete for good?";
+                return;
+            }
+            m_Room.Delete();
+            Close(false);
+            m_Room.Say("Your saved room is deleted");
+        }
+
+        void StopConfirming()
+        {
+            m_ConfirmUntil = 0f;
+            m_Delete.Text = "Delete room";
+        }
+
+        void Close(bool saved)
+        {
+            if (m_Step == Step.Scanning || m_Step == Step.Saving)
+            {
+                m_Room.EndScan();
+                m_Rig.SetMono(m_WasMono);
+                if (!m_WasPassthrough)
+                    m_Passthrough.Choose(false);
+                if (!m_WasSixDof)
+                    m_Fusion.SetMode(HeadPoseFusion.Mode.ThreeDof);
+            }
+            m_Step = Step.Closed;
+            m_Panel.SetActive(false);
+            Closed?.Invoke(saved);
+        }
+
+        void Show(bool choose)
+        {
+            m_ChooseRow.SetActive(choose);
+            m_ScanRow.SetActive(!choose);
+            m_Save.Interactable = false;
+        }
+
+        // A bar along the top saying what to do, and buttons along the bottom, over the picture. Nothing behind them can be
+        // pressed meanwhile.
+        void Build()
+        {
+            if (m_Panel != null)
+                return;
+            var root = ViewerSetupController.PhoneCanvas("Room Scan UI", transform, 110);
+            m_Panel = root.gameObject;
+            var shield = new GameObject("Shield", typeof(Image));
+            shield.transform.SetParent(root, false);
+            var shieldRect = (RectTransform)shield.transform;
+            shieldRect.anchorMin = Vector2.zero;
+            shieldRect.anchorMax = Vector2.one;
+            shieldRect.offsetMin = shieldRect.offsetMax = Vector2.zero;
+            shield.GetComponent<Image>().color = Color.clear;
+
+            var top = ViewerSetupController.Frame("Top", root, new Vector2(0.5f, 1f), new Vector2(0f, -16f), new Vector2(620f, 64f));
+            var bar = M3.Surface("Status Bar", top, Vector2.zero, new Vector2(620f, 64f), M3Theme.SurfaceContainerHigh, M3Theme.k_ShapeLarge);
+            m_Status = M3.Text("Status", bar.rectTransform, "", M3Theme.Type.BodyLarge, Vector2.zero, new Vector2(588f, 56f));
+
+            var chooseRow = ViewerSetupController.Frame("Choose", root, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(560f, 56f));
+            M3.Button("Close", chooseRow, "Close", M3Button.Variant.Tonal, new Vector2(-190f, 0f), () => Close(false), "close", 170f);
+            m_Delete = M3.Button("Delete room", chooseRow, "Delete room", M3Button.Variant.Tonal, new Vector2(5f, 0f), Delete, "delete", 200f);
+            M3.Button("Rescan", chooseRow, "Rescan", M3Button.Variant.Filled, new Vector2(200f, 0f), Scan, "refresh", 170f);
+            m_ChooseRow = chooseRow.gameObject;
+
+            var scanRow = ViewerSetupController.Frame("Scan", root, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(420f, 56f));
+            M3.Button("Cancel", scanRow, "Cancel", M3Button.Variant.Tonal, new Vector2(-100f, 0f), () => Close(false), "close", 180f);
+            m_Save = M3.Button("Save", scanRow, "Save", M3Button.Variant.Filled, new Vector2(100f, 0f), Save, "check", 180f);
+            m_ScanRow = scanRow.gameObject;
+        }
+    }
+}

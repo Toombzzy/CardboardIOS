@@ -12,6 +12,7 @@
         "CardboardXR.Tests.Support",
         "UnityEngine.UI",
         "Unity.XR.Hands",
+        "Unity.XR.ARSubsystems",
         "CardboardXR.UI",
         "Unity.TextMeshPro"
     ],

@@ -185,6 +185,11 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Portal** opens a doorway on your floor (look at it and pinch) with a night world beyond it.
   Walk through the frame, off the cable, and the world surrounds you, with your room showing
   through the door behind; walk back through to return. It's in passthrough, so all of it is flat.
+- **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu shows the room through the
+  camera while you walk around it, phone in hand, and saves it once it's known well enough. The next time 6DoF starts
+  there, the app recognizes the room and puts the screens you moved back where you left them. If it doesn't
+  within 15 seconds, it says so and tracks normally. *My room* in the same menu has Rescan and Delete room. The scan stays on the
+  phone, in a hidden folder that isn't in Files or in backups.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It stays

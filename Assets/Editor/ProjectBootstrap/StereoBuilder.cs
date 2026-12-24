@@ -313,6 +313,11 @@ namespace ProjectBootstrap
             BuildLighting(origin, fusion, passthrough, arCamera);
             BuildDemos(demosObject, demos, catalog, fusion, rig, passthrough, boundary, origin, settings);
             // The settings panel stays where it's opened, instead of following the head's turns.
+            var savedRoom = BuildSavedRoom(origin, rig, fusion, passthrough);
+            var serializedRooms = new SerializedObject(demosObject.GetComponent<CoreServices>());
+            serializedRooms.FindProperty("m_Room").objectReferenceValue = savedRoom.room;
+            serializedRooms.FindProperty("m_RoomScan").objectReferenceValue = savedRoom.scan;
+            serializedRooms.ApplyModifiedPropertiesWithoutUndo();
             var placement = new SerializedObject(demosObject.AddComponent<SettingsPlacement>());
             placement.FindProperty("m_Core").objectReferenceValue = demosObject.GetComponent<CoreServices>();
             placement.FindProperty("m_Panel").objectReferenceValue = panel;
@@ -322,6 +327,32 @@ namespace ProjectBootstrap
 
             EditorSceneManager.SaveScene(scene, CoreScene);
             return catalog;
+        }
+
+        // The room the user scans, and the scan's screen in the phone's gear menu.
+        static (SavedRoom room, RoomScanScreen scan) BuildSavedRoom(GameObject origin, StereoRig rig, HeadPoseFusion fusion,
+            PassthroughController passthrough)
+        {
+            var room = origin.AddComponent<SavedRoom>();
+            var serializedRoom = new SerializedObject(room);
+            serializedRoom.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            serializedRoom.FindProperty("m_Session").objectReferenceValue = Object.FindAnyObjectByType<ARSession>();
+            serializedRoom.ApplyModifiedPropertiesWithoutUndo();
+
+            var setup = Object.FindAnyObjectByType<ViewerSetupController>();
+            var scan = new GameObject("Room Scan").AddComponent<RoomScanScreen>();
+            var serializedScan = new SerializedObject(scan);
+            serializedScan.FindProperty("m_Rig").objectReferenceValue = rig;
+            serializedScan.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            serializedScan.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
+            serializedScan.FindProperty("m_Room").objectReferenceValue = room;
+            serializedScan.ApplyModifiedPropertiesWithoutUndo();
+
+            var serializedSetup = new SerializedObject(setup);
+            serializedSetup.FindProperty("m_RoomScan").objectReferenceValue = scan;
+            serializedSetup.FindProperty("m_Room").objectReferenceValue = room;
+            serializedSetup.ApplyModifiedPropertiesWithoutUndo();
+            return (room, scan);
         }
 
         // An AR session and camera, off in the scene: ArPoseSource runs them for 6DoF tracking, and

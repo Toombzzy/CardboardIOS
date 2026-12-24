@@ -10,6 +10,26 @@ namespace CardboardXR.Demos.YouTube.Tests
         static readonly Vector2 k_Screen = new(0.1457f, 0.067f);
 
         [Test]
+        public void TheScreensPlaceIsReadAndGoesBackTheSame()
+        {
+            var how = "a pinch|1.5,0.25,-2,0.5,0.2,60";
+            var at = new float[6];
+            YouTubeDemo.TryReadScreenPlace(ref how, at, out var placed);
+            Assert.IsTrue(placed);
+            Assert.AreEqual("a pinch", how);
+            var world = YouTubeDemo.ScreenToWorld(at);
+            Assert.AreEqual(2f, world.position.z, 1e-5f);
+            var back = new float[6];
+            YouTubeDemo.ScreenToPage(world, at[5], back);
+            for (var i = 0; i < at.Length; i++)
+                Assert.AreEqual(at[i], back[i], 1e-4f);
+
+            how = "the Center button";
+            YouTubeDemo.TryReadScreenPlace(ref how, at, out placed);
+            Assert.IsFalse(placed);
+        }
+
+        [Test]
         public void ThePageGetsTheHeadInItsOwnAxes()
         {
             var place = new float[4];

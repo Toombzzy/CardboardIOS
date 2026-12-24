@@ -609,6 +609,15 @@ static CardboardXRYouTubeController* s_Controller = nil;
     }];
 }
 
+// The player's screen: its middle in meters, heading and tilt in radians, and size in degrees, in the app's world.
+- (void)sendScreen:(const float*)at
+{
+    if (_state != CardboardXRYouTubeWatching)
+        return;
+    [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeScreen && nativeScreen(%.4f,%.4f,%.4f,%.5f,%.5f,%.3f); 0",
+        at[0], at[1], at[2], at[3], at[4], at[5]] completionHandler:nil];
+}
+
 - (void)sendPinch
 {
     if (_state == CardboardXRYouTubeWatching)
@@ -927,6 +936,12 @@ extern "C" void CardboardXR_YouTubeHand(const float* joints, int pinching)
 extern "C" void CardboardXR_YouTubePlace(const float* place, int era)
 {
     [s_Controller sendPlace:place era:era];
+}
+
+// Six numbers, as sendScreen has them.
+extern "C" void CardboardXR_YouTubeScreen(const float* at)
+{
+    [s_Controller sendScreen:at];
 }
 
 extern "C" void CardboardXR_YouTubePinch()

@@ -158,11 +158,29 @@ window.nativeHead = (w, screenAngle, turning) => {
   head = mul(rotY(-center), raw);
 };
 // For the app's log of what moves by itself (Stability): what happened to the screen, then how.
-const tellMoved = (what, how) => { if (native) tellApp({ note: `screen:${what}:${how}` }); };
+const tellMoved = (what, how) => { if (native) tellApp({ note: `screen:${what}:${how}${screenAt()}` }); };
+// Where the screen is in the app's world, after a "|", for the app to keep with the saved room: its middle, heading, tilt
+// and size. Nothing without 6DoF.
+function screenAt() {
+  if (!aligned) return "";
+  const c = turnBy(mul(rotY(screenYaw), screenTurn()), [0, 0, -FAR]).map((v, i) => v + origin[i]);
+  return "|" + [...c, wrap(screenYaw + moved.yaw), moved.pitch, cfg.size].map(v => v.toFixed(4)).join(",");
+}
+// The app puts it back there. It may ask before the page knows where the head is.
+let screenWanted = null;
+window.nativeScreen = (...at) => { screenWanted = at; };
+function placeScreen() {
+  if (!screenWanted || !aligned || grab) return;
+  const [x, y, z, yaw, pitch, size] = screenWanted; screenWanted = null;
+  if (size > 0) cfg.size = Math.min(90, Math.max(30, size));
+  moved = { yaw: 0, pitch }; screenYaw = yaw; center = yaw + align;
+  const out = turnBy(mul(rotY(yaw), rotX(pitch)), [0, 0, -FAR]); origin = [x, y, z].map((v, i) => v - out[i]);
+  held = eyeInRoom(); head = mul(rotY(-center), raw);
+}
 const recenter = how => {
-  tellMoved("center", how);
   if (raw) { center = yawOf(raw); if (aligned) screenYaw = center - align; head = mul(rotY(-center), raw); }
   moved = { yaw: 0, pitch: 0 }; standAt([0, 0, 0]);
+  tellMoved("center", how);
 };
 
 // ---------- where the head is, in 6DoF ----------
@@ -253,7 +271,7 @@ addEventListener("message", e => {
 });
 async function startSolo(id) {
   resetAround(); current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0;
-  place = null; aligned = false; held = [0, 0, 0];
+  place = null; aligned = false; held = [0, 0, 0]; screenWanted = null;
   moved = { yaw: 0, pitch: 0 };
   $("setup").hidden = true; $("vr").hidden = false; $("vr").classList.add("solo", "inapp"); $("quit").hidden = true;
   showMenu(false); requestAnimationFrame(frame);
@@ -420,7 +438,7 @@ function skip(s) {
   const t = Math.max(0, left.getCurrentTime() + s);
   left.seekTo(t, true); if (right !== left) right.seekTo(t, true); drifts = []; settle = performance.now() + 1500;
 }
-function resize(d) { tellMoved("size", `a button, from ${cfg.size.toFixed(0)} by ${d} deg`); cfg.size = Math.min(80, Math.max(35, cfg.size + d)); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
+function resize(d) { const was = cfg.size; cfg.size = Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
 all(".panel").forEach(p => buttons.forEach(([t]) => { const d = document.createElement("div"); d.append(t, document.createElement("i")); p.append(d); }));
 function label() { all(".panel").forEach(p => p.children[0].firstChild.data = playing ? "Pause" : "Play"); }
 
@@ -557,7 +575,7 @@ function selectSolo(now) {
 }
 function frameSolo(now) {
   if (hand && now - handAt > 400) hand = null;
-  movePlace(Math.min(100, now - lastFrame)); updateGrab(); updateAround(now);
+  movePlace(Math.min(100, now - lastFrame)); placeScreen(); updateGrab(); updateAround(now);
   const looking = menu && focus === null ? gazeSolo() : { on: null, along: 0 };
   if (looking.on !== null) menuUntil = now + MENU_MS;
   if (menu && now > menuUntil && playing) showMenu(false);
