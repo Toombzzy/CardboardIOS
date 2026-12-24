@@ -23,8 +23,8 @@ namespace CardboardXR.Demos
         const float k_Padding = 16f;
         const float k_RowHeight = M3Theme.k_Target + 4f;
         const float k_FooterHeight = 64f;
-        // The most settings a page has room for.
-        public const int k_MaxRows = 7;
+        // The most settings a page has room for, and the most pages there are.
+        public const int k_MaxRows = 8;
         public const float k_Height = 2f * k_Padding + k_MaxRows * k_RowHeight + k_FooterHeight;
         const float k_RailWidth = 152f;
         const float k_RowsWidth = k_Width - 2f * k_Padding - k_RailWidth - k_Padding;
@@ -62,6 +62,12 @@ namespace CardboardXR.Demos
         TMP_Text m_HandCheck;
         // How often each hand model finds the hand and how far behind it runs, under that.
         TMP_Text m_ModelCheck;
+        // How AR is doing, and what has moved lately, under the Room settings.
+        TMP_Text m_TrackingNow;
+        TMP_Text m_TrackingLately;
+        TMP_Text m_ScreensLately;
+        float m_NextRoomCheck;
+        const float k_RoomCheckSeconds = 0.5f;
         // What's connected and how to connect it, under the Controllers settings.
         TMP_Text m_PadTitle;
         TMP_Text m_PadText;
@@ -99,6 +105,8 @@ namespace CardboardXR.Demos
                 StopConfirming();
             if (m_PadTitle != null && m_PadTitle.isActiveAndEnabled)
                 ShowControllers(Controllers.Pads);
+            if (m_TrackingNow != null && m_TrackingNow.isActiveAndEnabled && Time.unscaledTime >= m_NextRoomCheck)
+                ShowStability();
             if (m_HandCheck == null || !m_HandCheck.isActiveAndEnabled)
                 return;
             var models = HandTracker.Summary.Length > 0 ? HandTracker.Summary : "Hold your hand up with 6DoF on";
@@ -203,6 +211,14 @@ namespace CardboardXR.Demos
                 m_HandCheck = BuildCheck(group, "Hand check", "No hand in view", y);
                 m_ModelCheck = BuildCheck(group, "Hand models", "", y - k_RowHeight);
             }
+            if (page == VisionPage.Room)
+            {
+                var y = size.y / 2f - k_RowHeight / 2f - settings.Count * k_RowHeight;
+                m_TrackingNow = BuildCheck(group, "Now", "", y);
+                m_TrackingLately = BuildCheck(group, "Last 5 minutes", "", y - k_RowHeight);
+                m_ScreensLately = BuildCheck(group, "Screens", "", y - 2f * k_RowHeight);
+                ShowStability();
+            }
             if (page == VisionPage.Controllers)
                 BuildControllers(group, size.y / 2f - settings.Count * k_RowHeight, (k_MaxRows - settings.Count) * k_RowHeight);
             return group;
@@ -218,6 +234,14 @@ namespace CardboardXR.Demos
             const float width = k_RowsWidth - k_TitleWidth - 8f;
             return M3.Text(title, page, text, M3Theme.Type.LabelLarge, new Vector2(x + k_TitleWidth + 8f + width / 2f, y),
                 new Vector2(width, k_RowHeight), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+        }
+
+        void ShowStability()
+        {
+            m_NextRoomCheck = Time.unscaledTime + k_RoomCheckSeconds;
+            m_TrackingNow.text = Stability.Now;
+            m_TrackingLately.text = Stability.Tracking;
+            m_ScreensLately.text = Stability.Screens;
         }
 
         void BuildControllers(RectTransform page, float top, float height)

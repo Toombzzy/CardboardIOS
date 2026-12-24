@@ -188,14 +188,15 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It follows
   you lazily as you turn; the *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
-- **The settings menu** (*Settings* on the panel) has seven pages. *Lenses*: focal length, lens
+- **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: focal length, lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
-  live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
-  hold to recenter and the wall warning. *Controllers*: Bluetooth controllers, below. Changes show at once and are saved on the phone; choosing
+  live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand and the
+  hold to recenter. *Controllers*: Bluetooth controllers, below. *Room*: the wall warning, and how steady
+  tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
   screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,

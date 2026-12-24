@@ -277,7 +277,7 @@ namespace CardboardXR.Stereo
         {
             if (m_RealDepth != real)
                 Debug.Log(real ? "[Passthrough] Showing the room at its measured depth" : "[Passthrough] Showing the room flat");
-            m_RealDepth = real;
+            m_RealDepth = Stability.DepthOn = real;
             if (m_Grid == null)
                 m_ScreenFilter.sharedMesh = m_Grid = CreateGrid(k_GridWidth, k_GridHeight);
             var material = m_Screen.material;

@@ -156,7 +156,9 @@ window.nativeHead = (w, screenAngle, turning) => {
   if (center == null) center = yawOf(raw);
   head = mul(rotY(-center), raw);
 };
-const recenter = () => { if (raw) { center = yawOf(raw); head = mul(rotY(-center), raw); } moved = { yaw: 0, pitch: 0 }; };
+// For the app's log of what moves by itself (Stability): what happened to the screen, then how.
+const tellMoved = (what, how) => { if (native) tellApp({ note: `screen:${what}:${how}` }); };
+const recenter = how => { tellMoved("center", how); if (raw) { center = yawOf(raw); head = mul(rotY(-center), raw); } moved = { yaw: 0, pitch: 0 }; };
 
 // ---------- players ----------
 let left = null, right = null, playing = false, current = null, apiReady = null;
@@ -214,7 +216,7 @@ async function startSolo(id) {
 function onSolo(state) {
   if (!current || soloBroken) return;
   if (state === YTS.PLAYING && !begun) {
-    begun = performance.now(); recenter();
+    begun = performance.now(); recenter("the video started");
     tellApp({ playing: current, title: solo.getVideoData?.().title || "" });
     const id = current;
     setTimeout(() => { if (current === id && !soloDrawing) sideBySide("no picture after 4 s"); }, 4000);
@@ -274,7 +276,7 @@ function onLeft(state) {
   if (!right?.playVideo) return;
   if (state === YTS.PLAYING) {
     if (!$("hint").hidden) {
-      $("hint").hidden = $("quit").hidden = true; recenter();
+      $("hint").hidden = $("quit").hidden = true; recenter("the video started");
       // From here taps go to the page: a viewer's button taps the screen anywhere.
       all(".screen iframe").forEach(f => f.style.pointerEvents = "none");
       const title = left.getVideoData?.().title || "";
@@ -360,13 +362,13 @@ const buttons = [
   ["Pause", () => playing ? left.pauseVideo() : left.playVideo()],
   ["−10s", () => skip(-10)], ["+10s", () => skip(10)],
   ["Smaller", () => resize(-5)], ["Bigger", () => resize(5)],
-  ["Center", () => recenter()], ["Exit", () => { stop(); if (native) tellApp({ exit: true }); }],
+  ["Center", () => recenter("the Center button")], ["Exit", () => { stop(); if (native) tellApp({ exit: true }); }],
 ];
 function skip(s) {
   const t = Math.max(0, left.getCurrentTime() + s);
   left.seekTo(t, true); if (right !== left) right.seekTo(t, true); drifts = []; settle = performance.now() + 1500;
 }
-function resize(d) { cfg.size = Math.min(80, Math.max(35, cfg.size + d)); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
+function resize(d) { tellMoved("size", `a button, from ${cfg.size.toFixed(0)} by ${d} deg`); cfg.size = Math.min(80, Math.max(35, cfg.size + d)); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
 all(".panel").forEach(p => buttons.forEach(([t]) => { const d = document.createElement("div"); d.append(t, document.createElement("i")); p.append(d); }));
 function label() { all(".panel").forEach(p => p.children[0].firstChild.data = playing ? "Pause" : "Play"); }
 
@@ -447,14 +449,18 @@ function handAtRoom() {
   const far = Math.hypot(...r);
   return { yaw: Math.atan2(-r[0], -r[2]), pitch: Math.asin(r[1] / far), far, at: r };
 }
+function tellGrabbed(was) {
+  const turned = Math.hypot(moved.yaw - was.moved.yaw, moved.pitch - was.moved.pitch) / RAD;
+  tellMoved("move", `a pinch held ${((performance.now() - was.since) / 1000).toFixed(1)} s, by ${turned.toFixed(0)} deg, size ${was.size.toFixed(0)} to ${cfg.size.toFixed(0)}`);
+}
 function updateGrab() {
   if (!grab) return;
   const at = handAtRoom();
   if (!hand || !handPinching) {
     // Seen a little late: a pinch is told of just before the hand that shows it.
     if (performance.now() - grab.since < 150) return;
-    const click = !grab.dragging; grab = null;
-    if (click) showMenu(!menu); else store.set("size", cfg.size);
+    const click = !grab.dragging, was = grab; grab = null;
+    if (click) showMenu(!menu); else { tellGrabbed(was); store.set("size", cfg.size); }
     return;
   }
   if (!grab.from) { grab.from = at; return; }
@@ -572,7 +578,7 @@ window.nativeButton = name => {
   if (/^(Up|Down|Left|Right)$/.test(name) && menu && stepFocus(name)) return;
   if (name === "Menu") { showMenu(!menu); if (menu) focus = 0; }
   if (name === "Back") { if (menu) showMenu(false); else buttons[6][1](); }
-  if (name === "Recenter") recenter();
+  if (name === "Recenter") recenter("a controller");
   if (name === "Up" || name === "Down") resize(name === "Up" ? 5 : -5);
   if (name === "Extra" && isSolo()) choose(around === "dark" ? "theatre" : "camera");
   if (!ready) return;

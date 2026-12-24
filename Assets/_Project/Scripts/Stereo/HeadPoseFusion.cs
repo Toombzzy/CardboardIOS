@@ -109,6 +109,8 @@ namespace CardboardXR.Stereo
         int m_Reanchors;
         // Every re-anchoring since the start, not just this log interval's.
         int m_Anchors;
+        // One has happened since 6DoF began: the first only says where AR started.
+        bool m_HasAnchored;
         int m_AlignmentSamples;
         float m_AlignmentErrorSum;
         float m_TiltErrorSum;
@@ -197,6 +199,7 @@ namespace CardboardXR.Stereo
             m_ArOffset = Vector3.zero;
             m_LastEyes = Vector3.zero;
             m_Ease = Vector3.zero;
+            m_HasAnchored = false;
             m_RecenterRotation = Quaternion.identity;
             m_RecenterPivot = Vector3.zero;
             m_RecenterPending = sixDof;
@@ -219,6 +222,7 @@ namespace CardboardXR.Stereo
         // its height.
         public void Recenter()
         {
+            Stability.Report(StabilityEvent.Recentered, 0f, "the view");
             if (m_Mode == Mode.ThreeDof)
                 m_Tracker.Recenter();
             else
@@ -262,6 +266,7 @@ namespace CardboardXR.Stereo
                     m_Tracking = false;
                     m_Filter.Reset();
                     Debug.Log($"[Pose] Position estimate ran away at {speed:F1} m/s; re-anchoring");
+                    Stability.Report(StabilityEvent.Jump, 0f, $"the position estimate ran away at {speed:F1} m/s");
                 }
                 else
                 {
@@ -359,6 +364,7 @@ namespace CardboardXR.Stereo
             {
                 var jump = m_Filter.LastRejectedInnovation.Length;
                 m_Reanchors++;
+                Stability.Report(StabilityEvent.Jump, (float)jump, "AR's position");
                 Reanchor(sample, keepBias: m_Filter.AccelerometerBias.Length < k_TrustedBias);
                 Debug.Log($"[Pose] ARCore's position jumped {jump * 100:F0} cm; re-anchoring");
             }
@@ -370,7 +376,11 @@ namespace CardboardXR.Stereo
         {
             m_Anchors++;
             m_Ease = Vector3.zero;
+            var before = m_ArOffset;
             m_ArOffset = m_LastEyes - (sample.position + sample.rotation * CameraToEyes);
+            if (m_HasAnchored)
+                Stability.Report(StabilityEvent.Reanchor, (m_ArOffset - before).magnitude, "the view held while AR's space moved under it");
+            m_HasAnchored = true;
             m_Filter.Relocate(sample.timestampNs, ToVector3d(sample.position + m_ArOffset), keepBias);
             m_ConsecutiveRejections = 0;
         }
@@ -392,6 +402,8 @@ namespace CardboardXR.Stereo
                     m_Tracking = false;
                     m_Reanchors++;
                     Debug.Log("[Pose] ARCore's heading jumped; re-anchoring");
+                    Stability.Report(StabilityEvent.Jump, 0f,
+                        $"AR's heading, {Quaternion.Angle(before * trackedThen, sample.rotation):F0} deg off");
                 }
             }
             else if (!wasAligned && m_Yaw.IsInitialized)
@@ -450,6 +462,7 @@ namespace CardboardXR.Stereo
             m_Yaw.Reset();
             m_Drift.Restart();
             Debug.Log("[Pose] ARCore tracking lost; holding position");
+            Stability.Report(StabilityEvent.Lost, 0f, "AR stopped tracking");
         }
 
         // Changes the recentering rotation by turn about the held eye position, so the view's pose

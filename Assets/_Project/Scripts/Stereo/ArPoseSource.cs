@@ -32,6 +32,7 @@ namespace CardboardXR.Stereo
         bool m_HasSample;
         long m_CameraTimestampNs;
         TrackingState m_TrackingState = TrackingState.None;
+        NotTrackingReason m_Reason;
 
         // Statistics for the [AR] log.
         int m_PoseUpdates;
@@ -66,6 +67,8 @@ namespace CardboardXR.Stereo
             m_CameraManager.enabled = true;
             m_CameraManager.frameReceived += OnCameraFrame;
             m_StatsStart = Time.unscaledTime;
+            Stability.IsOn = true;
+            Stability.IsTracking = false;
             Debug.Log("[AR] Tracking on");
         }
 
@@ -73,6 +76,7 @@ namespace CardboardXR.Stereo
         // enabling or disabling a destroyed component throws: the iPhone logged exactly that on quit.
         void OnDisable()
         {
+            Stability.IsOn = Stability.IsTracking = false;
             if (m_CameraManager != null)
             {
                 m_CameraManager.frameReceived -= OnCameraFrame;
@@ -99,10 +103,14 @@ namespace CardboardXR.Stereo
         {
             var subsystem = m_Session.subsystem;
             var state = subsystem?.trackingState ?? TrackingState.None;
-            if (state != m_TrackingState)
+            var reason = subsystem?.notTrackingReason ?? NotTrackingReason.None;
+            Stability.IsTracking = state == TrackingState.Tracking;
+            Stability.Reason = reason;
+            if (state != m_TrackingState || reason != m_Reason)
             {
                 m_TrackingState = state;
-                Debug.Log($"[AR] Tracking state {state} ({subsystem?.notTrackingReason})");
+                m_Reason = reason;
+                Debug.Log($"[AR] Tracking state {state} ({reason})");
             }
 
             if (m_Device == null || !m_Device.added)

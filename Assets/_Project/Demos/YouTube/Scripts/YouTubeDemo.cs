@@ -136,7 +136,9 @@ namespace CardboardXR.Demos.YouTube
             if (state != m_State)
                 Switch(state);
             var note = YouTubeNative.TakeNote();
-            if (note.Length > 0)
+            if (TryReadScreenNote(note, out var what, out var how))
+                Stability.Report(what, 0f, $"the YouTube screen, by {how}");
+            else if (note.Length > 0)
                 Debug.LogWarning($"[YouTube] {note}");
             if (m_State == State.Menu)
                 UpdateMenu();
@@ -152,6 +154,24 @@ namespace CardboardXR.Demos.YouTube
                 PlayerPrefs.Save();
                 Debug.Log("[YouTube] Playing");
             }
+        }
+
+        // The page's word that its screen moved, "screen:" with what happened and how (tellMoved in player.html).
+        public static bool TryReadScreenNote(string note, out StabilityEvent what, out string how)
+        {
+            what = StabilityEvent.ScreenMoved;
+            how = "";
+            var parts = note.Split(new[] { ':' }, 3);
+            if (parts.Length < 3 || parts[0] != "screen")
+                return false;
+            what = parts[1] switch
+            {
+                "size" => StabilityEvent.ScreenResized,
+                "center" => StabilityEvent.Recentered,
+                _ => StabilityEvent.ScreenMoved,
+            };
+            how = parts[2];
+            return true;
         }
 
         void UpdateMenu()

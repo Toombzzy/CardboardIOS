@@ -52,6 +52,18 @@ namespace CardboardXR.Demos.YouTube.Tests
         }
 
         [Test]
+        public void ThePageSaysWhenItsScreenMoves()
+        {
+            Assert.IsTrue(YouTubeDemo.TryReadScreenNote("screen:move:a pinch held 0.4 s, by 12 deg, size 60 to 72", out var what, out var how));
+            Assert.AreEqual(StabilityEvent.ScreenMoved, what);
+            Assert.AreEqual("a pinch held 0.4 s, by 12 deg, size 60 to 72", how);
+            Assert.IsTrue(YouTubeDemo.TryReadScreenNote("screen:center:a controller", out what, out _));
+            Assert.AreEqual(StabilityEvent.Recentered, what);
+            Assert.IsFalse(YouTubeDemo.TryReadScreenNote("One player for both eyes didn't work: why", out _, out _));
+            Assert.IsFalse(YouTubeDemo.TryReadScreenNote("", out _, out _));
+        }
+
+        [Test]
         public void SearchesAreSafeInAnAddress()
         {
             Assert.AreEqual("https://m.youtube.com/results?search_query=cats%20%26%20dogs%3F", YouTubeDemo.SearchAddress("cats & dogs?"));

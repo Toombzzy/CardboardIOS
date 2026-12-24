@@ -1,4 +1,5 @@
 using CardboardXR.Interaction;
+using CardboardXR.Stereo;
 using CardboardXR.UI;
 using UnityEngine;
 
@@ -26,7 +27,10 @@ namespace CardboardXR.Demos
             var flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             var yaw = flat.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(flat.normalized) : Quaternion.identity;
             var position = head.position + yaw * Quaternion.Euler(-pitchDegrees, yawDegrees, 0f) * Vector3.forward * distance;
+            var movedBy = Vector3.Distance(panel.position, position);
             panel.SetPositionAndRotation(position, Quaternion.LookRotation(position - head.position, Vector3.up));
+            if (movedBy > 0.01f)
+                Stability.Report(StabilityEvent.ScreenMoved, movedBy, $"{panel.name} put in front");
         }
 
         // An empty area to group elements, such as one page of a panel.
