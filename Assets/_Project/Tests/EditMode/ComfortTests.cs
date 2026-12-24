@@ -75,6 +75,29 @@ namespace CardboardXR.Stereo.Tests
             }
         }
 
+        [Test]
+        public void ASceneThatNeverLoadsIsGivenUpOn()
+        {
+            Exception caught = null;
+            var frames = 0;
+            var stuck = DemoManager.Safely(DemoManager.Within(2f, () => false, () => 0.1f, "waiting"), e => caught = e);
+            while (stuck.MoveNext() && frames < 1000)
+                frames++;
+            Assert.IsInstanceOf<TimeoutException>(caught);
+            Assert.That(frames, Is.InRange(20, 21));
+        }
+
+        [Test]
+        public void TimeInTheBackgroundDoesntCountAsLoading()
+        {
+            var frames = 0;
+            // One frame of ten minutes, then the scene's there.
+            var wait = DemoManager.Within(20f, () => frames >= 2, () => 600f, "waiting");
+            while (wait.MoveNext())
+                frames++;
+            Assert.AreEqual(2, frames);
+        }
+
         // A hand sweeping sideways and stopping, seen with noise at 30 images a second: the palm should
         // trail less than when every joint was smoothed by itself, and the fingers shake no more.
         [Test]

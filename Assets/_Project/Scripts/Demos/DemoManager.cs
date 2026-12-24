@@ -30,6 +30,8 @@ namespace CardboardXR.Demos
         string m_LoadedScene;
         DemoCatalog.Entry m_Current;
         CoreState m_BeforeDemo;
+        // Core has been switched to a demo's needs, and m_BeforeDemo not put back yet.
+        bool m_Switched;
         GameObject m_DefaultPrefab;
         bool m_Busy;
         // While busy: what's being opened, and what was picked meanwhile (null for the lobby).
@@ -37,11 +39,18 @@ namespace CardboardXR.Demos
         bool m_HasNext;
         DemoCatalog.Entry m_Next;
         bool m_Failed;
+        // Counts scenes loaded, to tell one that was given up on from the latest.
+        int m_Attempt;
         Coroutine m_Fading;
 
         // Fading out of a scene, quickly, then into the next more slowly, once it has started.
         const float k_FadeOutSeconds = 0.3f;
         const float k_FadeInSeconds = 0.5f;
+        // A scene that takes longer than this, in seconds, to load or unload is given up on: the view is black
+        // and the hands are held meanwhile.
+        const float k_MaxLoadSeconds = 20f;
+        // The most one frame counts toward that, so time spent in the background doesn't.
+        const float k_MaxWaitStep = 0.5f;
 
         public DemoCatalog Catalog => m_Catalog;
         // The demo running now, or null in the lobby.
@@ -223,14 +232,14 @@ namespace CardboardXR.Demos
                 else
                     yield return m_Fade.FadeTo(1f, k_FadeOutSeconds);
             }
-            var fromDemo = m_Current != null;
             yield return Unload(restore: next == null);
 
             if (next != null)
             {
                 // From the lobby, what to put back on leaving; from another demo, that's kept.
-                if (!fromDemo)
+                if (!m_Switched)
                     m_BeforeDemo = m_Core.State;
+                m_Switched = true;
                 var state = CoreState.Resolve(m_BeforeDemo, next.Requirements);
                 Debug.Log($"[Demos] Entering {next.Id}: {state} (was {m_BeforeDemo})");
                 // Anything a demo kept on leaving doesn't carry into the next one.
@@ -247,7 +256,14 @@ namespace CardboardXR.Demos
             var loading = SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
             if (loading == null)
                 throw new InvalidOperationException($"[Demos] Couldn't load {path}: is it in the build?");
-            yield return loading;
+            var attempt = ++m_Attempt;
+            loading.completed += _ =>
+            {
+                // Finished after it was given up on.
+                if (m_Failed || attempt != m_Attempt)
+                    SceneManager.UnloadSceneAsync(SceneManager.GetSceneByPath(path));
+            };
+            yield return Within(k_MaxLoadSeconds, () => loading.isDone, () => Time.unscaledDeltaTime, $"loading {path}");
 
             var scene = SceneManager.GetSceneByPath(path);
             // What the demo creates goes into its own scene, so unloading it cleans up.
@@ -285,7 +301,12 @@ namespace CardboardXR.Demos
             if (m_Core.Settings != null)
                 m_Core.Settings.Close();
             if (m_LoadedScene == null)
+            {
+                // The last demo didn't open, but Core was already switched for it.
+                if (restore)
+                    Restore();
                 yield break;
+            }
 
             var scene = SceneManager.GetSceneByPath(m_LoadedScene);
             foreach (var demo in Demos(scene))
@@ -303,7 +324,7 @@ namespace CardboardXR.Demos
                 if (restore)
                 {
                     Debug.Log($"[Demos] Leaving {leaving.Id}: back to {m_BeforeDemo}");
-                    m_Core.Apply(m_BeforeDemo);
+                    Restore();
                 }
                 else
                 {
@@ -312,12 +333,38 @@ namespace CardboardXR.Demos
             }
 
             SceneManager.SetActiveScene(gameObject.scene);
-            yield return SceneManager.UnloadSceneAsync(scene);
+            var unloading = SceneManager.UnloadSceneAsync(scene);
+            if (unloading != null)
+                yield return Within(k_MaxLoadSeconds, () => unloading.isDone, () => Time.unscaledDeltaTime, "unloading the last scene");
             // Demo assets, such as a video's textures, are only unloaded once nothing refers to them.
             // Not after the lobby, which has next to nothing: looking through everything loaded for what's
             // unused takes a while, and made the first app opened the slowest.
             if (leaving != null)
                 yield return Resources.UnloadUnusedAssets();
+        }
+
+        // Puts Core back as it was before the first demo.
+        void Restore()
+        {
+            if (!m_Switched)
+                return;
+            m_Switched = false;
+            m_Core.Placer.ObjectPrefab = null;
+            PinchRouter.Clear();
+            m_Core.Apply(m_BeforeDemo);
+        }
+
+        // Waits until something's done, for at most this many seconds, then throws. Public, for testing.
+        public static IEnumerator Within(float seconds, Func<bool> done, Func<float> frameSeconds, string what)
+        {
+            var waited = 0f;
+            while (!done())
+            {
+                if (waited >= seconds)
+                    throw new TimeoutException($"[Demos] Gave up {what} after {waited:F0} s");
+                yield return null;
+                waited += Mathf.Min(frameSeconds(), k_MaxWaitStep);
+            }
         }
 
         static Demo[] Demos(Scene scene)
