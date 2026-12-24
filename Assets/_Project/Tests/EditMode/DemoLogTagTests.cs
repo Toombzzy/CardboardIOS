@@ -17,8 +17,8 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void KeptTagsAreKept()
         {
-            // A tag no other test or demo uses, since the session log's tags last the whole run.
-            const string tag = "[LogTagTestDemo]";
+            // A new tag every time: the session log's tags last until scripts reload, through several test runs.
+            var tag = $"[LogTagTest {System.Guid.NewGuid():N}]";
             Assert.IsFalse(SessionLog.IsTagged(tag + " Ready"));
             SessionLog.KeepTag(tag);
             SessionLog.KeepTag(tag);
