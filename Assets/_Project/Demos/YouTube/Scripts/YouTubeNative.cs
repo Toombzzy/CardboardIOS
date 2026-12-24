@@ -86,6 +86,7 @@ namespace CardboardXR.Demos.YouTube
         public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
         public static int State() => CardboardXR_YouTubeState();
         public static void Hand(float[] joints, bool pinching) => CardboardXR_YouTubeHand(joints, pinching ? 1 : 0);
+        public static void Place(float[] place, int era) => CardboardXR_YouTubePlace(place, era);
         public static void Pinch() => CardboardXR_YouTubePinch();
         public static void Button(string name) => CardboardXR_YouTubeButton(name);
         public static bool WantsCamera() => CardboardXR_YouTubeWantsCamera() != 0;
@@ -116,6 +117,7 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeBrowse(string settings);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] joints, int pinching);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubePlace(float[] place, int era);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePinch();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeButton(string name);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeWantsCamera();
@@ -145,6 +147,7 @@ namespace CardboardXR.Demos.YouTube
         public static void Browse(string settings) { }
         public static int State() => 0;
         public static void Hand(float[] joints, bool pinching) { }
+        public static void Place(float[] place, int era) { }
         public static void Pinch() { }
         public static void Button(string name) { }
         public static bool WantsCamera() => false;

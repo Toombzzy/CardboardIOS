@@ -36,6 +36,9 @@ uniform vec4 fov;          // tangents: outer, inner, bottom, top
 uniform vec4 k0, k1;       // distortion coefficients
 uniform mat3 head;         // from the head to the room the picture is in
 uniform float far;
+uniform vec3 headAt;       // where the head is in that room, from the middle of it, in meters
+uniform vec3 seatAt;       // and in the theatre
+uniform float dotFar;      // how far away the dot is
 uniform vec4 picture, panel, caption;   // middle, then half the size, in meters; no size when hidden
 uniform vec4 grade;
 uniform float edgeFade, dotSize, dotShown;
@@ -60,6 +63,8 @@ vec3 display(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(
 vec3 cinema(vec3 eye, vec3 ray) {
   float across = max(3.4, picture.z + 1.), low = -max(1.5, picture.w + .3), high = max(2.3, picture.w + .9), front = -far - .35;
   vec3 light = leftLight + rightLight;
+  // Someone who walks through its walls sees them from just inside.
+  eye = clamp(eye, vec3(.2 - across, low + .2, front + .2), vec3(across - .2, high - .2, 3.8));
   // The seats, from the nearest. Their tops stay under the line from the eye to the picture's bottom edge.
   for (int row = 0; row < 2; row++) {
     float z = -1.15 - .85 * float(row);
@@ -116,9 +121,10 @@ void main() {
     tangent = (at * 2. - 1.) * vec2(px.x / px.y, 1.) * zoom;
   }
   vec3 ray = head * vec3(tangent, -1.);
-  vec3 eye = head * vec3(side * spacing / 2. * depth, 0., 0.);
+  vec3 eye = headAt + head * vec3(side * spacing / 2. * depth, 0., 0.);
   vec2 hit = (eye + ray * ((-far - eye.z) / min(ray.z, -1e-4))).xy;
-  bool ahead = ray.z < -.02;
+  // From in front only: the screen has no back.
+  bool ahead = ray.z < -.02 && eye.z > -far;
   vec2 q = (hit - picture.xy) / max(picture.zw, vec2(1e-5)), qp = (hit - panel.xy) / max(panel.zw, vec2(1e-5)),
     qc = (hit - caption.xy) / max(caption.zw, vec2(1e-5));
   vec2 sq = fwidth(q), sp = fwidth(qp), sc = fwidth(qc);
@@ -126,7 +132,7 @@ void main() {
   // Color times how solid it is, and how solid: the camera's view shows through what isn't.
   float solid = 1. - clear;
   vec3 rgb = vec3(0.);
-  if (theatre > 0. && solid > 0.) rgb = display(cinema(seat * vec3(side * spacing / 2. * depth, 0., 0.), normalize(seat * vec3(tangent, -1.)))) * theatre * solid;
+  if (theatre > 0. && solid > 0.) rgb = display(cinema(seatAt + seat * vec3(side * spacing / 2. * depth, 0., 0.), normalize(seat * vec3(tangent, -1.)))) * theatre * solid;
   vec3 v = texture(video, q * flip + .5).rgb;
   vec4 c = texture(captionMap, qc * flip + .5), m = texture(panelMap, qp * flip + .5);
   if (ahead) {
@@ -135,8 +141,8 @@ void main() {
     if (panel.z > 0.) { float a = inside(qp, sp); rgb = rgb * (1. - m.a * a) + m.rgb * a; solid = mix(solid, 1., m.a * a); }
   }
   if (dotShown > 0.) {
-    // As far away as the buttons, or it would be seen double on them.
-    float r = length(tangent + vec2(side * spacing / 2. * depth / far, 0.)) / dotSize, soft = fwidth(r);
+    // As far away as what it's on, or it would be seen double on them.
+    float r = length(tangent + vec2(side * spacing / 2. * depth / dotFar, 0.)) / dotSize, soft = fwidth(r);
     float ring = .5 * dotShown * smoothstep(1.5 + soft, 1.5 - soft, r), dot_ = dotShown * smoothstep(1. + soft, 1. - soft, r);
     rgb = mix(mix(rgb, vec3(0.), ring), dotColor, dot_); solid = mix(mix(solid, 1., ring), 1., dot_);
   }
@@ -386,7 +392,8 @@ function draw(f) {
   gl.uniformMatrix3fv(at.head, true, f.head);
   gl.uniformMatrix3fv(at.seat, true, f.seat);
   gl.uniform1f(at.theatre, f.theatre); gl.uniform1f(at.lit, f.theatre > 0 && hasFrame ? 1 : 0); gl.uniform1f(at.clear, f.clear);
-  gl.uniform1f(at.far, f.far);
+  gl.uniform1f(at.far, f.far); gl.uniform1f(at.dotFar, f.dotFar);
+  gl.uniform3fv(at.headAt, f.eye); gl.uniform3fv(at.seatAt, f.seatEye);
   // The video keeps its own shape inside the picture's space.
   let [halfW, halfH] = f.half;
   if (hasFrame) { const a = video.videoWidth / video.videoHeight; if (a * halfH < halfW) halfW = a * halfH; else halfH = halfW / a; }

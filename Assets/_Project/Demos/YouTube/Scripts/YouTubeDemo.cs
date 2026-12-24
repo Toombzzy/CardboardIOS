@@ -97,6 +97,7 @@ namespace CardboardXR.Demos.YouTube
         bool m_CameraWanted;
         bool m_CameraTold;
         float m_CameraSince;
+        readonly float[] m_Place = new float[4];
         readonly float[] m_Joints = new float[HandGeometry.JointCount * 3];
 
         public override void OnDemoEnter(CoreServices core)
@@ -144,6 +145,7 @@ namespace CardboardXR.Demos.YouTube
                 UpdateMenu();
             if (m_State != State.Watching)
                 return;
+            SendPlace();
             SendHand();
             UpdateCamera();
             var playing = YouTubeNative.TakePlaying();
@@ -341,6 +343,25 @@ namespace CardboardXR.Demos.YouTube
 
         // The joints as the eyes see them: from the head, in meters. Without them, as in 3DoF, whether the
         // camera sees a hand.
+        // Where the head is, for the video's screen to stay at one place in the room. Only if the user had 6DoF on: the
+        // camera's view behind the video turns it on for itself.
+        void SendPlace()
+        {
+            if (!m_Before.SixDof || m_Core.Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
+                return;
+            ToPage(m_Core.Head.position, m_Core.Head.forward, m_Place);
+            YouTubeNative.Place(m_Place, m_Core.Fusion.RecenteredFrame);
+        }
+
+        // In the page's axes: right, up and back in meters, then the heading in radians to the left. Public, for testing.
+        public static void ToPage(Vector3 position, Vector3 forward, float[] place)
+        {
+            place[0] = position.x;
+            place[1] = position.y;
+            place[2] = -position.z;
+            place[3] = -Mathf.Atan2(forward.x, forward.z);
+        }
+
         void SendHand()
         {
             var tracker = m_Core.HandTracker;

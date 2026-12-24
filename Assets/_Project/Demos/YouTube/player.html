@@ -154,11 +154,62 @@ window.nativeHead = (w, screenAngle, turning) => {
   }
   raw = mul(mul(rotX(-Math.PI / 2), w), rotZ(-screenAngle * RAD));
   if (center == null) center = yawOf(raw);
+  alignPlace(turning ? Math.hypot(...turning) : 0, performance.now());
   head = mul(rotY(-center), raw);
 };
 // For the app's log of what moves by itself (Stability): what happened to the screen, then how.
 const tellMoved = (what, how) => { if (native) tellApp({ note: `screen:${what}:${how}` }); };
-const recenter = how => { tellMoved("center", how); if (raw) { center = yawOf(raw); head = mul(rotY(-center), raw); } moved = { yaw: 0, pitch: 0 }; };
+const recenter = how => {
+  tellMoved("center", how);
+  if (raw) { center = yawOf(raw); if (aligned) screenYaw = center - align; head = mul(rotY(-center), raw); }
+  moved = { yaw: 0, pitch: 0 }; standAt([0, 0, 0]);
+};
+
+// ---------- where the head is, in 6DoF ----------
+// The app sends where the head is in its own world, steadied (HeadPoseFusion), and which way it faces there.
+// That heading and the one worked out above start from different norths: align is the difference. It's
+// taken as it is at first; then it follows slowly, mostly while the head turns, which also keeps the gyroscope's
+// drift from turning the screen around the room. The screen stays put in the app's world: screenYaw is
+// straight ahead there, and origin where the head was. Without 6DoF nothing is sent, and the head stays where it is.
+const turnBy = (m, v) => [0, 3, 6].map(i => m[i] * v[0] + m[i+1] * v[1] + m[i+2] * v[2]);
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const ALIGN_STILL = 0.2 * RAD, ALIGN_SHARE = 0.05, PLACE_LATE_MS = 50, PLACE_EASE_MS = 25;
+let place = null, align = 0, aligned = false, alignedAt = 0, screenYaw = 0, origin = [0, 0, 0], placeShown = [0, 0, 0], held = [0, 0, 0];
+// In meters (right, up, back) and radians to the left. A new era is a new world, as after the app recenters: the
+// screen stays where it's seen.
+window.nativePlace = (x, y, z, yaw, era) => {
+  const now = performance.now(), p = [x, y, z];
+  if (!place || place.era !== era) {
+    held = eyeInRoom(); aligned = false;
+    place = { p, v: [0, 0, 0], yaw, era, at: now }; placeShown = p;
+    return;
+  }
+  const s = Math.max(0.005, (now - place.at) / 1000);
+  place = { p, v: place.v.map((v, i) => v + ((p[i] - place.p[i]) / s - v) * 0.3), yaw, era, at: now };
+};
+// The head from where it was at the last recentering, with straight ahead then as -z.
+function eyeInRoom() { return aligned ? turnBy(rotY(-screenYaw), placeShown.map((v, i) => v - origin[i])) : held; }
+// Moves the screen, so that the head is at this place from it.
+function standAt(eye) {
+  held = eye;
+  if (aligned) { const out = turnBy(rotY(screenYaw), eye); origin = placeShown.map((v, i) => v - out[i]); }
+}
+function alignPlace(turning, now) {
+  const s = Math.min(0.1, (now - alignedAt) / 1000);
+  alignedAt = now;
+  // Looking nearly straight up or down says nothing of the heading.
+  if (!place || now - place.at > 300 || Math.abs(raw[5]) > 0.8) return;
+  const off = wrap(yawOf(raw) - place.yaw - align);
+  if (!aligned) { const eye = held; align += off; screenYaw = center - align; aligned = true; standAt(eye); return; }
+  // While it turns fast the two are of different moments.
+  if (turning < 0.6) { const most = (ALIGN_STILL + ALIGN_SHARE * turning) * s; align += Math.max(-most, Math.min(most, off)); }
+  center = screenYaw + align;
+}
+function movePlace(ms) {
+  if (!place) return;
+  const late = Math.min(PLACE_LATE_MS, performance.now() - place.at) / 1000, share = 1 - Math.exp(-ms / PLACE_EASE_MS);
+  placeShown = placeShown.map((v, i) => v + (place.p[i] + place.v[i] * late - v) * share);
+}
 
 // ---------- players ----------
 let left = null, right = null, playing = false, current = null, apiReady = null;
@@ -202,6 +253,7 @@ addEventListener("message", e => {
 });
 async function startSolo(id) {
   resetAround(); current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0;
+  place = null; aligned = false; held = [0, 0, 0];
   moved = { yaw: 0, pitch: 0 };
   $("setup").hidden = true; $("vr").hidden = false; $("vr").classList.add("solo", "inapp"); $("quit").hidden = true;
   showMenu(false); requestAnimationFrame(frame);
@@ -427,21 +479,30 @@ function panelAt() {
   const h = PANEL_HALF * PANEL.height / PANEL.width;
   return [0, -Math.min(pictureHalf()[1] + h * 1.4, Math.tan(20 * RAD) * FAR), PANEL_HALF, h];
 }
-// The head from where the screen has been dragged to.
-const headFromScreen = () => mul(transpose(mul(rotY(moved.yaw), rotX(moved.pitch))), head);
+// The head from where the screen has been dragged to: which way it faces, and where it is.
+const screenTurn = () => mul(rotY(moved.yaw), rotX(moved.pitch));
+const headFromScreen = () => mul(transpose(screenTurn()), head);
+const eyeFromScreen = () => turnBy(transpose(screenTurn()), eyeInRoom());
+// How far ahead the middle of the view meets the screen's plane, or null if it doesn't.
+function gazeFar(m, eye) {
+  const far = (-FAR - eye[2]) / Math.min(-m[8], -1e-4);
+  return -m[8] > -0.05 || far <= 0 ? null : far;
+}
 function gazeSolo() {
-  const m = headFromScreen(), z = -m[8];
-  if (z > -0.05) return { on: null, along: 0 };
-  const [cx, cy, hw, hh] = panelAt(), x = -m[2] / -z * FAR, y = -m[5] / -z * FAR;
+  const m = headFromScreen(), eye = eyeFromScreen(), far = gazeFar(m, eye);
+  if (far === null) return { on: null, along: 0 };
+  const [cx, cy, hw, hh] = panelAt(), x = eye[0] - m[2] * far, y = eye[1] - m[5] * far;
   const u = ((x - cx) / hw + 1) / 2 * PANEL.width, v = (1 - (y - cy) / hh) / 2 * PANEL.height;
   if (u < 0 || v < 0 || u > PANEL.width || v > PANEL.height) return { on: null, along: 0 };
   if (v < PANEL.row.y) return { on: "bar", along: Math.min(1, Math.max(0, (u - PANEL.bar.x) / PANEL.bar.w)) };
   return { on: Math.min(SOLO.length - 1, Math.max(0, Math.floor((u - PANEL.row.x) / PANEL.row.w))), along: 0 };
 }
-// Pinching away from the buttons takes hold of the screen: moving the hand moves it, and pulling the
-// hand closer or pushing it away makes it bigger or smaller. Letting go without moving is a click.
+// Holding a pinch away from the buttons takes hold of the screen: moving the hand moves it around the head,
+// walking takes it along, and pulling the hand closer or pushing it away makes it bigger or smaller. Letting go
+// without moving is a click. It has to be held first: a hand going by with its fingers close was seen as a short
+// pinch, and moved the screen.
 let grab = null;
-const GRAB_M = 0.03;
+const GRAB_M = 0.03, HOLD_MS = 400;
 function handAtRoom() {
   if (!hand) return null;
   const p = [0, 1, 2].map(i => (hand[12 + i] + hand[24 + i]) / 2);
@@ -463,12 +524,17 @@ function updateGrab() {
     if (click) showMenu(!menu); else { tellGrabbed(was); store.set("size", cfg.size); }
     return;
   }
+  if (performance.now() - grab.since < HOLD_MS) return;
   if (!grab.from) { grab.from = at; return; }
-  if (!grab.dragging && Math.hypot(...at.at.map((v, i) => v - grab.from.at[i])) < GRAB_M) return;
-  grab.dragging = true;
+  if (!grab.dragging) {
+    if (Math.hypot(...at.at.map((v, i) => v - grab.from.at[i])) < GRAB_M) return;
+    // From here, so it doesn't jump by what it took to start.
+    grab.dragging = true; grab.from = at; grab.eye = eyeFromScreen();
+  }
   let turn = at.yaw - grab.from.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
   moved = { yaw: grab.moved.yaw + turn, pitch: Math.min(1.2, Math.max(-0.9, grab.moved.pitch + at.pitch - grab.from.pitch)) };
   cfg.size = Math.min(90, Math.max(30, grab.size * grab.from.far / at.far));
+  standAt(turnBy(screenTurn(), grab.eye));
 }
 function selectSolo(now) {
   if (!current) return;
@@ -485,7 +551,7 @@ function selectSolo(now) {
 }
 function frameSolo(now) {
   if (hand && now - handAt > 400) hand = null;
-  updateGrab(); updateAround(now);
+  movePlace(Math.min(100, now - lastFrame)); updateGrab(); updateAround(now);
   const looking = menu && focus === null ? gazeSolo() : { on: null, along: 0 };
   if (looking.on !== null) menuUntil = now + MENU_MS;
   if (menu && now > menuUntil && playing) showMenu(false);
@@ -493,7 +559,8 @@ function frameSolo(now) {
   const g = focus === null ? looking : { on: focus, along: length ? time / length : 0 };
   eyes()?.postMessage({ ytvrFrame: {
     head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: !begun ? "Loading your video" : now < noticeUntil ? notice : "",
-    seat: mul(rotY(-moved.yaw), head), theatre, clear,
+    eye: eyeFromScreen(), seat: mul(rotY(-moved.yaw), head), seatEye: turnBy(rotY(-moved.yaw), eyeInRoom()), theatre, clear,
+    dotFar: Math.min(20, Math.max(0.3, gazeFar(headFromScreen(), eyeFromScreen()) ?? FAR)),
     dot: menu && focus === null, seen: handSeen, hand: native.showHand ? hand : null, pinching: handPinching, panelAt: panelAt(),
     panel: !menu ? null : { ...PANEL, time: Math.floor(time), length, looked: g.on, along: Math.round(g.along * 200) / 200,
       buttons: soloButtons() },

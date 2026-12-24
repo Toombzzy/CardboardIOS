@@ -9,6 +9,16 @@ namespace CardboardXR.Demos.YouTube.Tests
     {
         static readonly Vector2 k_Screen = new(0.1457f, 0.067f);
 
+        [Test]
+        public void ThePageGetsTheHeadInItsOwnAxes()
+        {
+            var place = new float[4];
+            // Facing right.
+            YouTubeDemo.ToPage(new Vector3(1f, 1.6f, 2f), Vector3.right, place);
+            Assert.AreEqual(new[] { 1f, 1.6f, -2f }, new[] { place[0], place[1], place[2] });
+            Assert.AreEqual(-Mathf.PI / 2f, place[3], 1e-5f);
+        }
+
         // eyes.txt traces each point of the screen by this rule; it must see what Unity's own lens
         // correction shows there.
         [TestCase(Eye.Left)]

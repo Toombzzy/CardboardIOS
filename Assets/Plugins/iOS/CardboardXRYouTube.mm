@@ -79,6 +79,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
     BOOL _observing;
     BOOL _sendingHead;
     BOOL _sendingHand;
+    BOOL _sendingPlace;
     // Goes up with each video, so a late answer about the last one is ignored.
     int _watchCount;
 
@@ -234,6 +235,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
     _motion = nil;
     _sendingHead = NO;
     _sendingHand = NO;
+    _sendingPlace = NO;
     [_player evaluateJavaScript:@"window.nativeStart && stop(); 0" completionHandler:nil];
     [self hideWebView:_player frame:UnityGetGLViewController().view.bounds];
     [_bar removeFromSuperview];
@@ -590,6 +592,23 @@ static CardboardXRYouTubeController* s_Controller = nil;
     }];
 }
 
+// Where the head is in Unity's world, in the page's axes (right, up and back, in meters), which way it faces
+// (radians to the left), and a number that changes when that world is turned or moved.
+- (void)sendPlace:(const float*)place era:(int)era
+{
+    if (_state != CardboardXRYouTubeWatching || _sendingPlace)
+        return;
+    _sendingPlace = YES;
+    NSString* script = [NSString stringWithFormat:@"window.nativePlace && nativePlace(%.4f,%.4f,%.4f,%.5f,%d); 0",
+        place[0], place[1], place[2], place[3], era];
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    [_player evaluateJavaScript:script completionHandler:^(id result, NSError* error) {
+        CardboardXRYouTubeController* me = weakSelf;
+        if (me != nil)
+            me->_sendingPlace = NO;
+    }];
+}
+
 - (void)sendPinch
 {
     if (_state == CardboardXRYouTubeWatching)
@@ -902,6 +921,12 @@ extern "C" int CardboardXR_YouTubeState()
 extern "C" void CardboardXR_YouTubeHand(const float* joints, int pinching)
 {
     [s_Controller sendHand:joints pinching:pinching != 0];
+}
+
+// Four numbers, as sendPlace has them.
+extern "C" void CardboardXR_YouTubePlace(const float* place, int era)
+{
+    [s_Controller sendPlace:place era:era];
 }
 
 extern "C" void CardboardXR_YouTubePinch()

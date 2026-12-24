@@ -208,7 +208,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
   asks for the microphone the first time. *By touch* shows the site full screen, for signing in. While
   a video plays, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
-  pinch and move your hand to move the screen. *Theatre* puts a dark cinema around the screen, lit by the
+  pinch for a moment, then move your hand to move the screen. In 6DoF the screen stays where it is in the room: lean in,
+  walk up to it or look at it from the side. *Theatre* puts a dark cinema around the screen, lit by the
   video, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every
