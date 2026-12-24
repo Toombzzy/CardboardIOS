@@ -43,7 +43,7 @@ namespace CardboardXR.Hands
     {
         // The wrist, the thumb's base joints and the other fingers' two lowest joints, which
         // MediaPipe bounds to track the hand.
-        static readonly int[] k_TrackingLandmarks = { 0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18 };
+        public static readonly int[] TrackingLandmarks = { 0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18 };
 
         public Vector2 center;
         public float size;
@@ -82,8 +82,8 @@ namespace CardboardXR.Hands
         public static HandRegion FromLandmarks(Vector2[] landmarks)
         {
             var rotation = RotationFrom(landmarks[0], landmarks[9]);
-            Vector2 min = landmarks[k_TrackingLandmarks[0]], max = min;
-            foreach (var id in k_TrackingLandmarks)
+            Vector2 min = landmarks[TrackingLandmarks[0]], max = min;
+            foreach (var id in TrackingLandmarks)
             {
                 min = Vector2.Min(min, landmarks[id]);
                 max = Vector2.Max(max, landmarks[id]);
@@ -91,7 +91,7 @@ namespace CardboardXR.Hands
             var axisAlignedCenter = (min + max) / 2f;
 
             Vector2 uprightMin = Vector2.positiveInfinity, uprightMax = Vector2.negativeInfinity;
-            foreach (var id in k_TrackingLandmarks)
+            foreach (var id in TrackingLandmarks)
             {
                 var upright = Rotate(landmarks[id] - axisAlignedCenter, -rotation);
                 uprightMin = Vector2.Min(uprightMin, upright);

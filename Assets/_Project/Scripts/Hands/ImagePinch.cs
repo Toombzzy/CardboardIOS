@@ -32,6 +32,13 @@ namespace CardboardXR.Hands
             return true;
         }
 
+        // Starts one at once, for when a second model agrees with the image (PinchVote).
+        public void Start()
+        {
+            m_Closes = 0;
+            Holds = true;
+        }
+
         // While pinched: whether the image still holds a pinch it started. shapeClosed: whether the shape
         // now reads the fingers together too, after which the shape decides as usual.
         public bool StillHolds(float imageGap, float closeRatio, bool shapeClosed)

@@ -27,6 +27,11 @@ namespace CardboardXR.Hands
     // back too, with prediction filling in between; by default it runs on every image, since at 10 a
     // second tracking felt laggy. Tracking pauses while RoomBoundary scans for surfaces, which
     // leaves the CPU to ARCore's plane finding; the hand isn't needed then. Logs [Hands]. The
+    // On iOS Apple's hand model looks at the same images beside these (HandVision), unless the Second hand
+    // model setting is off. MediaPipe's still places the hand and gives its shape. Apple's finds it
+    // without the palm detector, says where to look when MediaPipe's loses it, keeps it meanwhile, and,
+    // since its answers come sooner, moves the hand on from MediaPipe's image to its own newer one
+    // (RefreshMotion), which leaves less to predict. StepEasing then spreads out each correction. The
     // "handAxes" launch option (1 to 8) overrides how the camera image's axes lie on the screen.
     [DefaultExecutionOrder(-120)]
     public class HandTracker : MonoBehaviour
@@ -98,6 +103,25 @@ namespace CardboardXR.Hands
         // How much of each new speed goes into the smoothed one.
         const float k_SpeedBlend = 0.5f;
 
+        // The same with Apple's model, whose newer images leave less to predict.
+        const float k_SightedPredictionGain = 0.9f;
+        // While no hand is seen Apple's model looks this often, in seconds; every image otherwise, or
+        // k_HotVisionInterval once the phone is hot.
+        const float k_VisionSearchInterval = 0.066f;
+        const float k_HotVisionInterval = 0.05f;
+        // How old a sighting can be, in seconds, and still say where the hand is.
+        const float k_SightedSeconds = 0.15f;
+        const long k_SightedNs = 150_000_000;
+        // Past this, a result MediaPipe's model hasn't renewed is moved up to Apple's latest.
+        const long k_RebaseNs = 200_000_000;
+        // A region moves by at most this many of its sizes between images.
+        const float k_MaxRegionMove = 0.6f;
+        // Moving the hand on farther than this, in meters, is a mistake.
+        const float k_MaxMoved = 0.4f;
+        // The palm sizes, in meters, that measured depth can imply for a new hand only one model sees.
+        const float k_LeastPalmSize = 0.03f;
+        const float k_MostPalmSize = 0.1f;
+
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ArPoseSource m_PoseSource;
         [SerializeField] ARCameraManager m_CameraManager;
@@ -144,6 +168,18 @@ namespace CardboardXR.Hands
         // For the latest result: the landmarker's handedness, as the chance that it's a right hand
         // (see HandSubsystemFeed).
         public float HandednessScore { get; private set; }
+
+        // Whether MediaPipe's model has lost the hand and only Apple's still sees it: the hand goes on
+        // moving, with the shape it last had.
+        public bool OnlySighted => IsTracking && m_Missed && IsSighted;
+
+        // Goes up by one with each image Apple's model has looked at, and the gap between the fingertips
+        // there, as PinchRatio; NaN if it can't tell.
+        public int SightingCount { get; private set; }
+        public float SightedGap { get; private set; } = float.NaN;
+
+        // How the models are doing, for the settings menu.
+        public static string Summary { get; private set; } = "";
 
         // The latest result's 21 landmarks in the camera image, in pixels (x right, y down), for 2D
         // tests such as which way the palm faces (PalmGesture).
@@ -211,6 +247,37 @@ namespace CardboardXR.Hands
         // Moves the region on with a hand crossing the image, and finds one again where it was lost.
         readonly HandMotion m_Motion = new();
         readonly HandRecovery m_Recovery = new();
+        // Apple's model, what it has seen of the followed hand, and when it last saw it.
+        readonly HandVision m_Vision = new();
+        readonly HandSightings m_Sightings = new();
+        readonly List<HandSighting> m_Seen = new();
+        readonly Vector2[] m_SightedPoints = new Vector2[HandGeometry.JointCount];
+        float m_SightedAt = float.NegativeInfinity;
+        float m_NextLook;
+        float m_NextHeatCheck;
+        bool m_Hot;
+        // Whether the last image was a miss, whether the region came from Apple's model and hasn't been
+        // confirmed, when it next may, and the image the region is from.
+        bool m_Missed;
+        bool m_FromSighting;
+        float m_NextSeed;
+        long m_RegionNs;
+        // How the hand has moved since m_ResultImageNs, in the world, the time that reaches up to, and its
+        // speed then; and the palm's depth in the result's image.
+        Vector3 m_Moved;
+        long m_MovedNs;
+        Vector3 m_MovingSpeed;
+        bool m_MovedBySight;
+        float m_ResultDepth;
+        readonly PalmSpeed m_PalmSpeed = new();
+        readonly StepEasing m_Easing = new();
+        readonly Vector3[] m_Shown = new Vector3[HandGeometry.JointCount];
+        readonly Vector3[] m_Corrected = new Vector3[HandGeometry.JointCount];
+
+        // Whether Apple's model is in use, and whether it sees the hand now.
+        static bool UsesVision => HandVision.Supported && VisionSettings.SecondHandModel.On;
+        bool IsSighted => UsesVision && Time.unscaledTime - m_SightedAt <= k_SightedSeconds;
+
         bool m_Running;
         bool m_LoopActive;
         bool m_WasPaused;
@@ -305,6 +372,16 @@ namespace CardboardXR.Hands
         double m_LeadSum;
         int m_Leads;
         float m_FitErrorSum;
+        // Images of a followed hand each model looked at, and those it missed the hand in; regions taken
+        // from Apple's model; its time per image; and how old the image behind the shown hand is.
+        int m_Tries;
+        int m_Misses;
+        int m_Looks;
+        int m_LooksWithout;
+        int m_Seeds;
+        double m_LookMs;
+        int m_Answers;
+        double m_BehindSum;
         int m_InterpolatedPoses;
         float m_StatusStart;
         // The previous result, for logging jumps in distance.
@@ -351,6 +428,7 @@ namespace CardboardXR.Hands
                 m_Occlusion.enabled = false;
             Lose();
             m_Recovery.Reset();
+            ForgetSightings();
         }
 
         void OnCameraFrame(ARCameraFrameEventArgs args)
@@ -380,8 +458,168 @@ namespace CardboardXR.Hands
                 m_WasPaused = paused;
                 Debug.Log(paused ? "[Hands] Paused while the room is scanned" : "[Hands] Resumed after the scan");
             }
+            UseSightings();
+            m_Easing.Fade(Time.unscaledDeltaTime, m_MovingSpeed.magnitude);
             PredictJoints();
             LogStatus();
+        }
+
+        // Has Apple's model look at the newest image, and takes in what it has seen since.
+        void UseSightings()
+        {
+            var now = Time.unscaledTime;
+            if (!UsesVision || IsPaused || !m_HasAxes || !m_CameraManager.enabled || m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
+            {
+                if (m_Sightings.Count > 0 || m_MovedBySight)
+                    ForgetSightings();
+                return;
+            }
+            if (now >= m_NextHeatCheck)
+            {
+                m_NextHeatCheck = now + 1f;
+                m_Hot = DeviceState.ThermalState is "serious" or "critical";
+            }
+            if (now >= m_NextLook)
+            {
+                m_Vision.Look(HandSighting.Orientation(m_ImageXOnScreen, m_ImageYOnScreen));
+                var following = m_Grace.Following || IsSighted;
+                m_NextLook = now + (!following ? k_VisionSearchInterval : Mathf.Max(m_TrackInterval, m_Hot ? k_HotVisionInterval : 0f));
+            }
+            while (m_Vision.TryTake(out var timeNs, m_Seen))
+                TakeSighting(timeNs);
+        }
+
+        void TakeSighting(long timeNs)
+        {
+            m_LookMs += m_Vision.Milliseconds;
+            m_Answers++;
+            SightingCount++;
+            SightedGap = float.NaN;
+            // Its joints are shares of the image, measured in the size MediaPipe's models get.
+            if (m_ImageWidth <= 0)
+                return;
+            HandRegion? where = m_Grace.Following ? m_Region ?? m_Recovery.LastRegion : null;
+            if (where is { } region && IsSighted)
+            {
+                region.center = m_Sightings.Latest.Palm(m_ImageWidth, m_ImageHeight);
+                where = region;
+            }
+            var hand = HandSightings.Pick(m_Seen, m_ImageWidth, m_ImageHeight, where);
+            if (m_Grace.Following)
+            {
+                m_Looks++;
+                if (hand == null)
+                    m_LooksWithout++;
+            }
+            if (hand == null)
+                return;
+            if (!IsSighted)
+                m_Sightings.Clear();
+            PlaceInto(m_Shown);
+            m_Sightings.Add(hand);
+            m_SightedAt = Time.unscaledTime;
+            SightedGap = hand.Gap(m_ImageWidth, m_ImageHeight);
+            if (!IsTracking)
+                return;
+            RefreshMotion();
+            EaseCorrection();
+        }
+
+        void ForgetSightings()
+        {
+            m_Sightings.Clear();
+            m_SightedAt = float.NegativeInfinity;
+            SightedGap = float.NaN;
+            m_Easing.Reset();
+            RefreshMotion();
+        }
+
+        // Works out how the hand has moved between MediaPipe's image and the newest one Apple's model has
+        // seen it in. Only the movement is taken from Apple's, both ends of it, so its joints sitting
+        // slightly elsewhere on the hand doesn't matter. Without it, the hand is at MediaPipe's result.
+        void RefreshMotion()
+        {
+            m_Moved = Vector3.zero;
+            m_MovedNs = m_ResultImageNs;
+            m_MovingSpeed = m_HandSpeed;
+            m_MovedBySight = false;
+            if (!IsSighted || !IsTracking)
+                return;
+            var latest = m_Sightings.Latest;
+            if (latest.TimeNs <= m_ResultImageNs ||
+                !m_Sightings.TryPalmAt(m_ResultImageNs, m_ImageWidth, m_ImageHeight, k_SightedNs, out var from) ||
+                !TryFindPose(m_ResultImageNs, out var fromPose) || !TryFindPose(latest.TimeNs, out var toPose))
+                return;
+            var start = InSession(from, m_ResultDepth, fromPose);
+            var end = InSession(latest.Palm(m_ImageWidth, m_ImageHeight), DepthOf(start, toPose), toPose);
+            var moved = transform.TransformPoint(end) - transform.TransformPoint(start);
+            if (!(moved.magnitude <= k_MaxMoved))
+                return;
+            m_Moved = moved;
+            m_MovedNs = latest.TimeNs;
+            m_MovedBySight = true;
+
+            m_PalmSpeed.Begin();
+            var places = 0;
+            for (var i = m_Sightings.Count - 1; i >= 0; i--)
+            {
+                var seconds = (latest.TimeNs - m_Sightings[i].TimeNs) * 1e-9f;
+                if (seconds > (places < PalmSpeed.k_MinPlaces ? k_SightedSeconds : PalmSpeed.k_WindowSeconds))
+                    break;
+                if (!TryFindPose(m_Sightings[i].TimeNs, out var pose))
+                    continue;
+                var place = InSession(m_Sightings[i].Palm(m_ImageWidth, m_ImageHeight), DepthOf(start, pose), pose);
+                m_PalmSpeed.Add(transform.TransformPoint(place), -seconds);
+                places++;
+            }
+            if (m_PalmSpeed.TryGet(out var speed))
+                m_MovingSpeed = speed;
+
+            // MediaPipe's result is getting old, as when only Apple's model still sees the hand: carry on
+            // from here, while the images in between are still known.
+            if (latest.TimeNs - m_ResultImageNs < k_RebaseNs)
+                return;
+            for (var i = 0; i < HandGeometry.JointCount; i++)
+                m_ResultJoints[i] += moved;
+            m_ResultImageNs = latest.TimeNs;
+            m_ResultDepth = DepthOf(end, toPose);
+            m_HandSpeed = m_MovingSpeed;
+            m_Moved = Vector3.zero;
+        }
+
+        // A point of the camera image at a depth, in meters, in the AR session's space.
+        Vector3 InSession(Vector2 pixel, float depth, ArPoseSource.Sample pose)
+        {
+            var x = (pixel.x - m_PrincipalPoint.x) / m_FocalLength.x * depth;
+            var y = (pixel.y - m_PrincipalPoint.y) / m_FocalLength.y * depth;
+            var across = m_ImageXOnScreen * x + m_ImageYOnScreen * y;
+            return pose.position + pose.rotation * new Vector3(across.x, across.y, depth);
+        }
+
+        static float DepthOf(Vector3 session, ArPoseSource.Sample pose) =>
+            Mathf.Max(k_MinHandDistance, (Quaternion.Inverse(pose.rotation) * (session - pose.position)).z);
+
+        // After m_Shown was taken and the estimate then changed: starts from what was shown.
+        void EaseCorrection()
+        {
+            if (!UsesVision)
+                return;
+            m_Easing.Reset();
+            PlaceInto(m_Corrected);
+            m_Easing.Correct(m_Shown, m_Corrected);
+        }
+
+        // The joints now: MediaPipe's latest result, moved on by what Apple's model has seen since, by the
+        // speed for the time since then, and by what's left of the last correction.
+        float PlaceInto(Vector3[] joints)
+        {
+            var lead = TryGetImageAge(m_MovedNs, out var since)
+                ? Mathf.Clamp((float)since, 0f, k_MaxPredictionSeconds) * (m_MovedBySight ? k_SightedPredictionGain : k_PredictionGain)
+                : 0f;
+            var moved = m_Moved + m_MovingSpeed * lead;
+            for (var i = 0; i < HandGeometry.JointCount; i++)
+                joints[i] = m_Easing.Apply(i, m_ResultJoints[i] + moved);
+            return lead;
         }
 
         // Moves the latest result's joints on by the hand's speed for the time since their image, so
@@ -391,15 +629,12 @@ namespace CardboardXR.Hands
         {
             if (!IsTracking)
                 return;
-            var lead = 0f;
-            if (TryGetImageAge(m_ResultImageNs, out var sinceImage))
-            {
-                lead = Mathf.Clamp((float)sinceImage, 0f, k_MaxPredictionSeconds) * k_PredictionGain;
-                m_LeadSum += lead;
-                m_Leads++;
-            }
-            for (var i = 0; i < HandGeometry.JointCount; i++)
-                Joints[i] = m_ResultJoints[i] + m_HandSpeed * lead;
+            var lead = PlaceInto(Joints);
+            if (lead <= 0f)
+                return;
+            m_LeadSum += lead;
+            m_BehindSum += lead / (m_MovedBySight ? k_SightedPredictionGain : k_PredictionGain);
+            m_Leads++;
         }
 
         static Vector3 PalmCentre(Vector3[] joints)
@@ -483,6 +718,16 @@ namespace CardboardXR.Hands
                       $"(hand {measured * 100f:F0} cm away, estimated at {estimate * 100f:F0})");
         }
 
+        // Whether a new hand is the size of one, by the depth sensor, or Apple's model sees it too. Something
+        // hand-shaped but far too large or small for its distance, as in a picture, is neither.
+        bool IsPlausible(float estimate, float measured)
+        {
+            if (!UsesVision || float.IsNaN(measured) || measured < k_MinCalibrationDepth || IsSighted)
+                return true;
+            var size = HandGeometry.PalmSizeForDepth(m_PalmSize, estimate, measured + k_SkinToJoints);
+            return size is >= k_LeastPalmSize and <= k_MostPalmSize;
+        }
+
         // The palm's middle in the latest result's camera image, in pixels.
         Vector2 PalmInImage()
         {
@@ -520,8 +765,8 @@ namespace CardboardXR.Hands
             {
                 m_DroppingStray = true;
                 Debug.Log(float.IsNaN(measured)
-                    ? $"[Hands] Ignored a new hand estimated {estimate:F2} m away, beyond reach; searching again"
-                    : $"[Hands] Ignored a new hand measured {measured:F2} m away (estimated {estimate:F2}), beyond reach; searching again");
+                    ? $"[Hands] Ignored a new hand estimated {estimate:F2} m away, beyond reach or not hand-sized; searching again"
+                    : $"[Hands] Ignored a new hand measured {measured:F2} m away (estimated {estimate:F2}), beyond reach or not hand-sized; searching again");
             }
             if (IsTracking)
                 Lose();
@@ -649,15 +894,31 @@ namespace CardboardXR.Hands
                 m_Recovery.Reset();
                 return false;
             }
-            if (Time.unscaledTime < (m_Region == null ? m_NextSearch : m_NextTrack))
+            // Apple's model seeing a hand is reason enough to look now.
+            var searches = Time.unscaledTime >= m_NextSearch;
+            if (m_Region == null ? !searches && !CanSeed : Time.unscaledTime < m_NextTrack)
                 return false;
             if (!TryTakeImage(out var imageNs))
                 return false;
 
             m_Images++;
             var stopwatch = Stopwatch.StartNew();
+            // A hand to look for where Apple's model sees it: a new one, or one missed in the last image.
+            if ((m_Region == null || m_Missed) && CanSeed && m_Sightings.Near(imageNs, k_SightedNs) is { HasRegion: true } sighting)
+            {
+                sighting.ToPixels(m_ImageWidth, m_ImageHeight, m_SightedPoints);
+                if (m_Region == null)
+                    m_Acquiring = !m_Grace.Following;
+                m_Region = HandRegion.FromLandmarks(m_SightedPoints);
+                m_RegionNs = sighting.TimeNs;
+                m_Motion.Reset();
+                m_FromSighting = true;
+                m_Seeds++;
+            }
             if (m_Region == null)
             {
+                if (!searches)
+                    return true;
                 var letterbox = m_Recovery.NextSearch(Time.unscaledTime, m_ImageWidth, m_ImageHeight, PalmDecoder.InputSize);
                 ImageSampler.SampleLetterbox(m_Image, m_ImageWidth, m_ImageHeight, letterbox, m_DetectorPixels);
                 m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
@@ -679,13 +940,16 @@ namespace CardboardXR.Hands
                     return true;
                 }
                 m_Region = HandRegion.FromPalm(palm, letterbox);
+                m_RegionNs = imageNs;
                 // The palm was found in this very image, so its region is already where the hand is.
                 m_Motion.Reset();
                 // One found again after a poor image is still the hand being followed.
                 m_Acquiring = !m_Grace.Following;
             }
 
-            var region = m_Motion.Predict(m_Region.Value, imageNs);
+            var region = MoveRegion(m_Region.Value, imageNs);
+            if (m_Grace.Following)
+                m_Tries++;
             m_NextTrack = Time.unscaledTime + m_TrackInterval;
             stopwatch.Restart();
             ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
@@ -723,6 +987,8 @@ namespace CardboardXR.Hands
                 m_ImageLandmarks[i] = region.CropToImage(crop);
             }
             m_Region = HandRegion.FromLandmarks(m_ImageLandmarks);
+            m_RegionNs = imageNs;
+            m_Missed = m_FromSighting = false;
             m_Motion.Add(PalmInImage(), imageNs);
             PinchRatio = Vector2.Distance(m_ImageLandmarks[HandGeometry.ThumbTip], m_ImageLandmarks[HandGeometry.IndexTip]) /
                          Mathf.Max(1f, HandGeometry.PalmSpan(m_ImageLandmarks));
@@ -796,6 +1062,11 @@ namespace CardboardXR.Hands
                 DropOutOfReach(distance, measured);
                 return true;
             }
+            if (m_Acquiring && !IsPlausible(distance, measured))
+            {
+                DropOutOfReach(distance, measured);
+                return true;
+            }
             m_Acquiring = false;
             m_DroppingStray = false;
             m_Grace.Hit();
@@ -816,6 +1087,8 @@ namespace CardboardXR.Hands
                 return true;
             }
 
+            PlaceInto(m_Shown);
+            var wasTracking = IsTracking;
             // A speed needs the previous result to be of this hand and recent.
             var gap = (imageNs - m_ResultImageNs) * 1e-9;
             var hasSpeed = IsTracking && gap > 0 && gap <= k_MaxSpeedGapSeconds;
@@ -835,6 +1108,7 @@ namespace CardboardXR.Hands
                 ? Vector3.Lerp(m_HandSpeed, (PalmCentre(m_ResultJoints) - heldPalm) / (float)gap, k_SpeedBlend)
                 : Vector3.zero;
             m_ResultImageNs = imageNs;
+            m_ResultDepth = distance;
             if (TryGetImageAge(imageNs, out var resultAge))
             {
                 m_ResultAgeSum += resultAge;
@@ -842,6 +1116,11 @@ namespace CardboardXR.Hands
             }
             HandDistance = distance;
             IsTracking = true;
+            RefreshMotion();
+            if (wasTracking)
+                EaseCorrection();
+            else
+                m_Easing.Reset();
             PredictJoints();
             if (hasSpeed)
                 MeasureJump(shownTip, Joints[HandGeometry.IndexTip], heldTip, m_ResultJoints[HandGeometry.IndexTip],
@@ -849,6 +1128,20 @@ namespace CardboardXR.Hands
             m_Results++;
             ResultCount++;
             return true;
+        }
+
+        // Whether Apple's model may say where to look: not just after MediaPipe's found no hand there.
+        bool CanSeed => IsSighted && (m_Grace.Following || Time.unscaledTime >= m_NextSeed);
+
+        // The region where the hand should be in the image taken at a time: moved as far as Apple's model
+        // saw the palm move, if it did, and by the hand's speed otherwise.
+        HandRegion MoveRegion(HandRegion region, long imageNs)
+        {
+            if (!IsSighted || m_Sightings.Near(imageNs, k_SightedNs) is not { } latest || latest.TimeNs <= m_RegionNs ||
+                !m_Sightings.TryPalmAt(m_RegionNs, m_ImageWidth, m_ImageHeight, k_SightedNs, out var from))
+                return m_Motion.Predict(region, imageNs);
+            region.center += Vector2.ClampMagnitude(latest.Palm(m_ImageWidth, m_ImageHeight) - from, region.size * k_MaxRegionMove);
+            return region;
         }
 
         // Converts the newest camera image to RGBA, scaled down, with its intrinsics to match.
@@ -957,7 +1250,14 @@ namespace CardboardXR.Hands
         {
             // The next try is where the hand was last seen, not further along a path it may have left.
             m_Motion.Reset();
-            var next = m_Grace.Miss(Time.unscaledTime);
+            m_Missed = true;
+            if (m_Grace.Following)
+                m_Misses++;
+            // What Apple's model takes for a hand and MediaPipe's doesn't isn't looked at on every image.
+            if (m_FromSighting && !m_Grace.Following)
+                m_NextSeed = Time.unscaledTime + m_SearchInterval;
+            m_FromSighting = false;
+            var next = m_Grace.Miss(Time.unscaledTime, IsTracking && IsSighted);
             if (next == HandGrace.Next.Lost)
             {
                 // Just after a loss the hand is probably on its way back, so searching doesn't wait.
@@ -992,6 +1292,10 @@ namespace CardboardXR.Hands
                 filter.Reset();
             m_DepthFilter.Reset();
             m_HandSpeed = Vector3.zero;
+            m_Moved = m_MovingSpeed = Vector3.zero;
+            m_MovedBySight = false;
+            m_Missed = m_FromSighting = false;
+            m_Easing.Reset();
             m_HasGoodShape = false;
         }
 
@@ -1045,11 +1349,28 @@ namespace CardboardXR.Hands
                 values[i] = tensor[i];
         }
 
+        // How often each model found the followed hand, and how old the image behind the shown hand is.
+        string Summarize()
+        {
+            if (m_Tries == 0)
+                return "";
+            var text = $"Google {100f * (m_Tries - m_Misses) / m_Tries:F0}%";
+            if (UsesVision)
+                text += m_Looks > 0 ? $", Apple {100f * (m_Looks - m_LooksWithout) / m_Looks:F0}%" : ", Apple no answer";
+            return m_Leads > 0 ? $"{text}, {m_BehindSum * 1000 / m_Leads:F0} ms" : text;
+        }
+
         void LogStatus()
         {
             var seconds = Time.unscaledTime - m_StatusStart;
             if (seconds < k_StatusSeconds)
                 return;
+            Summary = Summarize();
+            if (UsesVision)
+                Debug.Log($"[Hands] Apple's model: {m_Answers / seconds:F1} images/s, {m_LookMs / Mathf.Max(1, m_Answers):F0} ms each, " +
+                          $"{HandVision.Failures} failed; {m_Seeds} regions from it; found the followed hand in " +
+                          $"{m_Looks - m_LooksWithout} of {m_Looks}, MediaPipe's in {m_Tries - m_Misses} of {m_Tries}; the shown hand's " +
+                          $"image was {m_BehindSum * 1000 / Math.Max(1, m_Leads):F0} ms old{(m_Hot ? "; slowed, the phone is hot" : "")}");
             if (m_Images > 0)
             {
                 var landmarkerRuns = Mathf.Max(1, m_Images - (m_Detections - (m_Images - m_Results - m_WithoutPose)));
@@ -1079,7 +1400,8 @@ namespace CardboardXR.Hands
             m_WidestPinch = 0f;
             m_ResultAgeSum = m_LeadSum = 0;
             m_ResultAges = m_Leads = 0;
-            m_SampleMs = m_DetectMs = m_LandmarkMs = 0;
+            m_SampleMs = m_DetectMs = m_LandmarkMs = m_LookMs = m_BehindSum = 0;
+            m_Tries = m_Misses = m_Looks = m_LooksWithout = m_Seeds = m_Answers = 0;
             m_PresenceSum = 0f;
             m_NearestHand = float.PositiveInfinity;
             m_FarthestHand = 0f;

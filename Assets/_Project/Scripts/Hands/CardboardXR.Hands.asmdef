@@ -3,6 +3,7 @@
     "rootNamespace": "CardboardXR.Hands",
     "references": [
         "Unity.InferenceEngine",
+        "Unity.Burst",
         "Unity.XR.ARFoundation",
         "Unity.XR.ARSubsystems",
         "CardboardXR.Stereo",

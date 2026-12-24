@@ -60,6 +60,8 @@ namespace CardboardXR.Demos
         TMP_Text m_Hint;
         // Whether the hand and its pinches are seen, under the Controls settings.
         TMP_Text m_HandCheck;
+        // How often each hand model finds the hand and how far behind it runs, under that.
+        TMP_Text m_ModelCheck;
         // What's connected and how to connect it, under the Controllers settings.
         TMP_Text m_PadTitle;
         TMP_Text m_PadText;
@@ -99,6 +101,9 @@ namespace CardboardXR.Demos
                 ShowControllers(Controllers.Pads);
             if (m_HandCheck == null || !m_HandCheck.isActiveAndEnabled)
                 return;
+            var models = HandTracker.Summary.Length > 0 ? HandTracker.Summary : "Hold your hand up with 6DoF on";
+            if (m_ModelCheck.text != models)
+                m_ModelCheck.text = models;
             var pinched = Time.unscaledTime - PinchRouter.LastPinch < k_PinchShownSeconds;
             var text = pinched ? "Pinch!" : PinchInput.HandSeen ? "Hand in view" : "No hand in view";
             if (m_HandCheck.text == text)
@@ -193,22 +198,26 @@ namespace CardboardXR.Demos
             for (var i = 0; i < settings.Count; i++)
                 m_Rows.Add(BuildRow(group, settings[i], size.y / 2f - k_RowHeight / 2f - i * k_RowHeight));
             if (page == VisionPage.Controls)
-                BuildHandCheck(group, size.y / 2f - k_RowHeight / 2f - settings.Count * k_RowHeight);
+            {
+                var y = size.y / 2f - k_RowHeight / 2f - settings.Count * k_RowHeight;
+                m_HandCheck = BuildCheck(group, "Hand check", "No hand in view", y);
+                m_ModelCheck = BuildCheck(group, "Hand models", "", y - k_RowHeight);
+            }
             if (page == VisionPage.Controllers)
                 BuildControllers(group, size.y / 2f - settings.Count * k_RowHeight, (k_MaxRows - settings.Count) * k_RowHeight);
             return group;
         }
 
-        // A live row, for finding where to hold the hand and trying the sensitivity.
-        void BuildHandCheck(RectTransform page, float y)
+        // A live row: for finding where to hold the hand and trying the sensitivity, or comparing the hand
+        // models (HandTracker.Summary).
+        static TMP_Text BuildCheck(RectTransform page, string title, string text, float y)
         {
             var x = -k_RowsWidth / 2f;
-            M3.Text("Hand Check Title", page, "Hand check", M3Theme.Type.LabelLarge, new Vector2(x + k_TitleWidth / 2f, y),
+            M3.Text($"{title} Title", page, title, M3Theme.Type.LabelLarge, new Vector2(x + k_TitleWidth / 2f, y),
                 new Vector2(k_TitleWidth, k_RowHeight), alignment: TextAlignmentOptions.Left);
-            const float width = 240f;
-            m_HandCheck = M3.Text("Hand Check", page, "No hand in view", M3Theme.Type.LabelLarge,
-                new Vector2(x + k_TitleWidth + 8f + width / 2f, y), new Vector2(width, k_RowHeight), M3Theme.OnSurfaceVariant,
-                TextAlignmentOptions.Left);
+            const float width = k_RowsWidth - k_TitleWidth - 8f;
+            return M3.Text(title, page, text, M3Theme.Type.LabelLarge, new Vector2(x + k_TitleWidth + 8f + width / 2f, y),
+                new Vector2(width, k_RowHeight), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
         }
 
         void BuildControllers(RectTransform page, float top, float height)

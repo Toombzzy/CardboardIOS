@@ -222,6 +222,8 @@ namespace CardboardXR.Stereo
             "Raise it if the view trails your head, lower it if it overshoots", 0f, 100f, 5f, () => 30f,
             v => Number(v, "0") + " ms", "predictionMs");
 
+        public static readonly VisionSetting SecondHandModel = Toggle(VisionPage.Speed, "secondHandModel", "Second hand model",
+            "Apple's hand model helps follow your hand, with 6DoF on. Off keeps the phone cooler", true);
         public static readonly VisionSetting PinchCamera = Choice(VisionPage.Speed, "pinchCamera", "Pinch camera",
             "Images a second to look for pinches in, with 6DoF off. Lower keeps the phone cooler", new[] { 15f, 30f }, 30f,
             v => Number(v, "0") + "/s");

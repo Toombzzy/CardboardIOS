@@ -124,7 +124,7 @@ namespace CardboardXR.Stereo.Tests
                     pixels[p + 3] = 255;
                 }
             }
-            using var image = new NativeArray<byte>(pixels, Allocator.Temp);
+            using var image = new NativeArray<byte>(pixels, Allocator.TempJob);
             var output = new float[size * size * 3];
 
             var upright = new HandRegion { center = new Vector2(4f, 4f), size = size, rotation = 0f };
@@ -143,7 +143,7 @@ namespace CardboardXR.Stereo.Tests
             var pixels = new byte[4 * 2 * 4];
             for (var i = 0; i < 8; i++)
                 pixels[i * 4] = 200;
-            using var image = new NativeArray<byte>(pixels, Allocator.Temp);
+            using var image = new NativeArray<byte>(pixels, Allocator.TempJob);
             var output = new float[4 * 4 * 3];
 
             ImageSampler.SampleLetterbox(image, 4, 2, Letterbox.Fit(4, 2, 4), output);

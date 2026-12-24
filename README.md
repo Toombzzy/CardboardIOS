@@ -284,6 +284,9 @@ Code is in `Assets/_Project/Scripts`, one assembly per area:
   AR poses), passthrough, surfaces, anchors, frame timing and the session log
 - **Hands** — hand tracking with MediaPipe's BlazeHand models on Unity Inference Engine, placed in
   3D and fed to XR Hands and the XR Interaction Toolkit; on iOS, LiDAR depth teaches the hand's size
+  On iOS, Apple's hand pose model (the Vision framework) watches the same images beside it: it finds and
+  keeps the hand, moves it on sooner and has a say in pinches. *Second hand model* in the settings menu's
+  Speed page turns it off, and *Hand models* on the Controls page compares the two
 - **Interaction** — gaze pointing and highlighting
 - **UI** — a Material Design for XR kit (Material 3's baseline dark scheme, Roboto, Material
   Icons) sized in Android XR's dp, which every scene's UI is built from
