@@ -50,7 +50,12 @@ namespace CardboardXR.Demos
         public CoreState State => new(
             m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof, m_Passthrough.IsOn, m_HandTracker.enabled);
 
-        void Awake() => Instance = this;
+        void Awake()
+        {
+            Instance = this;
+            if (m_RoomScan != null)
+                gameObject.AddComponent<RoomScanPanel>().Initialize(this);
+        }
 
         void OnDestroy()
         {

@@ -26,11 +26,21 @@ namespace CardboardXR.Demos.MyRoom
             Debug.Log($"[MyRoom] Ready, {(core.Room.MeshId != null ? "with" : "without")} a scanned shape");
         }
 
-        public override void OnDemoExit(CoreServices core) => core.RoomMesh.ShowRoom = false;
+        public override void OnDemoExit(CoreServices core)
+        {
+            core.RoomScan.Cancel();
+            core.RoomMesh.ShowRoom = false;
+        }
 
         void Update()
         {
-            if (m_Core != null)
+            if (m_Core == null)
+                return;
+            // The scan has a panel of its own.
+            var scanning = m_Core.RoomScan.IsOpen;
+            if (m_Panel.gameObject.activeSelf == scanning)
+                m_Panel.gameObject.SetActive(!scanning);
+            if (!scanning)
                 UpdatePanel();
         }
 
@@ -71,7 +81,7 @@ namespace CardboardXR.Demos.MyRoom
         {
             m_Panel = WorldUi.Panel("My Room Panel", transform, new Vector2(440f, 208f), k_Distance);
             m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 36f), new Vector2(392f, 88f));
-            m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Tonal, new Vector2(0f, -56f), () => m_Core.RoomScan.Open(), "radar", 200f);
+            m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Tonal, new Vector2(0f, -56f), () => m_Core.RoomScan.Open(inViewer: true), "radar", 200f);
             WorldUi.PlaceInFront(m_Panel, m_Core.Head, k_Distance, -12f);
         }
     }

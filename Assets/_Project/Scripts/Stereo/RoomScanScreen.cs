@@ -5,10 +5,11 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Stereo
 {
-    // Scan my room, with the phone in the hand, out of the viewer: opened from the phone's gear menu
-    // (ViewerSetupController). The whole screen shows the room through the camera, which is the phone view in
-    // passthrough, while ARKit learns it, and Save keeps it (SavedRoom). With a room saved it first offers Rescan and
-    // Delete room. How the app was showing things before is put back on closing. Logs [Room].
+    // Scan my room. ARKit learns the room while it's seen in passthrough, and Save keeps it (SavedRoom). With a room
+    // saved it first offers Rescan and Delete room. How the app was showing things before is put back on closing.
+    //   Opened from the phone's gear menu (ViewerSetupController) it's for the phone in the hand: one view on the whole
+    // screen, with buttons to touch. Opened from an app in the viewer the picture stays as it was, for the lenses, since one
+    // view across both of them can't be looked at, and RoomScanPanel shows the words and buttons in the room. Logs [Room].
     public class RoomScanScreen : MonoBehaviour
     {
         const float k_ConfirmSeconds = 4f;
@@ -31,7 +32,7 @@ namespace CardboardXR.Stereo
 
         Step m_Step;
         GameObject m_Panel;
-        TMP_Text m_Status;
+        TMP_Text m_StatusText;
         GameObject m_ChooseRow;
         GameObject m_ScanRow;
         M3Button m_Delete;
@@ -48,10 +49,17 @@ namespace CardboardXR.Stereo
 
         public bool IsOpen => m_Step != Step.Closed;
 
+        // For RoomScanPanel: whether it's used in the viewer, what it says and which buttons it has.
+        public bool InViewer { get; private set; }
+        public string Status { get; private set; } = "";
+        public bool IsChoosing => m_Step == Step.Choose;
+        public bool CanSave { get; private set; }
+        public string DeleteLabel => m_ConfirmUntil > 0f ? "Delete for good?" : "Delete room";
+
         // Whether it was closed with a room just saved.
         public event System.Action<bool> Closed;
 
-        public void Open()
+        public void Open(bool inViewer = false)
         {
             if (IsOpen)
                 return;
@@ -61,9 +69,13 @@ namespace CardboardXR.Stereo
                 Closed?.Invoke(false);
                 return;
             }
-            Build();
+            InViewer = inViewer && !m_Rig.IsMono;
             m_Opening++;
-            m_Panel.SetActive(true);
+            if (!InViewer)
+            {
+                Build();
+                m_Panel.SetActive(true);
+            }
             if (m_Room.HasRoom)
                 Choose();
             else
@@ -75,10 +87,24 @@ namespace CardboardXR.Stereo
             m_Step = Step.Choose;
             StopConfirming();
             Show(choose: true);
-            m_Status.text = $"Your room was scanned on {m_Room.SavedAt.ToLocalTime():d MMMM}. Take the phone out of the viewer to scan it again.";
+            Say($"Your room was scanned on {m_Room.SavedAt.ToLocalTime():d MMMM}. Scanning it again replaces it.");
         }
 
-        void Scan()
+        void Say(string status)
+        {
+            Status = status;
+            if (!InViewer)
+                m_StatusText.text = status;
+        }
+
+        void AllowSave(bool allowed)
+        {
+            CanSave = allowed;
+            if (!InViewer)
+                m_Save.Interactable = allowed;
+        }
+
+        public void Scan()
         {
             m_Step = Step.Scanning;
             Show(choose: false);
@@ -86,7 +112,8 @@ namespace CardboardXR.Stereo
             m_WasSixDof = m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             m_WasPassthrough = m_Passthrough.IsOn;
             m_Room.BeginScan();
-            m_Rig.SetMono(true);
+            if (!InViewer)
+                m_Rig.SetMono(true);
             m_Fusion.SetMode(HeadPoseFusion.Mode.SixDof);
             m_Passthrough.Choose(true);
             m_MeshStarted = false;
@@ -110,17 +137,17 @@ namespace CardboardXR.Stereo
                 m_Scanner.Begin();
             }
             var mapping = m_Room.Mapping;
-            m_Status.text = RoomScanAdvice.Text(Stability.IsTracking, Stability.Reason, mapping, seconds);
-            m_Save.Interactable = RoomScanAdvice.CanSave(Stability.IsTracking, mapping, seconds);
+            Say(RoomScanAdvice.Text(Stability.IsTracking, Stability.Reason, mapping, seconds));
+            AllowSave(RoomScanAdvice.CanSave(Stability.IsTracking, mapping, seconds));
         }
 
-        async void Save()
+        public async void Save()
         {
-            if (m_Step != Step.Scanning)
+            if (m_Step != Step.Scanning || !CanSave)
                 return;
             m_Step = Step.Saving;
-            m_Save.Interactable = false;
-            m_Status.text = "Saving. Hold the phone still.";
+            AllowSave(false);
+            Say("Saving. Hold still.");
             var opening = m_Opening;
             var shape = await m_Scanner.Take();
             var saved = this != null && await m_Room.Save(shape);
@@ -130,7 +157,7 @@ namespace CardboardXR.Stereo
             {
                 m_Step = Step.Scanning;
                 m_Scanner.Resume();
-                m_Status.text = "That didn't save. Look around a little more, then try again.";
+                Say("That didn't save. Look around a little more, then try again.");
                 m_NextCheck = Time.unscaledTime + 3f;
                 return;
             }
@@ -138,12 +165,12 @@ namespace CardboardXR.Stereo
             m_Room.Say("Your room is saved on this phone. Walk around it in My Room");
         }
 
-        void Delete()
+        public void Delete()
         {
             if (m_ConfirmUntil <= 0f)
             {
                 m_ConfirmUntil = Time.unscaledTime + k_ConfirmSeconds;
-                m_Delete.Text = "Delete for good?";
+                LabelDelete();
                 return;
             }
             m_Room.Delete();
@@ -154,7 +181,19 @@ namespace CardboardXR.Stereo
         void StopConfirming()
         {
             m_ConfirmUntil = 0f;
-            m_Delete.Text = "Delete room";
+            LabelDelete();
+        }
+
+        void LabelDelete()
+        {
+            if (!InViewer)
+                m_Delete.Text = DeleteLabel;
+        }
+
+        public void Cancel()
+        {
+            if (IsOpen)
+                Close(false);
         }
 
         void Close(bool saved)
@@ -170,15 +209,19 @@ namespace CardboardXR.Stereo
                     m_Fusion.SetMode(HeadPoseFusion.Mode.ThreeDof);
             }
             m_Step = Step.Closed;
-            m_Panel.SetActive(false);
+            if (m_Panel != null)
+                m_Panel.SetActive(false);
             Closed?.Invoke(saved);
         }
 
         void Show(bool choose)
         {
-            m_ChooseRow.SetActive(choose);
-            m_ScanRow.SetActive(!choose);
-            m_Save.Interactable = false;
+            if (!InViewer)
+            {
+                m_ChooseRow.SetActive(choose);
+                m_ScanRow.SetActive(!choose);
+            }
+            AllowSave(false);
         }
 
         // A bar along the top saying what to do, and buttons along the bottom, over the picture. Nothing behind them can be
@@ -199,7 +242,7 @@ namespace CardboardXR.Stereo
 
             var top = ViewerSetupController.Frame("Top", root, new Vector2(0.5f, 1f), new Vector2(0f, -16f), new Vector2(620f, 64f));
             var bar = M3.Surface("Status Bar", top, Vector2.zero, new Vector2(620f, 64f), M3Theme.SurfaceContainerHigh, M3Theme.k_ShapeLarge);
-            m_Status = M3.Text("Status", bar.rectTransform, "", M3Theme.Type.BodyLarge, Vector2.zero, new Vector2(588f, 56f));
+            m_StatusText = M3.Text("Status", bar.rectTransform, "", M3Theme.Type.BodyLarge, Vector2.zero, new Vector2(588f, 56f));
 
             var chooseRow = ViewerSetupController.Frame("Choose", root, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(560f, 56f));
             M3.Button("Close", chooseRow, "Close", M3Button.Variant.Tonal, new Vector2(-190f, 0f), () => Close(false), "close", 170f);

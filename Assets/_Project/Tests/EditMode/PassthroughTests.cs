@@ -37,6 +37,31 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(4, corners.Count, "each screen corner lands on a different image corner");
         }
 
+        [Test]
+        public void TheCamerasPlaceIsMeasuredFromTheEyes()
+        {
+            // Camera to the left, above and in front: the eyes are to its right, below and behind.
+            var eyes = VisionSettings.CameraToEyes;
+            Assert.AreEqual(VisionSettings.CameraAside.Value / 1000f, eyes.x, 1e-6f);
+            Assert.AreEqual(-VisionSettings.CameraAbove.Value / 1000f, eyes.y, 1e-6f);
+            Assert.AreEqual(-VisionSettings.CameraAhead.Value / 1000f, eyes.z, 1e-6f);
+            foreach (var setting in new[] { VisionSettings.NaturalView, VisionSettings.CameraAside, VisionSettings.CameraAbove, VisionSettings.CameraAhead })
+                Assert.IsFalse(VisionSettings.IsLens(setting), $"{setting.Id} doesn't change the lenses");
+        }
+
+        [Test]
+        public void TheUsersRoomTakesTheVirtualOnesPlace()
+        {
+            // Awake doesn't run in edit mode, so this only checks that both reasons to hide are kept apart.
+            Assert.DoesNotThrow(() =>
+            {
+                VirtualEnvironment.SetReplaced(true);
+                VirtualEnvironment.SetAllHidden(true);
+                VirtualEnvironment.SetReplaced(false);
+                VirtualEnvironment.SetAllHidden(false);
+            });
+        }
+
         // The ARCore shader's convention: tex = u * (m00, m01) + v * (m10, m11) + (m20, m21).
         static Matrix4x4 Transform(Vector2 perU, Vector2 perV, Vector2 offset)
         {

@@ -46,6 +46,21 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void TheScannedRoomsOriginDoesAsWellAsAnAnchor()
+        {
+            // RoomAnchor gives AR's own origin once the scan is recognized. It never moves, and may be far from the eyes.
+            var right = new Pose(new Vector3(-3f, 0.1f, 4f), Quaternion.Euler(0f, -40f, 0f));
+            var room = new RoomReturn();
+            Run(room, right, Pose.identity, RoomReturn.k_SettleSeconds + 1f);
+            var left = new Pose(new Vector3(-2.8f, 0.1f, 4.1f), Quaternion.Euler(0f, -43f, 0f));
+            Run(room, left, Pose.identity, 0.1f);
+            Assert.IsTrue(room.IsReturning);
+            var back = Apply(room, left);
+            Assert.Less(Vector3.Distance(right.position, back.position), 1e-3f);
+            Assert.Less(Quaternion.Angle(right.rotation, back.rotation), 0.05f);
+        }
+
+        [Test]
         public void ARTurningItsOwnSpaceIsFollowedByTheAnchor()
         {
             var room = Settled(Pose.identity);

@@ -2,8 +2,8 @@ using UnityEngine;
 
 namespace CardboardXR.Demos.MyRoom
 {
-    // Scan My Room in the app library: opens the scan's screen (RoomScanScreen), which is used with the phone in the
-    // hand. With the room's shape saved it goes on to My Room, while the room is still recognized, and otherwise back to the lobby. Logs [ScanRoom].
+    // Scan My Room in the app library: opens the scan (RoomScanScreen), in the viewer or, in the phone view, with the phone
+    // in the hand. With the room's shape saved it goes on to My Room, while the room is still recognized, and otherwise back to the lobby. Logs [ScanRoom].
     public class ScanRoomDemo : Demo
     {
         // Its ID in the catalog (MyRoomSetup).
@@ -15,10 +15,17 @@ namespace CardboardXR.Demos.MyRoom
         {
             m_Core = core;
             core.RoomScan.Closed += OnClosed;
-            core.RoomScan.Open();
+            // By touch the hand isn't needed, and following it is most of the app's heat.
+            if (core.Rig.IsMono)
+                core.HandTracker.enabled = false;
+            core.RoomScan.Open(inViewer: true);
         }
 
-        public override void OnDemoExit(CoreServices core) => core.RoomScan.Closed -= OnClosed;
+        public override void OnDemoExit(CoreServices core)
+        {
+            core.RoomScan.Closed -= OnClosed;
+            core.RoomScan.Cancel();
+        }
 
         void OnClosed(bool saved)
         {

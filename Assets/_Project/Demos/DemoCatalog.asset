@@ -48,7 +48,7 @@ MonoBehaviour:
       KeepPlacedObjects: 0
   - Id: scan-room
     Title: Scan My Room
-    Description: Take the phone out of the viewer and walk around, to save your room on this phone.
+    Description: Look and walk around your room, in the viewer or with the phone in your hand, to save it on this phone.
     Tagline: Save your room on this phone
     Icon: radar
     Tint: {r: 0.3, g: 0.42, b: 0.62, a: 1}
@@ -56,7 +56,7 @@ MonoBehaviour:
     Requirements:
       SixDof: 2
       Passthrough: 2
-      Hands: 1
+      Hands: 2
       ScanSurfaces: 0
       KeepPlacedObjects: 0
   - Id: my-room

@@ -6,7 +6,10 @@ namespace CardboardXR.Stereo
 {
     // Keeps one AR anchor in the room, made where the head was once 6DoF was tracking well, for HeadPoseFusion
     // to go back by after AR jumps (RoomReturn). AnchorPlacer turns the ARAnchorManager on and off with 6DoF, and
-    // only the manager destroys anchors (see there). Put it on the XR Origin.
+    // only the manager destroys anchors (see there).
+    //   In the user's scanned room, once it's recognized, the scan itself is the anchor: AR's space is then the scan's own,
+    // so its origin is a fixed spot in the room, and going back by it keeps menus, screens and the room's shape
+    // together. An AR anchor is only as good as what AR has seen since the app started. Put it on the XR Origin.
     public class RoomAnchor : MonoBehaviour
     {
         // How long AR tracks before the anchor's made, and before trying again, in seconds.
@@ -16,14 +19,32 @@ namespace CardboardXR.Stereo
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ARAnchorManager m_Anchors;
 
+        SavedRoom m_Room;
+        bool m_ByScan;
         ARAnchor m_Anchor;
         bool m_Adding;
         float m_TrackedFor;
         float m_NextTry;
 
+        void Awake() => TryGetComponent(out m_Room);
+
         void Update()
         {
             m_TrackedFor = m_Fusion.IsArTracking && Stability.IsTracking ? m_TrackedFor + Time.unscaledDeltaTime : 0f;
+            // Through a moment's lost tracking it stays the anchor, but isn't gone by.
+            var byScan = m_Room != null && !m_Room.IsScanning && m_Room.State == RoomState.Recognized && (m_ByScan || m_Room.IsKnown);
+            if (byScan != m_ByScan)
+            {
+                // Another spot, which is right where it is now.
+                m_ByScan = byScan;
+                m_Fusion.ForgetRoomAnchor();
+                Debug.Log(byScan ? "[Pose] The scanned room is the anchor now" : "[Pose] The scanned room is no longer the anchor");
+            }
+            if (byScan)
+            {
+                m_Fusion.SetRoomAnchor(Pose.identity, Stability.IsTracking);
+                return;
+            }
             if (m_Anchor == null)
             {
                 m_Fusion.ForgetRoomAnchor();

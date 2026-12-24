@@ -7,7 +7,7 @@ namespace CardboardXR.Stereo
     // The saved room's shape, put where the room is. Once the room is recognized (SavedRoom) the shape is in the same axes
     // as AR's, so under the XR Origin it lines up by itself. Things then collide with the real furniture and walls, and, if
     // the user wants (Hide behind furniture), passthrough hides what's behind them. The My Room app shows it as a place
-    // to walk in (ShowRoom); there it also works unrecognized, standing around the user, but not lined up.
+    // to walk in (ShowRoom), and the lobby as its own walls once it's recognized (StandIn); in My Room it also works unrecognized, standing around the user, but not lined up.
     //   It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
     public class RoomMeshView : MonoBehaviour
     {
@@ -37,6 +37,9 @@ namespace CardboardXR.Stereo
         // Shows it, for the My Room app.
         public bool ShowRoom { get; set; }
 
+        // Shows it instead of the lobby's own room, wherever the user really is in theirs.
+        public bool StandIn { get; set; }
+
         public bool IsReady => m_Object != null;
         // Whether it stands exactly on the real room.
         public bool IsLinedUp => m_IsLinedUp;
@@ -51,6 +54,8 @@ namespace CardboardXR.Stereo
                 m_IsLinedUp = false;
             else if (m_Room.IsKnown)
                 m_IsLinedUp = true;
+            var standIn = StandIn && !ShowRoom && m_IsLinedUp && m_Object != null && VisionSettings.RoomInLobby.On;
+            VirtualEnvironment.SetReplaced(standIn);
             if (m_Object == null)
                 return;
 
@@ -73,11 +78,11 @@ namespace CardboardXR.Stereo
                 m_IsAround = false;
             }
             var hide = m_IsLinedUp && !ShowRoom && VisionSettings.HideBehind.On && m_Passthrough.IsOn;
-            var material = ShowRoom ? m_RoomMaterial : m_HideMaterial;
+            var material = ShowRoom || standIn && !m_Passthrough.IsOn ? m_RoomMaterial : m_HideMaterial;
             if (m_Renderer.sharedMaterial != material)
                 m_Renderer.sharedMaterial = material;
             // In passthrough the real room can be seen.
-            m_Renderer.enabled = ShowRoom ? !m_Passthrough.IsOn && (m_IsLinedUp || m_IsAround) : hide;
+            m_Renderer.enabled = ShowRoom ? !m_Passthrough.IsOn && (m_IsLinedUp || m_IsAround) : hide || standIn && !m_Passthrough.IsOn;
             m_Collider.enabled = m_IsLinedUp || ShowRoom && m_IsAround;
         }
 
@@ -170,6 +175,7 @@ namespace CardboardXR.Stereo
         void OnDestroy()
         {
             m_Loading++;
+            VirtualEnvironment.SetReplaced(false);
             Unload();
         }
     }
