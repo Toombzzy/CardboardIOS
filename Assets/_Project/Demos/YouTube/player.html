@@ -510,6 +510,12 @@ function handAtRoom() {
   const far = Math.hypot(...r);
   return { yaw: Math.atan2(-r[0], -r[2]), pitch: Math.asin(r[1] / far), far, at: r };
 }
+// Whether the hand is behind the screen, for someone who has walked right up to it.
+function handBehind() {
+  if (!hand) return false;
+  const tip = turnBy(headFromScreen(), [hand[24], hand[25], -hand[26]]);
+  return eyeFromScreen()[2] + tip[2] < -FAR;
+}
 function tellGrabbed(was) {
   const turned = Math.hypot(moved.yaw - was.moved.yaw, moved.pitch - was.moved.pitch) / RAD;
   tellMoved("move", `a pinch held ${((performance.now() - was.since) / 1000).toFixed(1)} s, by ${turned.toFixed(0)} deg, size ${was.size.toFixed(0)} to ${cfg.size.toFixed(0)}`);
@@ -561,7 +567,7 @@ function frameSolo(now) {
     head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: !begun ? "Loading your video" : now < noticeUntil ? notice : "",
     eye: eyeFromScreen(), seat: mul(rotY(-moved.yaw), head), seatEye: turnBy(rotY(-moved.yaw), eyeInRoom()), theatre, clear,
     dotFar: Math.min(20, Math.max(0.3, gazeFar(headFromScreen(), eyeFromScreen()) ?? FAR)),
-    dot: menu && focus === null, seen: handSeen, hand: native.showHand ? hand : null, pinching: handPinching, panelAt: panelAt(),
+    dot: menu && focus === null, seen: handSeen, hand: native.showHand && !handBehind() ? hand : null, pinching: handPinching, panelAt: panelAt(),
     panel: !menu ? null : { ...PANEL, time: Math.floor(time), length, looked: g.on, along: Math.round(g.along * 200) / 200,
       buttons: soloButtons() },
   } }, "*");

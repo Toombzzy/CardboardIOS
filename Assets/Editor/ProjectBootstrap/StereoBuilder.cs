@@ -46,6 +46,7 @@ namespace ProjectBootstrap
         const string RoomMemoryShaderPath = "Assets/_Project/Shaders/RoomMemory.shader";
         const string RoomMemoryPaintShaderPath = "Assets/_Project/Shaders/RoomMemoryPaint.shader";
         const string ShadowCatcherShaderPath = "Assets/_Project/Shaders/ShadowCatcher.shader";
+        const string HandMaskShaderPath = "Assets/_Project/Shaders/HandMask.shader";
         const string LitShaderName = "Universal Render Pipeline/Simple Lit";
         // Shadows only matter near the user, on the surfaces in reach; a short distance keeps the
         // shadow map's texels small.
@@ -592,6 +593,15 @@ namespace ProjectBootstrap
             serializedView.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
             serializedView.FindProperty("m_Material").objectReferenceValue = CreateMaterial("Hand Joint", unlit, Color.white, null);
             serializedView.ApplyModifiedPropertiesWithoutUndo();
+
+            // The hand in front of menus that are farther away than it.
+            var inFront = new SerializedObject(origin.AddComponent<HandInFront>());
+            inFront.FindProperty("m_Tracker").objectReferenceValue = tracker;
+            inFront.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
+            inFront.FindProperty("m_DrawnHand").objectReferenceValue = view;
+            inFront.FindProperty("m_MaskMaterial").objectReferenceValue = SaveAsset(
+                new Material(AssetDatabase.LoadAssetAtPath<Shader>(HandMaskShaderPath)) { name = "Hand Mask" }, $"{GeneratedFolder}/Hand Mask.mat");
+            inFront.ApplyModifiedPropertiesWithoutUndo();
 
             // Pinch-to-click in 3DoF from a plain camera feed, which PinchInput runs whenever in 3DoF.
             var pinchSensor = origin.AddComponent<PinchSensor>();

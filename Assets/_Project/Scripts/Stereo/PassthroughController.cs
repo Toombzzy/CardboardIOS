@@ -39,6 +39,11 @@ namespace CardboardXR.Stereo
         static readonly int k_SpreadId = Shader.PropertyToID("_Spread");
         static readonly int k_RealDepthId = Shader.PropertyToID("_RealDepth");
         static readonly int k_FlatDistanceId = Shader.PropertyToID("_FlatDistance");
+        static readonly int k_ImageToWorldId = Shader.PropertyToID("_ImageToWorld");
+        static readonly int k_WorldToImageId = Shader.PropertyToID("_WorldToImage");
+        static readonly int k_ImageFrustumId = Shader.PropertyToID("_ImageFrustum");
+        static readonly int k_ImageSpreadId = Shader.PropertyToID("_ImageSpread");
+        static readonly int k_ImageDistanceId = Shader.PropertyToID("_ImageDistance");
         static readonly int k_ZWriteId = Shader.PropertyToID("_DepthWrite");
         static readonly int k_ZTestId = Shader.PropertyToID("_DepthTest");
         // The grid's cells across and down, finer than which the depth sensor doesn't see.
@@ -258,6 +263,17 @@ namespace CardboardXR.Stereo
                 Application.platform != RuntimePlatform.IPhonePlayer || !m_Occlusion.TryGetEnvironmentDepthTexture(out var depth) || depth == null)
                 return;
             ShowDepth(depth, widened);
+        }
+
+        // Tells a HandMask material where the image shows things.
+        public void DescribeImage(Material material)
+        {
+            var toWorld = Matrix4x4.TRS(m_ArCamera.transform.position, m_ArCamera.transform.rotation, Vector3.one);
+            material.SetMatrix(k_ImageToWorldId, toWorld);
+            material.SetMatrix(k_WorldToImageId, toWorld.inverse);
+            material.SetVector(k_ImageFrustumId, new Vector4(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y));
+            material.SetFloat(k_ImageSpreadId, VisionSettings.LiveView.Value / 100f - 1f);
+            material.SetFloat(k_ImageDistanceId, m_RealDepth ? 0f : m_ShownDistance);
         }
 
         // Pushes the image out to a depth map, in meters along the camera's axis, which this transform takes

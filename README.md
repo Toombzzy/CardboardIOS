@@ -159,6 +159,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   passthrough, hands) and leaving puts back what you had.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
+  Your hand shows in front of menus and screens farther away than it: your real one in passthrough, cut out
+  around its tracked joints, and the drawn one in VR.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
   watches for pinches, from a plain camera feed, and slows down while no hand is in view.
   Every pinch goes through one order (`PinchRouter`): the palm's settings gear, then a button under
