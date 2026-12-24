@@ -311,6 +311,13 @@ namespace ProjectBootstrap
             BuildRoomMemory(passthrough, head.transform, arCamera, memoryShader, memoryPaintShader);
             BuildLighting(origin, fusion, passthrough, arCamera);
             BuildDemos(demosObject, demos, catalog, fusion, rig, passthrough, boundary, origin, settings);
+            // The settings panel stays where it's opened, instead of following the head's turns.
+            var placement = new SerializedObject(demosObject.AddComponent<SettingsPlacement>());
+            placement.FindProperty("m_Core").objectReferenceValue = demosObject.GetComponent<CoreServices>();
+            placement.FindProperty("m_Panel").objectReferenceValue = panel;
+            placement.FindProperty("m_Library").objectReferenceValue = panel.Find("App Library");
+            placement.FindProperty("m_Menu").objectReferenceValue = panel.Find("Settings Menu");
+            placement.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, CoreScene);
             return catalog;

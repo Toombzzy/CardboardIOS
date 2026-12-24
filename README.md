@@ -185,8 +185,9 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   through the door behind; walk back through to return. It's in passthrough, so all of it is flat.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
-  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It follows
-  you lazily as you turn; the *X* below it closes it. Look at a button and tap the screen, or
+  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It stays
+  where it opened when you turn, and comes along when you walk. To move it, or any other panel, look at an
+  empty part of it, pinch and drag. The *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
 - **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: focal length, lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how

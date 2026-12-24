@@ -1,0 +1,99 @@
+using CardboardXR.Hands;
+using CardboardXR.Stereo;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace CardboardXR.Demos
+{
+    // Lets a pinch carry a panel: look at a part of it that isn't a button, pinch and move. In 6DoF it goes with
+    // the hand; in 3DoF, where only the pinch itself is seen, with the gaze. It stays where it's let go.
+    //   It watches for the pinch rather than taking its events: a panel that handled presses would take them from
+    // the controls on it that only handle clicks, such as sliders. It runs right after HandInteractorRig, so it
+    // sees the gaze that PinchRouter went by. WorldUi.Panel adds one to every panel.
+    [DefaultExecutionOrder(-105)]
+    public class PanelGrab : MonoBehaviour
+    {
+        PinchSensor m_Sensor;
+        bool m_WasPinching;
+        Vector3 m_Start;
+        Quaternion m_StartRotation;
+        bool m_Carried;
+
+        public PanelPlace Place { get; } = new();
+
+        // Whether something else puts the panel at Place, rather than this moving it.
+        public bool PlacedByOwner { get; set; }
+
+        // A pinch already under way when it's shown isn't for it.
+        void OnEnable() => m_WasPinching = true;
+
+        void OnDisable()
+        {
+            if (CoreServices.Instance != null)
+                Place.LetGo(CoreServices.Instance.Head.position);
+        }
+
+        void Update()
+        {
+            var core = CoreServices.Instance;
+            if (core == null)
+                return;
+            var sixDof = core.Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
+            var pinching = IsPinching(core, sixDof);
+            var began = pinching && !m_WasPinching;
+            m_WasPinching = pinching;
+            var head = core.Head;
+            if (began && CanGrab(core))
+            {
+                if (!PlacedByOwner)
+                    Place.Put(head.position, transform.position, 0f);
+                m_Start = transform.position;
+                m_StartRotation = transform.rotation;
+                m_Carried = false;
+                Place.Grab(head.position, Hand(core, sixDof));
+            }
+            if (!Place.IsHeld)
+                return;
+            if (!pinching)
+            {
+                Place.LetGo(head.position);
+                if (m_Carried)
+                    Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(m_Start, transform.position), $"{name} carried with a pinch");
+                return;
+            }
+            Place.Carry(head.position, Hand(core, sixDof), Time.unscaledDeltaTime);
+            m_Carried |= Place.IsCarried;
+            if (Place.IsCarried && !PlacedByOwner)
+                transform.SetPositionAndRotation(Place.Point, Quaternion.Euler(0f, Place.Facing, 0f) * m_StartRotation);
+        }
+
+        bool IsPinching(CoreServices core, bool sixDof)
+        {
+            if (sixDof)
+                return core.HandRig != null && core.HandRig.isActiveAndEnabled && core.HandRig.IsPinching;
+            if (m_Sensor == null && core.PinchInput != null)
+                m_Sensor = core.PinchInput.GetComponent<PinchSensor>();
+            return m_Sensor != null && m_Sensor.isActiveAndEnabled && m_Sensor.IsPinched;
+        }
+
+        bool CanGrab(CoreServices core)
+        {
+            // While the settings panel is open, only it takes pinches.
+            if (core.Settings != null && core.Settings.IsOpen && !PlacedByOwner)
+                return false;
+            if (core.HandRig != null && core.HandRig.HasGrabTarget)
+                return false;
+            return IsEmptyPart(core.Gaze.PinchTarget, transform);
+        }
+
+        // Whether target is on the panel and does nothing itself. Public, for testing.
+        public static bool IsEmptyPart(GameObject target, Transform panel) =>
+            target != null && target.transform.IsChildOf(panel) && !PinchRouter.IsButton(target) &&
+            ExecuteEvents.GetEventHandler<IPointerClickHandler>(target) == null;
+
+        // From the head: the fingertips, or half a meter along the gaze.
+        static Vector3 Hand(CoreServices core, bool sixDof) => sixDof
+            ? core.HandTracker.PinchPoint - core.Head.position
+            : core.Head.forward * 0.5f;
+    }
+}

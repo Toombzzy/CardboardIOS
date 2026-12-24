@@ -15,13 +15,12 @@ namespace CardboardXR.Demos
     // for the whole scan felt like the app not opening. So demos mostly start with
     // tracking running and the floor and tables known. Then, and on every later visit, the settings
     // panel opens with the app library showing. Hand tracking pauses for the scan's first seconds
-    // (RoomBoundary.PausesHands), so the panel's button may need a screen tap at first. The panel follows the head lazily, as the user looks
-    // around. Lives in the Core scene. Logs [Demos].
+    // (RoomBoundary.PausesHands), so the panel's button may need a screen tap at first. The panel stays where it appeared as the user looks
+    // around, and comes along if they walk (PanelPlace). Lives in the Core scene. Logs [Demos].
     public class LobbyFlow : MonoBehaviour
     {
         const float k_Distance = 1.5f;
         const float k_Pitch = -6f;
-        const float k_DeadZone = 35f;
         // The apps don't wait longer than this for the scan, in seconds; it goes on behind them.
         const float k_MaxWaitSeconds = 12f;
 
@@ -33,9 +32,8 @@ namespace CardboardXR.Demos
         RectTransform m_Panel;
         TMP_Text m_Status;
         M3Button m_Button;
-        float m_Yaw;
-        bool m_Following;
-        float m_YawSpeed;
+        PanelGrab m_Grab;
+        int m_RecenteredFrame;
 
         void Awake() => m_Core.Demos.Loaded += OnLoaded;
 
@@ -68,9 +66,8 @@ namespace CardboardXR.Demos
             var boundary = m_Core.Boundary;
             boundary.ScanRoom();
             Build();
-            m_Yaw = HeadYaw();
-            m_Following = false;
-            m_YawSpeed = 0f;
+            PutInFront();
+            PlacePanel();
             M3Fade.Show(m_Panel.gameObject);
             var started = Time.unscaledTime;
             var tracked = false;
@@ -126,19 +123,25 @@ namespace CardboardXR.Demos
             if (m_Button.Text != label)
                 m_Button.Text = label;
 
-            // Lazily in front of the head, as the user looks around the room.
-            m_Yaw = SettingsSummoner.FollowYaw(m_Yaw, HeadYaw(), k_DeadZone, ref m_Following, ref m_YawSpeed, Time.unscaledDeltaTime);
-            var head = m_Core.Head.position;
-            var direction = Quaternion.Euler(-k_Pitch, m_Yaw, 0f) * Vector3.forward;
-            var position = head + direction * k_Distance;
-            m_Panel.SetPositionAndRotation(position, Quaternion.LookRotation(direction, Vector3.up));
+            // Tracking starting recenters the view, which would leave the panel behind.
+            if (m_Core.Fusion.RecenteredFrame != m_RecenteredFrame)
+                PutInFront();
+            m_Grab.Place.Walk(m_Core.Head.position, HeadYaw(), Time.unscaledDeltaTime);
+            PlacePanel();
         }
 
-        float HeadYaw()
+        void PutInFront()
         {
-            var flat = Vector3.ProjectOnPlane(m_Core.Head.forward, Vector3.up);
-            return flat.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(flat.normalized).eulerAngles.y : m_Yaw;
+            m_RecenteredFrame = m_Core.Fusion.RecenteredFrame;
+            var head = m_Core.Head.position;
+            var yaw = HeadYaw();
+            m_Grab.Place.Put(head, head + Quaternion.Euler(-k_Pitch, yaw, 0f) * Vector3.forward * k_Distance, yaw);
         }
+
+        void PlacePanel() =>
+            m_Panel.SetPositionAndRotation(m_Grab.Place.Point, Quaternion.Euler(-k_Pitch, m_Grab.Place.Facing, 0f));
+
+        float HeadYaw() => PanelPlace.HeadYaw(m_Core.Head, m_Grab.Place.Facing);
 
         // A small Material panel: what to do, what's been found, and Skip (Done once there's a floor).
         void Build()
@@ -146,6 +149,8 @@ namespace CardboardXR.Demos
             if (m_Panel != null)
                 return;
             m_Panel = WorldUi.Panel("Room Scan", transform, new Vector2(440f, 196f), k_Distance);
+            m_Grab = m_Panel.GetComponent<PanelGrab>();
+            m_Grab.PlacedByOwner = true;
             M3.Icon("Icon", m_Panel, "radar", 24f, new Vector2(-196f + 12f, 62f), M3Theme.Primary);
             M3.Text("Title", m_Panel, "Scanning your room", M3Theme.Type.TitleLarge, new Vector2(16f, 62f), new Vector2(360f, 30f),
                 alignment: TextAlignmentOptions.Left);

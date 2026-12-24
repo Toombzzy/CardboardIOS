@@ -6,8 +6,8 @@ using UnityEngine;
 namespace CardboardXR.Demos
 {
     // Helpers for demos that build their panels at runtime with the Material kit (CardboardXR.UI.M3):
-    // a panel the gaze pointer works (look, then pinch or tap the screen), laid out in dp, and where
-    // to put it.
+    // a panel the gaze pointer works (look, then pinch or tap the screen), laid out in dp, that a pinch
+    // can carry (PanelGrab), and where to put it.
     public static class WorldUi
     {
         // A Material panel the gaze works, laid out in dp at its distance (see M3Canvas): a rounded surface
@@ -17,6 +17,7 @@ namespace CardboardXR.Demos
         {
             var panel = M3.Canvas(name, parent, sizeDp, distance, color ?? M3Theme.SurfaceContainer, radius);
             panel.gameObject.AddComponent<GazeCanvas>();
+            panel.gameObject.AddComponent<PanelGrab>();
             return panel;
         }
 

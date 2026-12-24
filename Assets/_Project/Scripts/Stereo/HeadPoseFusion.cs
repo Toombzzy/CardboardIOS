@@ -140,6 +140,10 @@ namespace CardboardXR.Stereo
         // (PinchSensor) must let go of it before the AR session starts.
         public event System.Action<Mode> ModeChanging;
 
+        // The last frame when the view was turned and moved to face straight ahead, for panels to be put in front
+        // of it again. In 3DoF the head has turned by the frame after.
+        public int RecenteredFrame { get; private set; }
+
         // Whether ARCore is tracking the phone in 6DoF right now.
         public bool IsArTracking => m_Mode == Mode.SixDof && m_Tracking;
 
@@ -239,6 +243,7 @@ namespace CardboardXR.Stereo
             {
                 transform.localPosition = Vector3.zero;
                 m_Tracker.Recenter();
+                RecenteredFrame = Time.frameCount;
             }
 
             if (m_ModeToggle != null)
@@ -254,7 +259,10 @@ namespace CardboardXR.Stereo
         {
             Stability.Report(StabilityEvent.Recentered, 0f, "the view");
             if (m_Mode == Mode.ThreeDof)
+            {
                 m_Tracker.Recenter();
+                RecenteredFrame = Time.frameCount;
+            }
             else
                 m_RecenterPending = true;
         }
@@ -314,6 +322,7 @@ namespace CardboardXR.Stereo
                 m_RecenterPending = false;
                 m_RecenterRotation = Quaternion.Euler(0f, -rotation.eulerAngles.y, 0f);
                 m_RecenterPivot = new Vector3(eyes.x, 0f, eyes.z);
+                RecenteredFrame = Time.frameCount;
             }
 
             UpdateHeightOffset();
