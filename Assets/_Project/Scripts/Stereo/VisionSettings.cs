@@ -245,6 +245,8 @@ namespace CardboardXR.Stereo
             "How long to hold a screen tap before the view recenters", 0.5f, 3f, 0.25f, () => 1f, v => Number(v, "0.##") + " s");
 
         // Room, with how steady the view has been below them (VisionPanel).
+        public static readonly VisionSetting SteadyStill = Toggle(VisionPage.Room, "steadyStill", "Steady when still",
+            "With 6DoF on, holds the view while your head is still. Moving always shows in full", true);
         public static readonly VisionSetting WallWarning = Choice(VisionPage.Room, "wallWarning", "Wall warning",
             "In VR, shows real surfaces when you get this close to them", new[] { 0f, 50f, 75f, 100f, 150f, 200f }, 0f,
             v => v < 0.5f ? "Off" : Number(v / 100f, "0.##") + " m", "boundaryCm");

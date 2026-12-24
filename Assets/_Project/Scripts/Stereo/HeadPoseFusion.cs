@@ -15,7 +15,8 @@ namespace CardboardXR.Stereo
     // while its position slides or jumps, or turns its whole space when it relocalizes. In each case
     // the view holds or carries on from where it is, never jumping: ARCore's positions are offset to
     // meet the eyes and the filter restarts there at rest ("re-anchoring"). A position estimate that
-    // runs away faster than anyone moves in a room is re-anchored too. The "dof" launch option (3 or
+    // runs away faster than anyone moves in a room is re-anchored too. While the motion sensors say the
+    // head is still, the view is held where it is, whatever ARCore's position does (StillHold). The "dof" launch option (3 or
     // 6) picks the starting mode.
     [DefaultExecutionOrder(-90)]
     public class HeadPoseFusion : MonoBehaviour
@@ -47,8 +48,14 @@ namespace CardboardXR.Stereo
         // shown as a step; one larger than k_MaxEase meters isn't a correction.
         const float k_EaseSeconds = 0.06f;
         const float k_MaxEase = 0.1f;
-        // How fast the world rises or falls to meet a newly detected floor.
+        // How fast the world rises or falls to meet the floor when it's first detected. After that it only
+        // moves as fast as the head's own movement hides (HiddenCorrection): when ARCore jumped up or down, the
+        // whole view once glided after it.
         const float k_FloorEaseMetersPerSecond = 0.5f;
+        const float k_FloorMet = 0.005f;
+        // While the head is still, following ARCore's heading may turn the view at most this fast, in degrees
+        // a second: enough for the gyroscope's drift.
+        const float k_StillTurnDegreesPerSecond = 0.2f;
 
         [SerializeField] GyroHeadTracker m_Tracker;
         [SerializeField] ArPoseSource m_ArPose;
@@ -65,6 +72,17 @@ namespace CardboardXR.Stereo
 
         readonly PositionFilter m_Filter = new();
         readonly YawAligner m_Yaw = new();
+        readonly StillnessDetector m_Stillness = new();
+        readonly StillHold m_Hold = new();
+        // The tracker's rotation last frame, and how fast the head turns, in radians a second.
+        Quaternion m_LastTracked = Quaternion.identity;
+        long m_LastTrackedNs;
+        float m_Turn;
+        // The heading correction the view last had.
+        Quaternion m_ShownCorrection = Quaternion.identity;
+        long m_ShownCorrectionNs;
+        bool m_HasShownCorrection;
+        bool m_HasMetFloor;
         // Learns the gyroscope bias behind the heading drift; kept across modes, since it applies in
         // 3DoF too.
         readonly GyroDriftEstimator m_Drift = new();
@@ -128,10 +146,16 @@ namespace CardboardXR.Stereo
         // Where ARCore's session space sits in the world, for placing what ARCore detects, such as
         // planes.
         public Pose SessionToWorld => new(
-            m_RecenterRotation * (m_ArOffset - m_RecenterPivot) + Vector3.up * m_HeightOffset, m_RecenterRotation);
+            m_RecenterRotation * (Offset - m_RecenterPivot) + Vector3.up * m_HeightOffset, m_RecenterRotation);
 
         // The eyes' position in ARCore's session space.
-        public Vector3 EyesInSession => m_LastEyes - m_ArOffset;
+        public Vector3 EyesInSession => m_LastEyes - Offset;
+
+        // What ARCore's positions are moved by to where the view is.
+        Vector3 Offset => m_ArOffset + ToVector3(m_Hold.Offset);
+
+        // Whether the view is being held because the head is still.
+        public bool IsHeld => m_Mode == Mode.SixDof && m_Hold.IsHolding;
 
         // Puts the eyes at the AR camera instead of the viewer's eyes, for passthrough: the camera
         // image is then seen from where it was taken, so near things in it line up with the virtual
@@ -200,6 +224,12 @@ namespace CardboardXR.Stereo
             m_LastEyes = Vector3.zero;
             m_Ease = Vector3.zero;
             m_HasAnchored = false;
+            m_Stillness.Reset();
+            m_Hold.Reset();
+            m_LastTrackedNs = 0;
+            m_Turn = 0f;
+            m_HasShownCorrection = false;
+            m_HasMetFloor = false;
             m_RecenterRotation = Quaternion.identity;
             m_RecenterPivot = Vector3.zero;
             m_RecenterPending = sixDof;
@@ -243,6 +273,7 @@ namespace CardboardXR.Stereo
 
             var nowNs = m_Tracker.NowNs;
             RideOutHitch(nowNs);
+            MeasureTurn(trackerRotation, nowNs);
             var predictNs = nowNs + (long)(m_Tracker.PredictionSeconds * 1e9);
             var wasTracking = m_Tracking && m_Filter.IsInitialized;
             var expected = wasTracking ? ToVector3(m_Filter.PredictPosition(predictNs)) : Vector3.zero;
@@ -254,6 +285,7 @@ namespace CardboardXR.Stereo
 
             m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f : 0f,
                 Time.unscaledDeltaTime / Mathf.Max(0.01f, m_EyeShiftSeconds));
+            HoldHeading(nowNs);
             var rotation = Correction * trackerRotation;
             var eyes = m_LastEyes;
             if (m_Tracking && m_Filter.IsInitialized)
@@ -270,7 +302,9 @@ namespace CardboardXR.Stereo
                 }
                 else
                 {
-                    eyes = ToVector3(m_Filter.PredictPosition(predictNs)) + m_Ease + rotation * CameraToEyes;
+                    var camera = ToVector3(m_Filter.PredictPosition(predictNs)) + m_Ease;
+                    m_Hold.Update(nowNs, ToVector3d(camera), IsStill);
+                    eyes = camera + ToVector3(m_Hold.Offset) + rotation * CameraToEyes;
                     m_LastEyes = eyes;
                 }
             }
@@ -301,6 +335,51 @@ namespace CardboardXR.Stereo
             m_LastArArrivalNs = nowNs;
         }
 
+        // Whether the head is still, by the sensors, and the user wants the view held then.
+        bool IsStill => VisionSettings.SteadyStill.On && m_Stillness.IsStill;
+
+        // In radians. Quaternion.Angle calls anything under about 0.16 degrees 0, which at 60 frames a second is
+        // a turn of 10 degrees a second.
+        public static float AngleBetween(Quaternion a, Quaternion b)
+        {
+            var turn = Quaternion.Inverse(a) * b;
+            return 2f * Mathf.Asin(Mathf.Min(1f, new Vector3(turn.x, turn.y, turn.z).magnitude));
+        }
+
+        void MeasureTurn(Quaternion tracked, long nowNs)
+        {
+            var seconds = (nowNs - m_LastTrackedNs) * 1e-9f;
+            // Twice a frame, the second time with only a sample or two more.
+            if (m_LastTrackedNs != 0 && seconds < 0.004f)
+                return;
+            if (m_LastTrackedNs != 0)
+            {
+                m_Turn = AngleBetween(m_LastTracked, tracked) / seconds;
+                m_Stillness.AddTurn(nowNs, m_Turn);
+            }
+            m_LastTracked = tracked;
+            m_LastTrackedNs = nowNs;
+        }
+
+        // A turn of ARCore's own space, too small to count as a jump, is followed over a few seconds, which
+        // turned the view while the head was still. What's more than the gyroscope's drift would need is
+        // taken out of the recentering instead.
+        void HoldHeading(long nowNs)
+        {
+            var correction = Correction;
+            if (m_HasShownCorrection && IsStill)
+            {
+                var turned = Mathf.DeltaAngle(0f, (correction * Quaternion.Inverse(m_ShownCorrection)).eulerAngles.y);
+                var most = k_StillTurnDegreesPerSecond * Mathf.Min((nowNs - m_ShownCorrectionNs) * 1e-9f, 0.1f);
+                var over = turned - Mathf.Clamp(turned, -most, most);
+                if (over != 0f)
+                    TurnRecentering(Quaternion.Euler(0f, -over, 0f));
+            }
+            m_ShownCorrection = correction;
+            m_ShownCorrectionNs = nowNs;
+            m_HasShownCorrection = true;
+        }
+
         void FadeEase()
         {
             var now = Time.unscaledTime;
@@ -309,14 +388,19 @@ namespace CardboardXR.Stereo
         }
 
         // Eases toward lining the detected floor up with the virtual one. Positions carry
-        // m_ArOffset, so the floor does too.
+        // Offset, so the floor does too.
         void UpdateHeightOffset()
         {
             var now = Time.unscaledTime;
             var seconds = Mathf.Min(now - m_LastHeightTime, 0.1f);
             m_LastHeightTime = now;
-            var target = m_HasFloor ? m_VirtualFloorHeight - (m_FloorHeight + m_ArOffset.y) : 0f;
-            m_HeightOffset = Mathf.MoveTowards(m_HeightOffset, target, k_FloorEaseMetersPerSecond * seconds);
+            var target = m_HasFloor ? m_VirtualFloorHeight - (m_FloorHeight + Offset.y) : 0f;
+            var speed = k_FloorEaseMetersPerSecond;
+            if (m_HasMetFloor)
+                speed = (float)HiddenCorrection.Speed(m_Tracking ? m_Filter.Velocity.Length : 0, m_Turn);
+            m_HeightOffset = Mathf.MoveTowards(m_HeightOffset, target, speed * seconds);
+            if (m_HasFloor && Mathf.Abs(m_HeightOffset - target) < k_FloorMet)
+                m_HasMetFloor = true;
         }
 
         void ConsumeArPose(long nowNs)
@@ -376,8 +460,9 @@ namespace CardboardXR.Stereo
         {
             m_Anchors++;
             m_Ease = Vector3.zero;
+            m_Hold.Release();
             var before = m_ArOffset;
-            m_ArOffset = m_LastEyes - (sample.position + sample.rotation * CameraToEyes);
+            m_ArOffset = m_LastEyes - ToVector3(m_Hold.Offset) - (sample.position + sample.rotation * CameraToEyes);
             if (m_HasAnchored)
                 Stability.Report(StabilityEvent.Reanchor, (m_ArOffset - before).magnitude, "the view held while AR's space moved under it");
             m_HasAnchored = true;
@@ -411,6 +496,8 @@ namespace CardboardXR.Stereo
                 // A fresh alignment would turn the view by the change in correction; turn the
                 // recentering back by the same amount so it doesn't.
                 TurnRecentering(before * Quaternion.Inverse(ToQuaternion(m_Yaw.Correction)));
+                // Dealt with, so not HoldHeading's to take out again.
+                m_HasShownCorrection = false;
             }
 
             if (!m_Yaw.IsInitialized)
@@ -476,6 +563,8 @@ namespace CardboardXR.Stereo
 
         void OnLinearAcceleration(long timeNs, Vector3 acceleration)
         {
+            if (m_Mode == Mode.SixDof)
+                m_Stillness.AddAcceleration(timeNs, ToVector3d(acceleration));
             if (m_Mode != Mode.SixDof || !m_Tracking || !m_HasAccelerationCorrection || !m_UseAccelerometer)
                 return;
             m_Filter.AddAcceleration(timeNs, ToVector3d(m_AccelerationCorrection * acceleration));
@@ -500,6 +589,7 @@ namespace CardboardXR.Stereo
                           $"{alignment}, gyro drift {m_Drift.LastDriftRate * Mathf.Rad2Deg:F2} deg/s " +
                           $"(bias correction {m_Drift.Bias} after {m_Drift.Updates} fits), " +
                           $"accelerometer {(m_UseAccelerometer ? "on" : "off")}, height offset {m_HeightOffset:F2} m, " +
+                          $"{(IsHeld ? "held still" : "moving")} with {m_Hold.Offset.Length * 100:F1} cm held back, " +
                           $"velocity {m_Filter.Velocity}, accel bias {m_Filter.AccelerometerBias}, eyes {m_LastEyes:F3}");
             }
             m_Hitches = 0;
