@@ -62,9 +62,6 @@ namespace CardboardXR.Stereo
         [SerializeField] GyroHeadTracker m_Tracker;
         [SerializeField] ArPoseSource m_ArPose;
         [SerializeField] Mode m_Mode = Mode.ThreeDof;
-        [Tooltip("The eyes' midpoint relative to the AR camera, in head axes (x right, y up, z forward). " +
-                 "The default estimates a Pixel 9 Pro in a Cardboard viewer.")]
-        [SerializeField] Vector3 m_CameraToEyes = new(0.062f, -0.02f, -0.066f);
         [Tooltip("How long the eyes take to move onto the camera, or back, when EyesAtCamera changes.")]
         [SerializeField] float m_EyeShiftSeconds = 0.5f;
         [Tooltip("The panel's 6DoF toggle, shown selected in 6DoF.")]
@@ -179,13 +176,24 @@ namespace CardboardXR.Stereo
         // world. The eyes move there over m_EyeShiftSeconds.
         public bool EyesAtCamera { get; set; }
 
+        // How much of the way back to the viewer's eyes EyesAtCamera leaves them, from 0 to 1: with the room's
+        // depth measured, its image can be shown as the eyes would have seen it (PassthroughController).
+        public float NaturalView { get; set; }
+
+        // From the AR camera to the eyes, in head axes: as the view is drawn now, and as the user has set them.
+        public Vector3 ShownCameraToEyes => CameraToEyes;
+        public static Vector3 TrueCameraToEyes => VisionSettings.CameraToEyes;
+
+        // The middle of the user's own eyes in the world, wherever the view is drawn from.
+        public Vector3 TrueEyes => transform.position + transform.rotation * (TrueCameraToEyes - CameraToEyes);
+
         // A pose to take as-is instead of the fused one while AR tracks, or null: the AR camera's, for
         // the single phone view in passthrough, where the camera image should sit still on the screen
         // with virtual things locked to it, as in an ordinary AR app (PassthroughController). It has
         // the image's own delay, which doesn't matter in a hand-held view as it does in a viewer.
         public Transform FollowPose { get; set; }
 
-        Vector3 CameraToEyes => Vector3.Lerp(m_CameraToEyes, Vector3.zero, m_EyesAtCameraAmount);
+        Vector3 CameraToEyes => Vector3.Lerp(TrueCameraToEyes, Vector3.zero, m_EyesAtCameraAmount);
 
         // A detected real floor's height in ARCore's session space; the world eases to line it up
         // with the virtual floor.
@@ -308,7 +316,7 @@ namespace CardboardXR.Stereo
             if (wasTracking && m_Tracking && m_Filter.IsInitialized && m_Anchors == reanchors)
                 m_Ease = Vector3.ClampMagnitude(m_Ease + expected - ToVector3(m_Filter.PredictPosition(predictNs)), k_MaxEase);
 
-            m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f : 0f,
+            m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f - NaturalView : 0f,
                 Time.unscaledDeltaTime / Mathf.Max(0.01f, m_EyeShiftSeconds));
             HoldHeading(nowNs);
             var rotation = Correction * trackerRotation;

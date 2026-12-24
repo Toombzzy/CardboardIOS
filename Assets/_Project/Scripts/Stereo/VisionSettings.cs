@@ -174,6 +174,23 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting Distortion = Percent(VisionPage.Lenses, "distortion", "Lens correction",
             "How much bending is undone. Change it if straight lines look curved", 0f, 200f, 5f, 100f);
 
+        // Where the camera is from the eyes, which is as much the viewer's doing as the phone's. The defaults suit a phone
+        // with its camera at the left end, in a Cardboard viewer.
+        public static readonly VisionSetting NaturalView = Percent(VisionPage.Lenses, "naturalView", "Real viewpoint",
+            "Shows the room from your eyes, not the camera. Lower it if edges stretch. Needs Real room depth", 0f, 100f, 10f, 100f);
+        public static readonly VisionSetting CameraAside = Range(VisionPage.Lenses, "cameraAside", "Camera to the left",
+            "How far left of your nose the camera is. Change it if your hands look off to one side", -100f, 100f, 2f,
+            () => 62f, v => Signed(v, "0", " mm"));
+        public static readonly VisionSetting CameraAbove = Range(VisionPage.Lenses, "cameraAbove", "Camera above",
+            "How far above your eyes the camera is. Change it if your hands look too high or low", -60f, 60f, 2f,
+            () => 20f, v => Signed(v, "0", " mm"));
+        public static readonly VisionSetting CameraAhead = Range(VisionPage.Lenses, "cameraAhead", "Camera in front",
+            "How far in front of your eyes the camera is. Raise it if your hands look too close", 0f, 150f, 2f,
+            () => 66f, v => Number(v, "0") + " mm");
+
+        // The eyes' midpoint from the AR camera, in meters: right, up and forward.
+        public static Vector3 CameraToEyes => new Vector3(CameraAside.Value, -CameraAbove.Value, -CameraAhead.Value) / 1000f;
+
         // Edges: how much there is to see around the middle.
         public static readonly VisionSetting LiveView = Percent(VisionPage.Edges, "liveView", "Live picture size",
             "How far the camera's live picture reaches. Its middle stays life-size", 100f, 150f, 5f, 120f);
@@ -256,6 +273,9 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting HideBehind = Toggle(VisionPage.Room, "hideBehind", "Hide behind furniture",
             "In a room you've scanned, passthrough hides things that are behind your walls and furniture", false);
 
+        public static readonly VisionSetting RoomInLobby = Toggle(VisionPage.Room, "roomInLobby", "My room as lobby",
+            "Once your scanned room is recognized, the lobby is your own room, with passthrough off", true);
+
         // Controllers, with what's connected below them (VisionPanel).
         public static readonly VisionSetting UseController = Toggle(VisionPage.Controllers, "useController", "Use controller",
             "Moves between buttons and presses them with a Bluetooth controller", true);
@@ -281,7 +301,8 @@ namespace CardboardXR.Stereo
 
         // Whether a setting changes how the picture meets the lenses, so the eyes have to be made again.
         public static bool IsLens(VisionSetting setting) =>
-            setting.Page == VisionPage.Lenses || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges &&
+            setting.Page == VisionPage.Lenses && setting != NaturalView && setting != CameraAside && setting != CameraAbove &&
+            setting != CameraAhead || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges &&
             setting != LiveView;
 
         public static void ResetPage(VisionPage page)

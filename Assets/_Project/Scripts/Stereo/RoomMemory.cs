@@ -48,6 +48,9 @@ namespace CardboardXR.Stereo
             m_Commands?.Release();
         }
 
+        // From the eyes to where the camera's images are taken from, in the head's axes: the directions are from there.
+        public Vector3 HeadToCamera { get; set; }
+
         // How far away it seems to eyes that are apart, in meters: far enough to be the room behind.
         public void SetDistance(float meters) => m_Surround.transform.localScale = Vector3.one * (2f * meters);
 
@@ -109,7 +112,7 @@ namespace CardboardXR.Stereo
         {
             // The surround is a child of the camera's parent, so its axes are the session's.
             if (m_Surround.enabled)
-                m_Surround.transform.position = m_Head.position;
+                m_Surround.transform.position = m_Head.TransformPoint(HeadToCamera);
         }
     }
 }

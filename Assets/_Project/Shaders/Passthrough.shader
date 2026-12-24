@@ -5,7 +5,7 @@
 // the surface type. It has only a forward pass: a depth-only pass would put the quad in URP's depth
 // prepass and cut through virtual things behind it.
 // It's flat, _FlatDistance away. With _RealDepth on (PassthroughController.ShowDepth) each point is pushed out along
-// its line of sight to the depth measured there. Near parts then have to hide far ones, so it does test
+// its line of sight to the depth measured there, with near things kept whole (DepthAt). Near parts then have to hide far ones, so it does test
 // and write depth, but squeezed into a sliver at the far end, behind everything virtual.
 Shader "CardboardXR/Passthrough"
 {
@@ -66,22 +66,39 @@ Shader "CardboardXR/Passthrough"
             // Phone GPUs can't filter a 32-bit depth map, so it's read by the pixel.
             TEXTURE2D_FLOAT(_DepthMap);
 
-            // One over the depth at a place in the map; a place without any counts as the flat distance.
+            // How far around a point to look for something nearer, in pixels of the depth map: over a cell of the
+            // grid, which is two, and what the map is off by at an edge.
+            #define EDGE_REACH 3.0
+
+            // One over the depth at a place in the map, or 0 without any.
             float Nearness(float2 uv)
             {
                 float depth = SAMPLE_TEXTURE2D_LOD(_DepthMap, sampler_PointClamp, uv, 0).r;
-                return depth > 0.05 && depth < 100.0 ? 1.0 / clamp(depth, 0.2, 10.0) : 1.0 / _FlatDistance;
+                return depth > 0.05 && depth < 100.0 ? 1.0 / clamp(depth, 0.2, 10.0) : 0.0;
             }
 
-            // Averaged with its neighbours, as nearness, which is what the eyes see the difference of.
+            // On a surface, the average with its neighbours, as nearness, which is what the eyes see the difference of.
+            // Beside something nearer, that thing's own nearness. The grid stretches the image wherever near meets
+            // far, and an average there put the stretch on the hand's own outline, which smeared it. This way all of a
+            // hand moves as one, with a sliver of what's around it, and the stretch is in the room behind.
             float DepthAt(float2 imageUv)
             {
                 float2 uv = mul(float4(imageUv, 1.0, 0.0), _DepthTransform).xy;
                 float2 texel = _DepthMap_TexelSize.xy;
-                float sum = 2.0 * Nearness(uv);
-                sum += Nearness(uv + float2(texel.x, 0.0)) + Nearness(uv - float2(texel.x, 0.0));
-                sum += Nearness(uv + float2(0.0, texel.y)) + Nearness(uv - float2(0.0, texel.y));
-                return 6.0 / sum;
+                float here = Nearness(uv);
+                float sum = 2.0 * here, count = here > 0.0 ? 2.0 : 0.0, nearest = here;
+                UNITY_UNROLL
+                for (int i = 0; i < 8; i++)
+                {
+                    float2 way;
+                    sincos(i * 0.785398, way.y, way.x);
+                    float close = Nearness(uv + way * texel);
+                    sum += close;
+                    count += close > 0.0 ? 1.0 : 0.0;
+                    nearest = max(nearest, max(close, Nearness(uv + way * texel * EDGE_REACH)));
+                }
+                float average = count > 0.0 ? sum / count : 1.0 / _FlatDistance;
+                return 1.0 / lerp(average, max(nearest, average), smoothstep(0.15, 0.4, nearest - average));
             }
 
             struct Attributes

@@ -89,6 +89,9 @@ namespace CardboardXR.Stereo
         bool m_HasImage;
         // One has arrived since it was last turned on.
         bool m_IsLive;
+        float m_LastImage = float.NegativeInfinity;
+        // An image older than this, in seconds, isn't what the camera sees now.
+        const float k_LiveSeconds = 1f;
         // An image arrived this frame that the room memory hasn't taken.
         bool m_NewImage;
         float? m_FocusDistance;
@@ -106,7 +109,12 @@ namespace CardboardXR.Stereo
         public bool IsOn => m_On;
 
         // Whether it's on and showing what the camera sees now, which takes a moment, or longer from 3DoF.
-        public bool IsLive => m_On && m_IsLive;
+        public bool IsLive => m_On && m_IsLive && Time.unscaledTime - m_LastImage < k_LiveSeconds;
+
+        // For the log, when it isn't.
+        public string CameraState => $"passthrough {(m_On ? "on" : "off")}, camera {(m_CameraManager.enabled ? "on" : "off")}, allowed " +
+            $"{m_CameraManager.permissionGranted}, AR {ARSession.state}, {ARSession.notTrackingReason}, last image " +
+            (float.IsNegativeInfinity(m_LastImage) ? "never" : $"{Time.unscaledTime - m_LastImage:F1} s ago");
 
         // How far away a hand in the image is, in meters, or null without one. The room memory isn't painted
         // over with it.
@@ -193,6 +201,7 @@ namespace CardboardXR.Stereo
 
             m_PoseDriver.enabled = on;
             m_Fusion.EyesAtCamera = on;
+            m_Fusion.NaturalView = 0f;
             m_LastDepth = float.NegativeInfinity;
             SetRealDepth(false);
             if (m_Rig != null)
@@ -243,6 +252,7 @@ namespace CardboardXR.Stereo
             TakeDepth(widened);
             m_NewImage = true;
             m_IsLive = true;
+            m_LastImage = Time.unscaledTime;
             if (m_HasImage)
                 return;
 
@@ -528,6 +538,12 @@ namespace CardboardXR.Stereo
 
             if (m_RealDepth && (Time.unscaledTime - m_LastDepth > k_DepthHoldSeconds || !VisionSettings.RealDepth.On || m_Rig.IsMono))
                 SetRealDepth(false);
+            // Only its measured depth lets the image be shown from anywhere but the camera. Through a moment without
+            // depth the eyes stay, rather than go to the camera and back.
+            var measured = VisionSettings.RealDepth.On && m_Rig != null && !m_Rig.IsMono && !float.IsNegativeInfinity(m_LastDepth);
+            m_Fusion.NaturalView = measured ? VisionSettings.NaturalView.Value / 100f : 0f;
+            if (m_Memory != null)
+                m_Memory.HeadToCamera = -m_Fusion.ShownCameraToEyes;
             // Eased in proportion, so moving from 2 m to 0.3 m takes as long as 0.3 m to 0.045 m would.
             var target = Mathf.Max(Distance, k_MinDistance);
             var step = 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FocusSeconds);
