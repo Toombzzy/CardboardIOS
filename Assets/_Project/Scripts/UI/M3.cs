@@ -38,6 +38,7 @@ namespace CardboardXR.UI
                 var image = canvasObject.AddComponent<Image>();
                 image.color = surface.Value;
                 M3Shapes.Apply(image, radius);
+                canvasObject.AddComponent<M3Window>().SetRadius(radius);
             }
             return rect;
         }

@@ -375,6 +375,10 @@ namespace ProjectBootstrap
             foreach (var text in texts)
                 text.ForceMeshUpdate();
             Canvas.ForceUpdateCanvases();
+            foreach (var window in scene.HasValue
+                         ? scene.Value.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<M3Window>())
+                         : Object.FindObjectsByType<M3Window>(FindObjectsInactive.Exclude))
+                window.Refresh();
             // A landscape phone's shape.
             var texture = new RenderTexture(1600, 720, 24) { antiAliasing = 4 };
             camera.targetTexture = texture;

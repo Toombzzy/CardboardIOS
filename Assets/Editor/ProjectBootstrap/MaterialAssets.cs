@@ -29,6 +29,7 @@ namespace ProjectBootstrap
             if (assets != null && assets.Regular != null && assets.Medium != null && assets.Icons != null && assets.Round != null)
             {
                 AddMissingIcons(assets.Icons);
+                AddWindow(assets);
                 return;
             }
 
@@ -42,6 +43,7 @@ namespace ProjectBootstrap
                 AssetDatabase.CreateAsset(assets, path);
             }
             assets.Set(regular, medium, icons, round);
+            AddWindow(assets);
             EditorUtility.SetDirty(assets);
             AssetDatabase.SaveAssets();
             Debug.Log("[MaterialAssets] Made the Material UI's fonts and shapes");
@@ -188,6 +190,17 @@ namespace ProjectBootstrap
             EditorUtility.SetDirty(icons);
             AssetDatabase.SaveAssets();
             Debug.Log($"[MaterialAssets] Added {count} icons to the icon font");
+        }
+
+        static void AddWindow(M3Assets assets)
+        {
+            if (assets.Window != null)
+                return;
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Project/Shaders/Window.shader");
+            assets.SetWindow(StereoBuilder.SaveAsset(new Material(shader) { name = "M3 Window" }, $"{UiFolder}/M3 Window.mat"));
+            EditorUtility.SetDirty(assets);
+            AssetDatabase.SaveAssetIfDirty(assets);
+            Debug.Log("[MaterialAssets] Made the menus' window look");
         }
 
         static Sprite RoundSprite()

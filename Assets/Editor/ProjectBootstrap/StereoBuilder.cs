@@ -1005,6 +1005,7 @@ namespace ProjectBootstrap
             var root = M3.Surface("App Library", panel, Vector2.zero, size, M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_LibraryOpacity),
                 M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
+            root.gameObject.AddComponent<M3Window>();
             var grid = M3.Group("Grid", root, Vector2.zero, size);
             var tagline = M3.Text("Tagline", root, "", M3Theme.Type.BodyMedium, new Vector2(0f, -size.y / 2f + 16f + 14f),
                 new Vector2(size.x - 32f, 28f), M3Theme.OnSurfaceVariant);
@@ -1063,6 +1064,7 @@ namespace ProjectBootstrap
             var root = M3.Surface("Settings Menu", panel, Vector2.zero, new Vector2(VisionPanel.k_Width, VisionPanel.k_Height),
                 M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity), M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
+            root.gameObject.AddComponent<M3Window>();
             root.gameObject.SetActive(false);
 
             var serializedSettings = new SerializedObject(settings);

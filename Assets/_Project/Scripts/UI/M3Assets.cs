@@ -14,6 +14,7 @@ namespace CardboardXR.UI
         [SerializeField] TMP_FontAsset m_Medium;
         [SerializeField] TMP_FontAsset m_Icons;
         [SerializeField] Sprite m_Round;
+        [SerializeField] Material m_Window;
 
         static M3Assets s_Instance;
 
@@ -24,6 +25,8 @@ namespace CardboardXR.UI
         public TMP_FontAsset Icons => m_Icons;
         // M3Shapes' rounded sprite, saved so UI built in the editor keeps it.
         public Sprite Round => m_Round;
+        // The look around a menu (M3Window).
+        public Material Window => m_Window;
 
         public void Set(TMP_FontAsset regular, TMP_FontAsset medium, TMP_FontAsset icons, Sprite round)
         {
@@ -32,5 +35,7 @@ namespace CardboardXR.UI
             m_Icons = icons;
             m_Round = round;
         }
+
+        public void SetWindow(Material window) => m_Window = window;
     }
 }
