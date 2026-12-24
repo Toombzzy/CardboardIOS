@@ -253,7 +253,7 @@ namespace CardboardXR.Demos
                         pressed += (pressed.Length > 0 ? ", " : "") + pads[i].Pressed;
                 }
                 lines.Append(pressed.Length > 0 ? $"<color=#{ColorUtility.ToHtmlStringRGB(M3Theme.Primary)}>Pressed: {pressed}</color>" : "Press any button to test it");
-                lines.Append("\n\nA, L, R or a trigger presses what you look at. B goes back, + opens this panel, - recenters");
+                lines.Append("\n\nThe arrows or stick move between buttons and A presses. Or look at one and press A. B goes back, + opens this panel, - recenters");
                 text = lines.ToString();
             }
             if (m_PadTitle.text != title)

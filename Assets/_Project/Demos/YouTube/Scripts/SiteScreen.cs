@@ -1,3 +1,4 @@
+using CardboardXR.Interaction;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -6,8 +7,9 @@ namespace CardboardXR.Demos.YouTube
 {
     // YouTube's site as a picture on the panel. A pinch presses what's looked at; pinching and moving
     // the hand up or down pulls the page along, as a finger would. A screen tap presses too.
+    // A game controller steps from link to link, which the page rings itself (site.txt).
     [RequireComponent(typeof(RawImage))]
-    public class SiteScreen : MonoBehaviour, IPointerClickHandler
+    public class SiteScreen : MonoBehaviour, IPointerClickHandler, IFocusArea
     {
         // How far the hand moves before it's scrolling rather than pressing, and to scroll one view, in meters.
         public const float k_DragMeters = 0.025f;
@@ -22,6 +24,9 @@ namespace CardboardXR.Demos.YouTube
         bool m_Scrolling;
         Vector3 m_From;
         float m_Sent;
+        // A game controller is choosing on the page, and which way it last went.
+        bool m_Choosing;
+        Vector2 m_Way;
 
         public void Initialize(Transform eyes)
         {
@@ -60,10 +65,43 @@ namespace CardboardXR.Demos.YouTube
 
         void OnDisable() => m_Pressed = false;
 
+        public void EnterFocus(Vector2 direction)
+        {
+            m_Choosing = true;
+            YouTubeNative.TakeSiteEdge();
+            StepFocus(direction);
+        }
+
+        public void StepFocus(Vector2 direction)
+        {
+            m_Way = direction;
+            YouTubeNative.SiteStep(Mathf.RoundToInt(direction.x), -Mathf.RoundToInt(direction.y));
+        }
+
+        public void LeaveFocus()
+        {
+            m_Choosing = false;
+            YouTubeNative.SiteStep(0, 0);
+        }
+
+        public bool TryTakeWayOut(out Vector2 direction)
+        {
+            direction = m_Way;
+            return YouTubeNative.TakeSiteEdge();
+        }
+
         public void OnPointerClick(PointerEventData eventData)
         {
             if (TryLookedAt(out var at))
                 YouTubeNative.SiteTap(at);
+        }
+
+        // A game controller's press, on the link it has stepped to: false if it's on none, and the head aims.
+        public bool TryPressChosen()
+        {
+            if (m_Choosing)
+                YouTubeNative.SitePress();
+            return m_Choosing;
         }
 
         // A pinch began here. hand is where, in the room, or null if the camera only saw that it did.

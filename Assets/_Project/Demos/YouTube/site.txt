@@ -24,6 +24,100 @@ window.ytvrScroll = (share, smooth) => {
     if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollBy(by); return; }
   scrollBy(by);
 };
+// A game controller steps from link to link: the one it's on has a ring, and pressing taps its middle.
+const LINKS = "a[href],button,input,textarea,[role=button],[role=tab],[role=link]";
+let chosen = null, lastAt = null, ring = null, following = 0;
+const inView = r => { const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight; };
+// Bars that stay put while the page scrolls.
+const pinned = e => { for (; e && e !== document.body; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true; return false; };
+function links() {
+  const found = [], byAddress = new Map();
+  for (const e of document.querySelectorAll(LINKS)) {
+    const r = e.getBoundingClientRect();
+    if (r.width < 16 || r.height < 16 || r.bottom < -1.5 * innerHeight || r.top > 2.5 * innerHeight || r.right < 1 || r.left > innerWidth - 1) continue;
+    if (e.disabled || e.parentElement?.closest(LINKS) || (e.checkVisibility && !e.checkVisibility({ visibilityProperty: true }))) continue;
+    if (inView(r)) {
+      const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      if (!top || !(e.contains(top) || top.contains(e))) continue;
+    }
+    const link = { e, r, size: r.width * r.height * (e.querySelector("img,picture") ? 10 : 1) };
+    // A video's picture and title are two links to it: the picture will do, so that up and down
+    // go from video to video.
+    const same = e.href && byAddress.get(e.href);
+    if (same) { if (link.size > same.size) Object.assign(same, link); continue; }
+    if (e.href) byAddress.set(e.href, link);
+    found.push(link);
+  }
+  for (const link of found) link.pinned = pinned(link.e);
+  return found;
+}
+// As ButtonFocus.Pick.
+function pick(from, list, right, down) {
+  let best = null, least = Infinity;
+  for (const link of list) {
+    const r = link.r, side = right !== 0;
+    let ahead = right > 0 ? r.left - from.right : right < 0 ? from.left - r.right : down > 0 ? r.top - from.bottom : from.top - r.bottom;
+    const slack = .3 * (side ? Math.min(from.right - from.left, r.width) : Math.min(from.bottom - from.top, r.height));
+    const x = (r.left + r.right - from.left - from.right) / 2, y = (r.top + r.bottom - from.top - from.bottom) / 2;
+    if (ahead < -slack - .5 || x * right + y * down <= .5) continue;
+    ahead = Math.max(0, ahead);
+    const aside = Math.max(0, side ? Math.max(r.top - from.bottom, from.top - r.bottom) : Math.max(r.left - from.right, from.left - r.right));
+    if (side && aside > 2 * ahead + 20) continue;
+    // Right and left stay in the row while it has any more.
+    const score = (side && aside > 0 ? 1e5 : 0) + ahead + 3 * aside + .2 * Math.abs(side ? y : x);
+    if (score < least) { least = score; best = link; }
+  }
+  return best;
+}
+function follow() {
+  if (!chosen?.isConnected) { ring?.remove(); clearInterval(following); following = 0; return; }
+  if (!ring) {
+    ring = document.createElement("div");
+    ring.style.cssText = "position:fixed;box-sizing:border-box;border:4px solid #D0BCFF;border-radius:14px;box-shadow:0 0 0 2px #0008;pointer-events:none;z-index:2147483647";
+  }
+  if (!ring.isConnected) document.documentElement.append(ring);
+  const r = chosen.getBoundingClientRect(), left = Math.max(1, r.left - 4), top = Math.max(1, r.top - 4);
+  Object.assign(ring.style, { left: left + "px", top: top + "px", width: Math.min(innerWidth - 1, r.right + 4) - left + "px", height: Math.min(innerHeight - 1, r.bottom + 4) - top + "px" });
+  lastAt = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+}
+addEventListener("scroll", () => { if (chosen) follow(); }, { capture: true, passive: true });
+// Goes to the next link right or left, down or up (1 or -1), scrolling to it. Says "edge" if there's none
+// that way. 0 and 0 lets go.
+window.ytvrStep = (right, down) => {
+  if (!right && !down) { chosen = lastAt = null; follow(); return ""; }
+  const all = links(), seen = all.filter(l => inView(l.r));
+  const now = chosen?.isConnected ? chosen.getBoundingClientRect() : null;
+  let next;
+  if (now && inView(now)) {
+    const others = all.filter(l => l.e !== chosen), stays = pinned(chosen);
+    // Up and down go through the page, on or off the screen, before the bars pinned over it.
+    if (down && !stays) {
+      next = pick(now, others.filter(l => !l.pinned), 0, down);
+      const page = document.scrollingElement;
+      if (!next && down > 0 && page.scrollTop + innerHeight < page.scrollHeight - 4) { scrollBy(0, innerHeight / 2); follow(); return ""; }
+    }
+    next ??= pick(now, others.filter(l => inView(l.r)), right, down);
+    if (!next) return "edge";
+  } else {
+    // The first: nearest to where the last one was, or to the side it comes in from.
+    const x = lastAt ? (lastAt.left + lastAt.right) / 2 : right ? (right > 0 ? 0 : innerWidth) : innerWidth / 2;
+    const y = lastAt ? (lastAt.top + lastAt.bottom) / 2 : down ? (down > 0 ? 0 : innerHeight) : innerHeight / 2;
+    const away = r => Math.hypot(Math.max(0, r.left - x, x - r.right), Math.max(0, r.top - y, y - r.bottom));
+    next = seen.sort((a, b) => away(a.r) - away(b.r))[0];
+    if (!next) return "edge";
+  }
+  chosen = next.e;
+  const r = chosen.getBoundingClientRect();
+  if (!next.pinned && (r.top < .12 * innerHeight || r.bottom > .88 * innerHeight)) chosen.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  if (!following) following = setInterval(follow, 100);
+  follow();
+  return "";
+};
+window.ytvrPress = () => {
+  if (!chosen?.isConnected) return "";
+  const r = chosen.getBoundingClientRect();
+  return ytvrTap((r.left + r.right) / 2 / innerWidth, (r.top + r.bottom) / 2 / innerHeight);
+};
 // Videos play on the big screen, not here.
 document.addEventListener("play", e => e.target.pause?.(), true);
 })();
