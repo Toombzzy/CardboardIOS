@@ -56,7 +56,12 @@ namespace CardboardXR.Demos.YouTube
         const int k_WatchingFrameRate = 60;
         // How long to wait for the camera's picture; how long the page takes to cover it again, and more; and
         // how long the camera then stays ready, if 6DoF was only turned on for it, before it's let go.
-        const float k_CameraWaitSeconds = 10f;
+        const float k_CameraWaitSeconds = 14f;
+        // No picture for this long and AR is started again, once; and how long it's then off.
+        const float k_CameraRestartSeconds = 5f;
+        const float k_CameraOffSeconds = 0.5f;
+        // From the top of the neck to between the eyes, in the head's axes, in meters. The same as NECK in player.html.
+        static readonly Vector3 k_NeckToEyes = new(0f, 0.075f, 0.08f);
         const float k_CameraFadeSeconds = 0.6f;
         const float k_CameraKeptSeconds = 30f;
         const string k_Hint = "Look at a button and pinch";
@@ -97,6 +102,8 @@ namespace CardboardXR.Demos.YouTube
         bool m_CameraWanted;
         bool m_CameraTold;
         float m_CameraSince;
+        bool m_CameraRestarted;
+        float m_CameraBackAt;
         readonly float[] m_Place = new float[4];
         // The player's screen, as the page tells of it (screenAt in player.html), and whether this video's has been put
         // back where the user left it in the saved room.
@@ -305,8 +312,9 @@ namespace CardboardXR.Demos.YouTube
                 m_FrameRate = Application.targetFrameRate;
                 Application.targetFrameRate = k_WatchingFrameRate;
             }
-            // The camera's picture isn't drawn, and the hand isn't needed with the phone held in one.
-            m_Core.Passthrough.Choose(false);
+            // The camera's picture isn't drawn. With 6DoF on it's kept coming during a video, so it's there at once when it's
+            // wanted: started then, it sometimes never came. The hand isn't needed with the phone held in one.
+            m_Core.Passthrough.Choose(next == State.Watching && m_Before.SixDof);
             m_Core.HandTracker.enabled = next == State.Watching && m_Before.Hands;
             m_HandSent = false;
         }
@@ -323,6 +331,8 @@ namespace CardboardXR.Demos.YouTube
                 m_CameraWanted = wanted;
                 m_CameraTold = false;
                 m_CameraSince = now;
+                m_CameraRestarted = false;
+                m_CameraBackAt = 0f;
                 Debug.Log($"[YouTube] Camera view {(wanted ? "wanted" : "no longer wanted")}");
                 if (wanted)
                 {
@@ -336,20 +346,46 @@ namespace CardboardXR.Demos.YouTube
             var elapsed = now - m_CameraSince;
             if (wanted)
             {
-                if (m_CameraTold || (!m_Core.Passthrough.IsLive && elapsed < k_CameraWaitSeconds))
+                if (m_CameraTold)
                     return;
+                if (!m_Core.Passthrough.IsLive && elapsed < k_CameraWaitSeconds)
+                {
+                    RestartCamera(now, elapsed);
+                    return;
+                }
                 m_CameraTold = true;
                 Debug.Log($"[YouTube] Camera view {(m_Core.Passthrough.IsLive ? "showing" : "never came")} after {elapsed:F1} s");
-                YouTubeNative.Camera(m_Core.Passthrough.IsLive ? 1 : -1);
+                if (!m_Core.Passthrough.IsLive)
+                    Debug.LogWarning($"[YouTube] The camera didn't start: {m_Core.Passthrough.CameraState}");
+                YouTubeNative.Camera(m_Core.Passthrough.IsLive ? 1 : Application.HasUserAuthorization(UserAuthorization.WebCam) ? -1 : -2);
                 return;
             }
             if (m_Core.Rig.enabled && elapsed > k_CameraFadeSeconds)
             {
-                m_Core.Passthrough.Choose(false);
+                if (!m_Before.SixDof)
+                    m_Core.Passthrough.Choose(false);
                 m_Core.Rig.enabled = false;
             }
             if (!m_Before.SixDof && m_Core.State.SixDof && elapsed > k_CameraKeptSeconds)
                 m_Core.Fusion.SetMode(HeadPoseFusion.Mode.ThreeDof);
+        }
+
+        // Off and on again. The page keeps the screen where it's seen, since the world starts over (RecenteredFrame).
+        void RestartCamera(float now, float elapsed)
+        {
+            if (!m_CameraRestarted && elapsed > k_CameraRestartSeconds)
+            {
+                m_CameraRestarted = true;
+                m_CameraBackAt = now + k_CameraOffSeconds;
+                Debug.LogWarning($"[YouTube] No camera picture after {elapsed:F1} s, starting AR again: {m_Core.Passthrough.CameraState}");
+                m_Core.Passthrough.Choose(false);
+                m_Core.Fusion.SetMode(HeadPoseFusion.Mode.ThreeDof);
+            }
+            else if (m_CameraBackAt > 0f && now >= m_CameraBackAt)
+            {
+                m_CameraBackAt = 0f;
+                m_Core.Passthrough.Choose(true);
+            }
         }
 
         void RestoreCore()
@@ -428,7 +464,9 @@ namespace CardboardXR.Demos.YouTube
         {
             if (!m_Before.SixDof || m_Core.Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
                 return;
-            ToPage(m_Core.Head.position, m_Core.Head.forward, m_Place);
+            // The user's own eyes, wherever passthrough has the view drawn from, or the screen would shift with the camera's view.
+            var neck = m_Core.Fusion.TrueEyes - m_Core.Head.rotation * k_NeckToEyes;
+            ToPage(neck, m_Core.Head.forward, m_Place);
             YouTubeNative.Place(m_Place, m_Core.Fusion.RecenteredFrame, m_Core.Fusion.PoseTime);
         }
 

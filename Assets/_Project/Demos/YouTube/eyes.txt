@@ -38,6 +38,12 @@ uniform mat3 head;         // from the head to the room the picture is in
 uniform float far;
 uniform vec3 headAt;       // where the head is in that room, from the middle of it, in meters
 uniform vec3 seatAt;       // and in the theatre
+uniform float curve;       // the radius the screen is bent to, or 0
+uniform int view;          // how the video is laid out, by its place in player.html's VIEWS
+uniform mat3 around;       // from the head to the world of a video that goes all around
+uniform vec2 videoSize;
+uniform vec4 sideList, topList;
+uniform sampler2D sideMap, topMap;
 uniform float dotFar;      // how far away the dot is
 uniform vec4 picture, panel, caption;   // middle, then half the size, in meters; no size when hidden
 uniform vec4 grade;
@@ -58,6 +64,51 @@ float bend(float r2) {
 float inside(vec2 q, vec2 soft) { vec2 d = (1. - abs(q)) / max(soft, vec2(1e-5)); return clamp(min(d.x, d.y) + .5, 0., 1.); }
 vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 vec3 display(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+// The places on a frame of YouTube's cube, an equi-angular one: left, front and right over down, back and up, those three
+// lying on their sides, with two pixels to spare around each row. As FFmpeg's v360 filter has it. d: right, down, ahead.
+vec2 cubeAt(vec3 d, vec2 frame) {
+  vec3 a = abs(d);
+  vec2 f, cell;
+  if (a.z >= a.x && a.z >= a.y) {
+    if (d.z > 0.) { f = d.xy / a.z; cell = vec2(1., 0.); } else { f = vec2(-d.y, -d.x) / a.z; cell = vec2(1., 1.); }
+  } else if (a.x >= a.y) {
+    f = vec2(d.x > 0. ? -d.z : d.z, d.y) / a.x; cell = vec2(d.x > 0. ? 2. : 0., 0.);
+  } else if (d.y < 0.) {
+    f = vec2(d.z, -d.x) / a.y; cell = vec2(2., 1.);
+  } else {
+    f = vec2(-d.z, -d.x) / a.y; cell = vec2(0., 1.);
+  }
+  f = clamp(atan(f) * .63661977 + .5, 0., 1.);
+  vec2 pad = 2. / frame;
+  return vec2(pad.x + (1. - 2. * pad.x) * (cell.x + f.x) / 3., cell.y * .5 + pad.y + (.5 - 2. * pad.y) * f.y);
+}
+// The video all around, in a direction. 3D ones have the left eye's picture first, on top or at the left.
+vec3 roundAt(vec3 ray, float side) {
+  vec3 d = normalize(ray) * vec3(1., -1., -1.);
+  float second = side > 0. ? .5 : 0.;
+  if (view == 2) return textureLod(video, cubeAt(d, videoSize), 0.).rgb;
+  if (view == 4) {
+    // Each eye's cube is turned a quarter to the left to fit its half.
+    vec2 q = cubeAt(d, vec2(videoSize.y, videoSize.x * .5));
+    return textureLod(video, vec2(q.y * .5 + second, 1. - q.x), 0.).rgb;
+  }
+  vec2 q = vec2(atan(d.x, d.z) * .15915494, asin(clamp(d.y, -1., 1.)) * .31830989) + .5;
+  if (view == 5) {
+    q.x = (q.x - .5) * 2. + .5;
+    if (q.x < 0. || q.x > 1.) return vec3(0.);
+    float spare = .5 / videoSize.x;
+    q.x = clamp(q.x * .5, spare, .5 - spare) + second;
+  }
+  if (view == 3) { float spare = .5 / videoSize.y; q.y = clamp(q.y * .5, spare, .5 - spare) + second; }
+  return textureLod(video, q, 0.).rgb;
+}
+// Where a ray meets the screen's surface: along it, up, and whether it does. As gazeMeets in player.html.
+vec3 meets(vec3 eye, vec3 ray) {
+  if (curve <= 0.) return vec3((eye + ray * ((-far - eye.z) / min(ray.z, -1e-4))).xy, ray.z < -.02 && eye.z > -far ? 1. : 0.);
+  float z = eye.z + far - curve, a = dot(ray.xz, ray.xz), b = eye.x * ray.x + z * ray.z, c = eye.x * eye.x + z * z - curve * curve;
+  float q = b * b - a * c, t = (-b + sqrt(max(q, 0.))) / max(a, 1e-6), back = -(z + ray.z * t);
+  return vec3(curve * atan(eye.x + ray.x * t, max(back, 1e-4)), eye.y + ray.y * t, q > 0. && t > 0. && back > .02 ? 1. : 0.);
+}
 // A dark cinema around the picture, in meters from the eyes: walls with folds of cloth, a floor, a ceiling
 // and two rows of seats in front, all lit by the picture alone. The colors are linear until the end.
 vec3 cinema(vec3 eye, vec3 ray) {
@@ -122,21 +173,30 @@ void main() {
   }
   vec3 ray = head * vec3(tangent, -1.);
   vec3 eye = headAt + head * vec3(side * spacing / 2. * depth, 0., 0.);
-  vec2 hit = (eye + ray * ((-far - eye.z) / min(ray.z, -1e-4))).xy;
+  vec3 met = meets(eye, ray);
+  vec2 hit = met.xy;
   // From in front only: the screen has no back.
-  bool ahead = ray.z < -.02 && eye.z > -far;
+  bool ahead = met.z > .5;
   vec2 q = (hit - picture.xy) / max(picture.zw, vec2(1e-5)), qp = (hit - panel.xy) / max(panel.zw, vec2(1e-5)),
-    qc = (hit - caption.xy) / max(caption.zw, vec2(1e-5));
-  vec2 sq = fwidth(q), sp = fwidth(qp), sc = fwidth(qc);
+    qc = (hit - caption.xy) / max(caption.zw, vec2(1e-5)),
+    qs = (hit - sideList.xy) / max(sideList.zw, vec2(1e-5)), qt = (hit - topList.xy) / max(topList.zw, vec2(1e-5));
+  vec2 sq = fwidth(q), sp = fwidth(qp), sc = fwidth(qc), ss = fwidth(qs), st = fwidth(qt);
   vec2 flip = vec2(.5, -.5);
   // Color times how solid it is, and how solid: the camera's view shows through what isn't.
   float solid = 1. - clear;
   vec3 rgb = vec3(0.);
   if (theatre > 0. && solid > 0.) rgb = display(cinema(seatAt + seat * vec3(side * spacing / 2. * depth, 0., 0.), normalize(seat * vec3(tangent, -1.)))) * theatre * solid;
-  vec3 v = texture(video, q * flip + .5).rgb;
+  vec2 at3 = clamp(q * flip + .5, 0., 1.);
+  // Flat 3D: each eye has its own half.
+  if (view == 6) at3.x = at3.x * .5 + (side > 0. ? .5 : 0.);
+  vec3 v = texture(video, at3).rgb;
+  if (view >= 1 && view <= 5) { rgb = roundAt(around * vec3(tangent, -1.), side); solid = 1.; }
+  vec4 ls = texture(sideMap, qs * flip + .5), lt = texture(topMap, qt * flip + .5);
   vec4 c = texture(captionMap, qc * flip + .5), m = texture(panelMap, qp * flip + .5);
   if (ahead) {
     if (picture.z > 0.) { float a = inside(q, sq); rgb = mix(rgb, v, a); solid = mix(solid, 1., a); }
+    if (sideList.z > 0.) { float a = inside(qs, ss); rgb = rgb * (1. - ls.a * a) + ls.rgb * a; solid = mix(solid, 1., ls.a * a); }
+    if (topList.z > 0.) { float a = inside(qt, st); rgb = rgb * (1. - lt.a * a) + lt.rgb * a; solid = mix(solid, 1., lt.a * a); }
     if (caption.z > 0.) { float a = inside(qc, sc); rgb = rgb * (1. - c.a * a) + c.rgb * a; solid = mix(solid, 1., c.a * a); }
     if (panel.z > 0.) { float a = inside(qp, sp); rgb = rgb * (1. - m.a * a) + m.rgb * a; solid = mix(solid, 1., m.a * a); }
   }
@@ -201,7 +261,7 @@ function build() {
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.useProgram(main);
-  map("video", 0); map("panelMap", 1); map("captionMap", 2);
+  map("video", 0); map("panelMap", 1); map("captionMap", 2); map("sideMap", 3); map("topMap", 4);
   at = new Proxy({}, { get: (known, name) => known[name] ??= gl.getUniformLocation(main, name) });
 }
 function fail(error) {
@@ -251,6 +311,11 @@ const ICONS = {
   pause(g) { g.fillRect(-13, -16, 9, 32); g.fillRect(4, -16, 9, 32); },
   less(g) { g.fillRect(-15, -3, 30, 6); },
   more(g) { g.fillRect(-15, -3, 30, 6); g.fillRect(-3, -15, 6, 30); },
+  up(g) { g.beginPath(); g.moveTo(-14, 7); g.lineTo(0, -8); g.lineTo(14, 7); g.stroke(); },
+  down(g) { g.beginPath(); g.moveTo(-14, -7); g.lineTo(0, 8); g.lineTo(14, -7); g.stroke(); },
+  curve(g) { g.beginPath(); g.moveTo(-18, -13); g.quadraticCurveTo(0, -5, 18, -13); g.lineTo(18, 13); g.quadraticCurveTo(0, 5, -18, 13); g.closePath(); g.stroke(); },
+  view(g) { g.beginPath(); g.arc(0, 0, 16, 0, 7); g.moveTo(-16, 0); g.lineTo(16, 0); g.stroke(); g.beginPath(); g.ellipse(0, 0, 7, 16, 0, 0, 7); g.stroke(); },
+  list(g) { for (const y of [-12, 0, 12]) { g.fillRect(-17, y - 4, 10, 8); g.fillRect(-3, y - 2.5, 20, 5); } },
   center(g) { g.beginPath(); g.arc(0, 0, 14, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, 5, 0, 7); g.fill(); },
   theatre(g) { g.strokeRect(-17, -14, 34, 19); for (const x of [-12, 0, 12]) { g.beginPath(); g.arc(x, 15, 3.5, 0, 7); g.fill(); } },
   camera(g) { g.beginPath(); g.roundRect(-18, -10, 36, 25, 5); g.moveTo(-7, -10); g.lineTo(-4, -16); g.lineTo(4, -16); g.lineTo(7, -10); g.stroke(); g.beginPath(); g.arc(0, 2, 6, 0, 7); g.stroke(); },
@@ -273,13 +338,64 @@ function drawPanel(g, p) {
   g.fillText(clock(p.length), p.width - b.x / 2 - 4, b.y);
   p.buttons.forEach(({ icon, label, active }, i) => {
     const x = p.row.x + (i + .5) * p.row.w, on = i === p.looked;
-    if (active) pill(g, x - 48, p.row.y + 2, 96, 64, 32, "#D0BCFF");
-    pill(g, x - 44, p.row.y + 6, 88, 56, 28, on ? "#D0BCFF" : "#4A4458");
+    if (active) pill(g, x - 45, p.row.y + 2, 90, 64, 32, "#D0BCFF");
+    pill(g, x - 41, p.row.y + 6, 82, 56, 28, on ? "#D0BCFF" : "#4A4458");
     g.save(); g.translate(x, p.row.y + 34);
     g.fillStyle = g.strokeStyle = on ? "#381E72" : "#E8DEF8"; g.lineWidth = 5; g.lineCap = "round";
     ICONS[icon]?.(g); g.restore();
     g.font = `500 20px ${FONT}`; g.fillStyle = on ? "#E6E0E9" : "#CAC4D0"; g.fillText(label, x, p.row.y + 82);
   });
+}
+// Text in at most this many lines.
+function wrapText(g, text, x, y, width, lineHeight, most) {
+  const words = text.split(/\s+/); let line = "", n = 0;
+  for (let i = 0; i < words.length; i++) {
+    const longer = line ? line + " " + words[i] : words[i];
+    if (g.measureText(longer).width <= width || !line) { line = longer; continue; }
+    if (n === most - 1) { line += "…"; break; }
+    g.fillText(line, x, y + n++ * lineHeight, width); line = words[i];
+  }
+  g.fillText(line, x, y + n * lineHeight, width);
+}
+function drawThumb(g, video, x, y, w, h) {
+  g.save(); g.beginPath(); g.roundRect(x, y, w, h, 10); g.clip();
+  g.fillStyle = "#36343B"; g.fillRect(x, y, w, h);
+  if (video.image?.complete && video.image.naturalWidth) g.drawImage(video.image, x, y, w, h);
+  g.restore();
+  if (!video.length) return;
+  g.font = `600 17px ${FONT}`; const t = g.measureText(video.length).width + 12;
+  pill(g, x + w - t - 6, y + h - 30, t, 24, 5, "rgba(0,0,0,.8)");
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(video.length, x + w - t / 2 - 6, y + h - 17); g.textAlign = "left";
+}
+// What YouTube suggests next, down the side.
+function drawSide(g, videos, box, page, on) {
+  g.scale(1.5, 1.5); g.textAlign = "left"; g.textBaseline = "middle";
+  pill(g, 0, 0, box.width, box.height, 24, "#1D1B20");
+  videos.slice(page * box.rows, (page + 1) * box.rows).forEach((video, i) => {
+    const y = i * box.row, looked = on && !on.more && on.i === page * box.rows + i;
+    if (looked) pill(g, 6, y + 6, box.width - 12, box.row - 12, 18, "#4A4458");
+    drawThumb(g, video, 16, y + 34, 192, 108);
+    g.fillStyle = "#E6E0E9"; g.font = `600 22px ${FONT}`; wrapText(g, video.title, 220, y + 34, 188, 27, 4);
+    g.fillStyle = "#CAC4D0"; g.font = `400 18px ${FONT}`; g.fillText(video.by, 220, y + 150, 188);
+  });
+  const y = box.rows * box.row;
+  pill(g, 16, y + 6, box.width - 32, box.foot - 16, 25, on?.more ? "#D0BCFF" : "#4A4458");
+  g.fillStyle = on?.more ? "#381E72" : "#E8DEF8"; g.font = `600 22px ${FONT}`; g.textAlign = "center"; g.fillText("More videos", box.width / 2, y + 6 + (box.foot - 16) / 2);
+}
+// The channel's own page, over the picture.
+function drawTop(g, videos, box, page, on, name) {
+  g.scale(1.5, 1.5); g.textAlign = "left"; g.textBaseline = "middle";
+  pill(g, 0, 0, box.width, box.height, 24, "#1D1B20");
+  g.fillStyle = "#E6E0E9"; g.font = `700 26px ${FONT}`; g.fillText(name, 20, 28, box.width - 40);
+  videos.slice(page * box.cells, (page + 1) * box.cells).forEach((video, i) => {
+    const x = i * box.cell, looked = on && !on.more && on.i === page * box.cells + i;
+    if (looked) pill(g, x + 4, box.head, box.cell - 8, box.height - box.head - 6, 18, "#4A4458");
+    drawThumb(g, video, x + 14, box.head + 10, box.cell - 28, 131);
+    g.fillStyle = "#E6E0E9"; g.font = `600 21px ${FONT}`; wrapText(g, video.title, x + 14, box.head + 160, box.cell - 28, 26, 3);
+  });
+  const x = box.cells * box.cell;
+  pill(g, x + 14, box.head + 10, box.next - 28, 131, 25, on?.more ? "#D0BCFF" : "#4A4458");
+  g.fillStyle = on?.more ? "#381E72" : "#E8DEF8"; g.font = `600 20px ${FONT}`; g.textAlign = "center"; g.fillText("More", x + box.next / 2, box.head + 76);
 }
 function drawWords(g, words) {
   const lines = words.split("\n").slice(-3);
@@ -295,6 +411,113 @@ function captions() {
   const lines = [...document.querySelectorAll(".caption-visual-line")].map(l => l.textContent.trim()).filter(Boolean);
   return lines.join("\n");
 }
+
+// ---------- what the video is, and others to watch ----------
+// The player knows how the video is laid out. Where it says only that it goes around, or nothing though the title says so,
+// the picture tells: a cube's two rows don't meet in the middle, and a map's do.
+let about = null, cubeOrMap = 0, looks = 0;
+const VIEW = { flat: 0, map: 1, cube: 2, map3d: 3, cube3d: 4, half3d: 5 };
+function learnView() {
+  let kind = "", layout = "";
+  try {
+    const formats = document.getElementById("movie_player")?.getPlayerResponse?.()?.streamingData ?? {};
+    for (const f of [...(formats.adaptiveFormats ?? []), ...(formats.formats ?? [])])
+      if (/^video/.test(f.mimeType ?? "video") && f.projectionType && f.projectionType !== "RECTANGULAR") { kind = f.projectionType; layout = f.stereoLayout ?? layout; }
+  } catch {}
+  const half = /\b(vr\s*180|180\s*(vr|°|degree)|3d\s*180)/i.test(about.title), named = /360\s*(°|º|degree|video|vr|view)|\b(vr|video)\s*360|\b360\b.*\bvr\b/i.test(about.title);
+  const twice = /LEFT_RIGHT/.test(layout);
+  if (/THREED_TOP_BOTTOM/.test(kind) || (/EQUIRECT/.test(kind) && /TOP_BOTTOM/.test(layout))) return sayView(VIEW.map3d, kind);
+  if (kind && twice) return sayView(half ? VIEW.half3d : VIEW.cube3d, kind + " " + layout);
+  if (half) return sayView(VIEW.half3d, "its title");
+  if (kind || named) { looks = 40; cubeOrMap = kind === "MESH" ? VIEW.cube : VIEW.map; sayView(cubeOrMap, kind || "its title"); }
+}
+function sayView(view, why) { tell({ kind: "kind", id: about.id, view }); tell({ kind: "note", text: `The video goes around: ${view}, by ${why}, ${video?.videoWidth}x${video?.videoHeight}` }); }
+const probe = document.createElement("canvas");
+// Whether the two rows of the frame meet, once there's enough in it to say. Public, for testing.
+window.ytvrIsCube = image => {
+  const w = probe.width = 96, h = probe.height = 96, g = probe.getContext("2d", { willReadFrequently: true });
+  g.drawImage(image, 0, 0, w, h);
+  const p = g.getImageData(0, 0, w, h).data, row = y => { let s = 0; for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) s += Math.abs(p[(y * w + x) * 4 + c] - p[((y + 1) * w + x) * 4 + c]); return s / w / 3; };
+  const others = []; for (let y = 8; y < h - 9; y++) if (Math.abs(y - h / 2 + 1) > 3) others.push(row(y));
+  others.sort((a, b) => a - b);
+  const usual = others[others.length >> 1], middle = row(h / 2 - 1);
+  return usual < 0.8 && middle < 6 ? null : middle > 3 * usual + 4;
+};
+function lookAgain() {
+  if (looks <= 0 || !hasFrame) return;
+  looks--;
+  let cube = null; try { cube = ytvrIsCube(video); } catch { looks = 0; }
+  if (cube === null) return;
+  looks = 0;
+  const is = cube ? VIEW.cube : VIEW.map;
+  if (is !== cubeOrMap) { cubeOrMap = is; sayView(is, "its picture"); }
+}
+const words = t => t?.simpleText ?? t?.content ?? t?.runs?.map(r => r.text).join("") ?? "";
+// Every video in an answer of YouTube's, whatever it's wrapped in.
+function videosIn(answer, not) {
+  const found = new Map(), walk = o => {
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    if (!o || typeof o !== "object") return;
+    const title = words(o.headline ?? o.title), id = o.videoId;
+    if (/^[\w-]{11}$/.test(id ?? "") && title && id !== not && !found.has(id)) found.set(id, { id, title, by: words(o.shortBylineText ?? o.longBylineText), length: words(o.lengthText) });
+    Object.values(o).forEach(walk);
+  };
+  walk(answer); return [...found.values()].slice(0, 40);
+}
+const others = { id: "", side: [], top: [], name: "", drawn: 0 };
+async function ask(what, body) {
+  const client = { clientName: "MWEB", clientVersion: "2.20261222.00.00", hl: document.documentElement.lang?.split("-")[0] || "en" };
+  const answer = await fetch(`/youtubei/v1/${what}?prettyPrint=false`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ context: { client }, ...body }) });
+  if (!answer.ok) throw new Error(`${what} ${answer.status}`);
+  return answer.json();
+}
+async function findOthers() {
+  const id = about.id;
+  if (others.id === id) { sayOthers(); return; }
+  Object.assign(others, { id, side: [], top: [], name: "" });
+  let details = {}; try { details = document.getElementById("movie_player")?.getPlayerResponse?.()?.videoDetails ?? {}; } catch {}
+  try {
+    const next = await ask("next", { videoId: id });
+    if (others.id !== id) return;
+    others.side = videosIn(next, id); pictures(others.side); sayOthers();
+    const channel = details.channelId ?? JSON.stringify(next).match(/"browseId":"(UC[\w-]{22})"/)?.[1];
+    if (!channel) return;
+    const page = await ask("browse", { browseId: channel });
+    if (others.id !== id) return;
+    others.top = videosIn(page, id); others.name = details.author ?? words(page.metadata?.channelMetadataRenderer?.title && { simpleText: page.metadata.channelMetadataRenderer.title });
+    pictures(others.top); sayOthers();
+  } catch (error) { tell({ kind: "note", text: "The lists of videos didn't come: " + error.message }); }
+}
+// Fetched so that they may be drawn on a canvas that's then used as a texture.
+function pictures(list) {
+  for (const video of list) { const i = video.image = new Image(); i.crossOrigin = "anonymous"; i.onload = () => { others.drawn++; }; i.src = `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`; }
+}
+// Shorts come in a row that YouTube goes on making, starting from one of them. more is where the last answer left off.
+async function findShorts(id, more) {
+  try {
+    const row = await ask("reel/reel_watch_sequence", { sequenceParams: more ?? btoa("\n\x0b" + id) });
+    const ids = (row.entries ?? []).map(e => e.command?.reelWatchEndpoint?.videoId).filter(v => /^[\w-]{11}$/.test(v ?? ""));
+    tell({ kind: "shorts", id, ids, more: row.continuationEndpoint?.continuationCommand?.token ?? null });
+  } catch (error) { tell({ kind: "shorts", id, ids: [], more: null }); tell({ kind: "note", text: "More Shorts didn't come: " + error.message }); }
+}
+// A Short is upright and at most three minutes long.
+function lookShort() {
+  if (!about || shortSaid === about.id || !hasFrame || !video.duration) return;
+  shortSaid = about.id;
+  if (!about.inRow && video.videoHeight > 1.2 * video.videoWidth && video.duration <= 185) findShorts(about.id);
+}
+let shortSaid = "";
+function sayOthers() { others.drawn++; tell({ kind: "lists", id: others.id, side: others.side.map(v => v.id), top: others.top.map(v => v.id) }); }
+let shownSide = "", shownTop = "", nextList = 0;
+function drawLists(l, now) {
+  // Pictures arrive a few at a time: not a new texture for each.
+  const drawn = now > nextList ? others.drawn : -1;
+  const side = JSON.stringify([others.id, l.sidePage, l.on?.list === "side" ? l.on : null]), top = JSON.stringify([others.id, l.topPage, l.on?.list === "top" ? l.on : null]);
+  const fresh = drawn >= 0 && drawn !== drawLists.drawn;
+  if (fresh) { drawLists.drawn = drawn; nextList = now + 400; }
+  if (others.side.length && (fresh || side !== shownSide)) { shownSide = side; flat("sideMap", 3, l.SIDE.width * 1.5, l.SIDE.height * 1.5, g => drawSide(g, others.side, l.SIDE, l.sidePage, l.on?.list === "side" ? l.on : null)); }
+  if (others.top.length && (fresh || top !== shownTop)) { shownTop = top; flat("topMap", 4, l.TOP.width * 1.5, l.TOP.height * 1.5, g => drawTop(g, others.top, l.TOP, l.topPage, l.on?.list === "top" ? l.on : null, others.name)); }
+}
 let shownPanel = "", shownWords = "", spoken = "", nextLook = 0;
 
 function draw(f) {
@@ -303,13 +526,15 @@ function draw(f) {
   gl.viewport(0, 0, w, h);
   document.documentElement.classList.toggle("ytvrClear", f.clear > 0);
   const now = performance.now();
-  if (now > nextLook) { nextLook = now + 200; findVideo(); spoken = captions(); }
+  if (now > nextLook) { nextLook = now + 200; findVideo(); spoken = captions(); lookAgain(); lookShort(); }
   if (f.video) upload(); else hasFrame = false;
 
   const words = f.words || spoken;
   if (words !== shownWords) { shownWords = words; if (words) flat("captionMap", 2, 1200, 190, g => drawWords(g, words)); }
   const panel = f.panel ? JSON.stringify(f.panel) : "";
   if (panel && panel !== shownPanel) { shownPanel = panel; flat("panelMap", 1, f.panel.width * 1.5, f.panel.height * 1.5, g => drawPanel(g, f.panel)); }
+
+  if (f.lists) drawLists(f.lists, now);
 
   gl.useProgram(main);
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -325,10 +550,15 @@ function draw(f) {
   gl.uniform1f(at.theatre, f.theatre); gl.uniform1f(at.lit, f.theatre > 0 && hasFrame ? 1 : 0); gl.uniform1f(at.clear, f.clear);
   gl.uniform1f(at.far, f.far); gl.uniform1f(at.dotFar, f.dotFar);
   gl.uniform3fv(at.headAt, f.eye); gl.uniform3fv(at.seatAt, f.seatEye);
-  // The video keeps its own shape inside the picture's space.
+  gl.uniform1f(at.curve, f.curve); gl.uniform1i(at.view, hasFrame ? f.view : 0); gl.uniformMatrix3fv(at.around, true, f.around);
+  gl.uniform2f(at.videoSize, video?.videoWidth || 1, video?.videoHeight || 1);
+  gl.uniform4fv(at.sideList, f.lists && others.side.length ? f.lists.side : [0, 0, 0, 0]);
+  gl.uniform4fv(at.topList, f.lists && others.top.length ? f.lists.top : [0, 0, 0, 0]);
+  // The video keeps its own shape inside the picture's space. One that goes around has no picture there.
+  const round = f.view >= 1 && f.view <= 5;
   let [halfW, halfH] = f.half;
-  if (hasFrame) { const a = video.videoWidth / video.videoHeight; if (a * halfH < halfW) halfW = a * halfH; else halfH = halfW / a; }
-  gl.uniform4f(at.picture, 0, 0, hasFrame ? halfW : 0, halfH);
+  if (hasFrame) { const a = video.videoWidth / video.videoHeight / (f.view === 6 && video.videoWidth > 2.4 * video.videoHeight ? 2 : 1); if (a * halfH < halfW) halfW = a * halfH; else halfH = halfW / a; }
+  gl.uniform4f(at.picture, 0, 0, hasFrame && !round ? halfW : 0, halfH);
   gl.uniform4fv(at.panel, f.panel ? f.panelAt : [0, 0, 0, 0]);
   const cw = Math.min(f.half[0] * .8, f.far * .55);
   gl.uniform4f(at.caption, 0, f.words ? 0 : cw * 190 / 1200 - f.half[1] * .95, words ? cw : 0, cw * 190 / 1200);
@@ -338,6 +568,7 @@ function draw(f) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
+let learnt = "";
 addEventListener("message", e => {
   if (e.source !== top || failed) return;
   const m = e.data;
@@ -348,6 +579,8 @@ addEventListener("message", e => {
       told = false; hasFrame = false;
       tell({ kind: "ready" });
     }
+    if (m?.ytvrAbout) { about = m.ytvrAbout; if (about.id !== learnt) { learnt = about.id; looks = 0; learnView(); } if (about.lists) findOthers(); }
+    if (m?.ytvrMoreShorts) findShorts(m.ytvrMoreShorts.id, m.ytvrMoreShorts.more);
     if (m?.ytvrFrame && set) draw(m.ytvrFrame);
   } catch (error) { fail(error); }
 });
