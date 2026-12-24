@@ -202,8 +202,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
-  live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand and the
-  hold to recenter. *Controllers*: Bluetooth controllers, below. *Room*: holding the
+  live hand check that shows when your hand and pinches are seen, the hand reminder, the drawn hand, the
+  hold to recenter and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
   view steady while your head is still (*Steady when still*), the wall warning, and how steady
   tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the

@@ -24,6 +24,18 @@ namespace CardboardXR.Stereo.Tests
             VisionSettings.Adjust(viewer, k_ScreenHeight, focal, spacing, raise, distortion, new[] { fov, fov, fov, fov });
 
         [Test]
+        public void TheHandIsntIgnoredUnlessTheUserAsksForAWait()
+        {
+            var wait = VisionSettings.HandWait;
+            Assert.AreEqual(0f, wait.Default);
+            Assert.AreEqual(0f, wait.Min);
+            Assert.AreEqual(6f, wait.Max);
+            Assert.IsFalse(RoomBoundary.IsWaiting(0f, 0f), "not even for a frame");
+            Assert.IsTrue(RoomBoundary.IsWaiting(5.9f, 6f));
+            Assert.IsFalse(RoomBoundary.IsWaiting(6f, 6f));
+        }
+
+        [Test]
         public void EverySettingFitsTheMenu()
         {
             var ids = new HashSet<string>();

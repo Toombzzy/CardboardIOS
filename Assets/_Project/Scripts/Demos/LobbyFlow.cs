@@ -14,8 +14,8 @@ namespace CardboardXR.Demos
     // Done or Skip. The apps wait at most k_MaxWaitSeconds for it, and it then goes on behind them: waiting
     // for the whole scan felt like the app not opening. So demos mostly start with
     // tracking running and the floor and tables known. Then, and on every later visit, the settings
-    // panel opens with the app library showing. Hand tracking pauses for the scan's first seconds
-    // (RoomBoundary.PausesHands), so the panel's button may need a screen tap at first. The panel stays where it appeared as the user looks
+    // panel opens with the app library showing. Hand tracking can wait for the scan's first seconds
+    // (the Hand wait setting, RoomBoundary.PausesHands), and then the panel's button may need a screen tap at first. The panel stays where it appeared as the user looks
     // around, and comes along if they walk (PanelPlace). Lives in the Core scene. Logs [Demos].
     public class LobbyFlow : MonoBehaviour
     {

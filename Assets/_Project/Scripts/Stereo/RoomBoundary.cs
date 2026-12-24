@@ -49,7 +49,6 @@ namespace CardboardXR.Stereo
         const float k_FloorLogChange = 0.02f;
         // How long a scan runs on after finding the floor, to fill it out, in seconds.
         const float k_SettleSeconds = 3f;
-        const float k_HandPauseSeconds = 2f;
         // A room scan tracks for at least k_MinScanSeconds, and ends once it has found
         // no more than k_NewArea square meters of new surface in k_NothingNewSeconds of tracking.
         const float k_MinScanSeconds = 5f;
@@ -117,10 +116,12 @@ namespace CardboardXR.Stereo
         public bool HasFloor => m_Floor.HasValue;
 
         // Whether hand tracking should pause, leaving the CPU to plane detection: at the start of a scan,
-        // for at most k_HandPauseSeconds, whether or not tracking has started. A floor scan with the floor
-        // never in view paused the hands for a whole minute, and 8 s of tracking after each switch to 6DoF
-        // left the menus deaf to pinches just as an app opened.
-        public bool PausesHands => m_Scanning && Time.unscaledTime - m_ScanStart < k_HandPauseSeconds;
+        // for as long as the user's Hand wait, whether or not tracking has started. None by default: any wait
+        // leaves the menus deaf to pinches just as an app opens.
+        public bool PausesHands => m_Scanning && IsWaiting(Time.unscaledTime - m_ScanStart, VisionSettings.HandWait.Value);
+
+        // Public, for testing.
+        public static bool IsWaiting(float sinceStart, float wait) => sinceStart < wait;
 
         // Whether a room scan (ScanRoom) has run its course since 6DoF began, so another isn't needed.
         public bool HasScannedRoom { get; private set; }
