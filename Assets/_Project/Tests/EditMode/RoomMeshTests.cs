@@ -79,13 +79,13 @@ namespace CardboardXR.Stereo.Tests
             try
             {
                 var store = new RoomStore(folder);
-                store.Save("one", new byte[] { 1 }, new byte[] { 7, 8 }, false);
+                store.Save("one", new byte[] { 1 }, new byte[] { 7, 8 }, null);
                 var again = new RoomStore(folder);
                 Assert.AreEqual("one", again.MeshId);
-                Assert.AreEqual(new byte[] { 7, 8 }, again.ReadMesh());
-                again.Save("two", new byte[] { 2 }, null, false);
+                Assert.AreEqual(new byte[] { 7, 8 }, again.ReadMesh(again.Id));
+                again.Save("two", new byte[] { 2 }, null, Pose.identity);
                 Assert.IsNull(again.MeshId);
-                Assert.IsNull(again.ReadMesh());
+                Assert.IsNull(again.ReadMesh(again.Id));
                 Assert.AreEqual(2, Directory.GetFiles(folder).Length, "the old shape is gone");
             }
             finally

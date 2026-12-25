@@ -73,6 +73,9 @@ namespace CardboardXR.Stereo
         readonly YawAligner m_Yaw = new();
         readonly StillnessDetector m_Stillness = new();
         readonly StillHold m_Hold = new();
+        // Steadies the neck, not the eyes, which a turn of the head swings: that swing has to show at once.
+        readonly SteadyPoint m_Steady = new();
+        static readonly Vector3 k_NeckToEyes = new(0f, 0.075f, 0.08f);
         // The tracker's rotation last frame, and how fast the head turns, in radians a second.
         Quaternion m_LastTracked = Quaternion.identity;
         long m_LastTrackedNs;
@@ -86,6 +89,8 @@ namespace CardboardXR.Stereo
         readonly RoomReturn m_Return = new();
         Pose m_RoomAnchor;
         bool m_HasRoomAnchor;
+        bool m_IsRoomScan;
+        Vector3 m_SpotInRoom;
         bool m_RoomAnchorTracked;
         bool m_WasReturning;
         float m_LastReturnTime;
@@ -251,6 +256,7 @@ namespace CardboardXR.Stereo
             m_HasAnchored = false;
             m_Stillness.Reset();
             m_Hold.Reset();
+            m_Steady.Reset();
             m_LastTrackedNs = 0;
             m_Turn = 0f;
             m_HasShownCorrection = false;
@@ -337,7 +343,10 @@ namespace CardboardXR.Stereo
                 {
                     var camera = ToVector3(m_Filter.PredictPosition(predictNs)) + m_Ease;
                     m_Hold.Update(nowNs, ToVector3d(camera), IsStill);
-                    eyes = camera + ToVector3(m_Hold.Offset) + rotation * CameraToEyes;
+                    var neck = camera + ToVector3(m_Hold.Offset) + rotation * (TrueCameraToEyes - k_NeckToEyes);
+                    if (VisionSettings.SteadyStill.On)
+                        neck = ToVector3(m_Steady.Update(nowNs, ToVector3d(neck)));
+                    eyes = neck + rotation * (k_NeckToEyes + CameraToEyes - TrueCameraToEyes);
                     m_LastEyes = eyes;
                 }
             }
@@ -441,8 +450,33 @@ namespace CardboardXR.Stereo
                 m_HeightWithoutFloor = m_HeightOffset;
         }
 
+        // The scanned room's axes in the world, while it's what the view goes back by.
+        public bool TryGetRoomPlace(out Pose room)
+        {
+            var known = m_HasRoomAnchor && m_IsRoomScan && m_Return.HasPlace;
+            room = known ? RoomFrom(m_Return.Place, m_SpotInRoom) : Pose.identity;
+            return known;
+        }
+
+        // Where a room is, from where one spot of it is. Public, for testing.
+        public static Pose RoomFrom(Pose spot, Vector3 spotInRoom) => new(spot.position - spot.rotation * spotInRoom, spot.rotation);
+
+        // The scanned room as the anchor, by one spot in it, in its own axes.
+        public void SetRoomAnchor(Pose roomInSession, Vector3 spotInRoom, bool tracked)
+        {
+            m_IsRoomScan = true;
+            m_SpotInRoom = spotInRoom;
+            SetAnchor(new Pose(roomInSession.position + roomInSession.rotation * spotInRoom, roomInSession.rotation), tracked);
+        }
+
         // The anchor RoomAnchor keeps, in ARCore's session space, and whether ARCore is sure of it.
         public void SetRoomAnchor(Pose inSession, bool tracked)
+        {
+            m_IsRoomScan = false;
+            SetAnchor(inSession, tracked);
+        }
+
+        void SetAnchor(Pose inSession, bool tracked)
         {
             m_RoomAnchor = inSession;
             m_HasRoomAnchor = true;
@@ -548,6 +582,7 @@ namespace CardboardXR.Stereo
             m_Anchors++;
             m_Ease = Vector3.zero;
             m_Hold.Release();
+            m_Steady.Reset();
             var before = m_ArOffset;
             m_ArOffset = m_LastEyes - ToVector3(m_Hold.Offset) - (sample.position + sample.rotation * CameraToEyes);
             if (m_HasAnchored)

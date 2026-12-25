@@ -29,10 +29,7 @@ namespace CardboardXR.Stereo
         public void Begin()
         {
             End();
-            m_SeeThrough = new Material(m_Material) { renderQueue = (int)RenderQueue.Transparent - 10 };
-            m_SeeThrough.SetFloat(k_AlphaId, k_Alpha);
-            m_SeeThrough.SetFloat(k_SrcBlendId, (float)BlendMode.SrcAlpha);
-            m_SeeThrough.SetFloat(k_DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
+            m_SeeThrough = SeeThrough(m_Material);
             m_Piece = new GameObject("Room Piece", typeof(MeshFilter), typeof(MeshRenderer));
             m_Piece.SetActive(false);
             m_Piece.transform.SetParent(transform, false);
@@ -51,6 +48,16 @@ namespace CardboardXR.Stereo
             m_Manager.concurrentQueueSize = 2;
             host.SetActive(true);
             Debug.Log(m_Manager.enabled ? "[Room] Scanning the room's shape" : "[Room] No LiDAR meshing here; the room's shape won't be saved");
+        }
+
+        // The room's material, but see-through, for over the camera's picture.
+        public static Material SeeThrough(Material room)
+        {
+            var material = new Material(room) { renderQueue = (int)RenderQueue.Transparent - 10 };
+            material.SetFloat(k_AlphaId, k_Alpha);
+            material.SetFloat(k_SrcBlendId, (float)BlendMode.SrcAlpha);
+            material.SetFloat(k_DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
+            return material;
         }
 
         // What's been scanned, in the room's axes; empty without LiDAR. Building it stops here.

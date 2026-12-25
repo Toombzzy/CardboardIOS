@@ -32,7 +32,7 @@ namespace CardboardXR.Stereo.Tests
         {
             var store = new RoomStore(m_Folder);
             Assert.IsFalse(store.HasRoom);
-            store.Save("one", new byte[] { 1, 2, 3 }, null, false);
+            store.Save("one", new byte[] { 1, 2, 3 }, null, null);
             store.SetScreen(new RoomScreen { name = "Panel", position = new Vector3(1f, 2f, 3f), rotation = Quaternion.identity, size = 60f });
 
             var again = new RoomStore(m_Folder);
@@ -44,27 +44,78 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
-        public void ANewScanReplacesTheOldAndKeepsScreensOnlyInTheSameAxes()
+        public void ANewScanOfAKnownRoomTakesItsPlaceWithItsNameAndScreens()
         {
             var store = new RoomStore(m_Folder);
-            store.Save("one", new byte[] { 1 }, null, false);
-            store.SetScreen(new RoomScreen { name = "Panel" });
-            store.Save("two", new byte[] { 2 }, null, true);
-            Assert.IsTrue(store.TryGetScreen("Panel", out _));
+            store.Save("one", new byte[] { 1 }, null, null);
+            store.Rename("one");
+            store.SetScreen(new RoomScreen { name = "Panel", position = Vector3.forward, rotation = Quaternion.identity });
+            store.Save("two", new byte[] { 2 }, null, new Pose(Vector3.up, Quaternion.Euler(0f, 90f, 0f)));
+            Assert.AreEqual(1, store.Rooms.Count);
+            Assert.AreEqual("Bedroom", store.Current.name);
             Assert.IsFalse(File.Exists(Path.Combine(m_Folder, "one.map")));
-            store.Save("three", new byte[] { 3 }, null, false);
-            Assert.IsFalse(store.TryGetScreen("Panel", out _));
-            Assert.AreEqual(new byte[] { 3 }, new RoomStore(m_Folder).ReadMap());
+            Assert.IsTrue(store.TryGetScreen("Panel", out var screen));
+            Assert.Less(Vector3.Distance(new Vector3(1f, 1f, 0f), screen.position), 1e-4f, "where it was in the real room");
+        }
+
+        [Test]
+        public void EveryRoomIsKeptAndOneCanBeDeletedWithoutTheOthers()
+        {
+            var store = new RoomStore(m_Folder);
+            store.Save("one", new byte[] { 1 }, new byte[] { 7 }, null);
+            store.SetScreen(new RoomScreen { name = "Panel" });
+            store.Save("two", new byte[] { 2 }, new byte[] { 8 }, null);
+            Assert.AreEqual("two", store.Id);
+            Assert.IsFalse(store.TryGetScreen("Panel", out _), "another room's");
+            store.Select("one");
+            var again = new RoomStore(m_Folder);
+            Assert.AreEqual(2, again.Rooms.Count);
+            Assert.AreEqual("one", again.Id);
+            Assert.AreEqual(new byte[] { 8 }, again.ReadMesh("two"));
+            Assert.AreNotEqual(again.Rooms[0].name, again.Rooms[1].name);
+            again.Delete("one");
+            Assert.AreEqual("two", again.Id);
+            Assert.IsFalse(File.Exists(Path.Combine(m_Folder, "one.map")));
+            Assert.AreEqual(new byte[] { 2 }, again.ReadMap());
+        }
+
+        [Test]
+        public void TheOneRoomFromBeforeIsStillThere()
+        {
+            Directory.CreateDirectory(m_Folder);
+            File.WriteAllBytes(Path.Combine(m_Folder, "old.map"), new byte[] { 5 });
+            File.WriteAllText(Path.Combine(m_Folder, "room.json"), "{\"id\":\"old\",\"savedAt\":1,\"screens\":[{\"name\":\"Panel\",\"size\":60}]}");
+            var store = new RoomStore(m_Folder);
+            Assert.AreEqual("old", store.Id);
+            Assert.AreEqual("Room 1", store.Current.name);
+            store.Save("new", new byte[] { 6 }, null, null);
+            var again = new RoomStore(m_Folder);
+            Assert.AreEqual(2, again.Rooms.Count);
+            again.Select("old");
+            Assert.AreEqual(new byte[] { 5 }, again.ReadMap());
+            Assert.IsTrue(again.TryGetScreen("Panel", out _));
+        }
+
+        [Test]
+        public void AListThatCantBeReadCostsNoRoomItsFiles()
+        {
+            Directory.CreateDirectory(m_Folder);
+            File.WriteAllBytes(Path.Combine(m_Folder, "old.map"), new byte[] { 5 });
+            File.WriteAllText(Path.Combine(m_Folder, "rooms.json"), "{\"current\":");
+            var store = new RoomStore(m_Folder);
+            store.Save("new", new byte[] { 6 }, null, null);
+            Assert.AreEqual("new", store.Id);
+            Assert.IsTrue(File.Exists(Path.Combine(m_Folder, "old.map")));
         }
 
         [Test]
         public void DeletingLeavesNothing()
         {
             var store = new RoomStore(m_Folder);
-            store.Save("one", new byte[] { 1 }, null, false);
-            store.Delete();
+            store.Save("one", new byte[] { 1 }, null, null);
+            store.Delete("one");
             Assert.IsFalse(store.HasRoom);
-            Assert.IsEmpty(Directory.GetFiles(m_Folder));
+            Assert.AreEqual(new[] { "rooms.json" }, Array.ConvertAll(Directory.GetFiles(m_Folder), Path.GetFileName));
             Assert.IsNull(store.ReadMap());
         }
 

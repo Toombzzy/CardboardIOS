@@ -33,6 +33,10 @@ namespace CardboardXR.Stereo
         public float Turn { get; private set; }
         public Vector3 Way { get; private set; }
 
+        // Where the spot belongs in the world.
+        public bool HasPlace => m_HasReference;
+        public Pose Place => m_World;
+
         public void Forget()
         {
             m_HasReference = IsReturning = false;

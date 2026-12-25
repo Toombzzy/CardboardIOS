@@ -87,7 +87,9 @@ namespace CardboardXR.Stereo
             m_Step = Step.Choose;
             StopConfirming();
             Show(choose: true);
-            Say($"Your room was scanned on {m_Room.SavedAt.ToLocalTime():d MMMM}. Scanning it again replaces it.");
+            Say(m_Room.State == RoomState.Recognized
+                ? $"You're in {m_Room.Name}, scanned on {m_Room.SavedAt.ToLocalTime():d MMMM}. Scanning again replaces that scan."
+                : $"You have {m_Room.Rooms.Count} scanned {(m_Room.Rooms.Count == 1 ? "room" : "rooms")}. A new scan is added to them. Delete removes {m_Room.Name}.");
         }
 
         void Say(string status)
@@ -162,7 +164,7 @@ namespace CardboardXR.Stereo
                 return;
             }
             Close(true);
-            m_Room.Say("Your room is saved on this phone. Walk around it in My Room");
+            m_Room.Say($"{m_Room.Name} is saved on this phone. Walk around it in My Room");
         }
 
         public void Delete()
@@ -173,9 +175,10 @@ namespace CardboardXR.Stereo
                 LabelDelete();
                 return;
             }
+            var name = m_Room.Name;
             m_Room.Delete();
             Close(false);
-            m_Room.Say("Your saved room is deleted");
+            m_Room.Say($"{name} is deleted");
         }
 
         void StopConfirming()

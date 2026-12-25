@@ -186,7 +186,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu, or *Scan My Room* in the app library, shows the room through the
   camera while you walk around it, phone in hand, and saves it once it's known well enough. The next time 6DoF starts
   there, the app recognizes the room and puts the screens you moved back where you left them. If it doesn't
-  within 15 seconds, it says so and tracks normally. *My room* in the same menu has Rescan and Delete room. The scan stays on the
+  within 15 seconds, it tracks normally, and with LiDAR goes on comparing what it sees with the shape of every room you've scanned.
+  In a known room it checks its place against the scan each second, and puts any drift right while your head moves. *My room* in the same menu has Rescan and Delete room. The scan stays on the
   phone, in a hidden folder that isn't in Files or in backups.
   With LiDAR it also saves the room's shape, which is only measured during the scan. Once the room is recognized, things
   collide with the real walls and furniture, and passthrough can hide what's behind them (*Hide behind furniture*, off by default).

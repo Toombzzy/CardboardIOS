@@ -314,7 +314,7 @@ namespace ProjectBootstrap
             BuildLighting(origin, fusion, passthrough, arCamera);
             BuildDemos(demosObject, demos, catalog, fusion, rig, passthrough, boundary, origin, settings);
             // The settings panel stays where it's opened, instead of following the head's turns.
-            var savedRoom = BuildSavedRoom(origin, rig, fusion, passthrough);
+            var savedRoom = BuildSavedRoom(origin, rig, fusion, passthrough, arCamera, poseSource);
             var serializedRooms = new SerializedObject(demosObject.GetComponent<CoreServices>());
             serializedRooms.FindProperty("m_Room").objectReferenceValue = savedRoom.room;
             serializedRooms.FindProperty("m_RoomScan").objectReferenceValue = savedRoom.scan;
@@ -333,13 +333,21 @@ namespace ProjectBootstrap
 
         // The room the user scans, and the scan's screen in the phone's gear menu.
         static (SavedRoom room, RoomScanScreen scan) BuildSavedRoom(GameObject origin, StereoRig rig, HeadPoseFusion fusion,
-            PassthroughController passthrough)
+            PassthroughController passthrough, Camera arCamera, ArPoseSource poseSource)
         {
             var room = origin.AddComponent<SavedRoom>();
             var serializedRoom = new SerializedObject(room);
             serializedRoom.FindProperty("m_Fusion").objectReferenceValue = fusion;
             serializedRoom.FindProperty("m_Session").objectReferenceValue = Object.FindAnyObjectByType<ARSession>();
             serializedRoom.ApplyModifiedPropertiesWithoutUndo();
+
+            var finder = new SerializedObject(origin.AddComponent<RoomFinder>());
+            finder.FindProperty("m_Room").objectReferenceValue = room;
+            finder.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            finder.FindProperty("m_PoseSource").objectReferenceValue = poseSource;
+            finder.FindProperty("m_CameraManager").objectReferenceValue = arCamera.GetComponent<ARCameraManager>();
+            finder.FindProperty("m_Occlusion").objectReferenceValue = arCamera.GetComponent<AROcclusionManager>();
+            finder.ApplyModifiedPropertiesWithoutUndo();
 
             var roomMaterial = SaveAsset(new Material(AssetDatabase.LoadAssetAtPath<Shader>(RoomMeshShaderPath)) { name = "Room Mesh" },
                 $"{GeneratedFolder}/Room Mesh.mat");

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CardboardXR.UI;
 using TMPro;
 using Unity.Collections;
@@ -20,10 +21,10 @@ namespace CardboardXR.Stereo
         Mapped,
     }
 
-    // Knows the user's room again after the app restarts. Each time 6DoF starts, ARKit is given the map saved
+    // Knows the user's rooms again after the app restarts. There can be several; the current one was recognized or scanned last. Each time 6DoF starts, ARKit is given the map saved
     // by a scan (RoomScanScreen). Once it recognizes the room, its space is the scan's again, so what was left somewhere
-    // in the room can be put back there (TryGetScreen). If it doesn't in time (RoomRecognition), the map is taken away and
-    // tracking starts normally. Without a saved room, and on Android, this does nothing. Files are read and maps unpacked
+    // in the room can be put back there (TryGetScreen). If it doesn't in time (RoomRecognition), the map is taken away,
+    // tracking starts normally, and RoomFinder goes on looking for any of the rooms by their shapes. Without a saved room, and on Android, this does nothing. Files are read and maps unpacked
     // off the main thread. Put it on the XR Origin. Logs [Room].
     public class SavedRoom : MonoBehaviour
     {
@@ -47,6 +48,12 @@ namespace CardboardXR.Stereo
         TMP_Text m_NoticeText;
         float m_NoticeUntil;
 
+        // Where the current room's axes are in AR's session space: the same, if ARKit recognized it by its map or it was scanned
+        // just now, and otherwise wherever its shape was found to be (RoomFinder).
+        public Pose InSession { get; private set; } = Pose.identity;
+        // Goes up whenever AR's session space becomes another one.
+        public int Space { get; private set; }
+
         RoomStore Store => m_Store ??= new RoomStore(RoomStore.FolderFor(Application.persistentDataPath, Application.platform == RuntimePlatform.IPhonePlayer));
 
         public bool HasRoom => Store.HasRoom;
@@ -54,7 +61,54 @@ namespace CardboardXR.Stereo
         public RoomState State => m_Recognition.State;
         public string MeshId => Store.MeshId;
         // Reads a file; not for the main thread.
-        public byte[] ReadMesh() => Store.ReadMesh();
+        public byte[] ReadMesh(string id) => Store.ReadMesh(id);
+
+        // Every scan there is, for My Room and RoomFinder.
+        public IReadOnlyList<RoomStore.Info> Rooms => Store.Rooms;
+        public bool HasShapes
+        {
+            get
+            {
+                foreach (var room in Store.Rooms)
+                {
+                    if (room.hasMesh)
+                        return true;
+                }
+                return false;
+            }
+        }
+        public string Name => Store.Current?.name ?? "";
+        public string Id => Store.Id;
+        public void Rename(string id) => Try(() => Store.Rename(id));
+
+        // The room's shape was seen to be here, in AR's session space.
+        public void Found(string id, Pose inSession)
+        {
+            var known = State == RoomState.Recognized && Id == id;
+            Try(() => Store.Select(id));
+            if (Id != id)
+                return;
+            InSession = inSession;
+            m_KnownFor = 0f;
+            m_Recognition.Know();
+            Debug.Log($"[Room] Found the user in {Name} by its shape");
+            if (!known)
+                Say($"This is {Name}");
+        }
+
+        public void Moved(Pose inSession) => InSession = inSession;
+
+        // Looks for the room again, for when it doesn't line up. By its shape, which needs no restart of AR.
+        public void LookAgain()
+        {
+            if (State == RoomState.Looking)
+                return;
+            m_Recognition.Stop();
+            m_KnownFor = 0f;
+        }
+
+        // The room's axes in the world. Going back by the room (HeadPoseFusion) the view is what's moved, so this keeps still.
+        public Pose InWorld => m_Fusion.TryGetRoomPlace(out var room) ? room : InSession.GetTransformedBy(m_Fusion.SessionToWorld);
 
         // Whether the room is recognized and the view has settled on it, so places in it can be used.
         public bool IsKnown => State == RoomState.Recognized && m_KnownFor >= k_SettleSeconds && m_Fusion.IsArTracking;
@@ -66,7 +120,7 @@ namespace CardboardXR.Stereo
         public string Summary => !HasRoom ? "None. Scan it from the phone's gear menu" : State switch
         {
             RoomState.Looking => "Looking for it",
-            RoomState.Recognized => "Recognized",
+            RoomState.Recognized => $"In {Name}",
             RoomState.NotRecognized => "Not recognized here",
             _ => $"Saved {SavedAt.ToLocalTime():d MMM}",
         };
@@ -159,20 +213,23 @@ namespace CardboardXR.Stereo
                 }
                 if (!IsScanning)
                     return false;
-                // The same axes as the saved room's only if this session had recognized it.
-                var same = State == RoomState.Recognized;
+                // Only in a room it had recognized is it that one's new scan, and not another room.
+                Pose? replaces = State == RoomState.Recognized ? InSession : null;
                 var id = Guid.NewGuid().ToString("N");
                 await Awaitable.BackgroundThreadAsync();
                 byte[] bytes;
                 using (var native = map.Serialize(Allocator.Persistent))
                     bytes = native.ToArray();
                 var shape = scanned == null || scanned.IsEmpty ? null : scanned.Simplified();
-                Store.Save(id, bytes, shape?.ToBytes(id), same);
+                Store.Save(id, bytes, shape?.ToBytes(id), replaces);
                 await Awaitable.MainThreadAsync();
                 HideFromBackups();
                 Debug.Log($"[Room] Saved the room, {bytes.Length / 1e6f:F1} MB, and {(shape != null ? $"{shape.Triangles.Length / 3} triangles" : "no shape")}");
                 if (this != null && start == m_Start)
+                {
+                    InSession = Pose.identity;
                     m_Recognition.Know();
+                }
                 return true;
             }
             catch (Exception e)
@@ -213,6 +270,8 @@ namespace CardboardXR.Stereo
             {
                 m_WasSixDof = sixDof;
                 m_Start++;
+                Space++;
+                InSession = Pose.identity;
                 m_Recognition.Stop();
                 m_KnownFor = 0f;
                 if (sixDof && !IsScanning && HasRoom && IsSupported)
@@ -223,13 +282,16 @@ namespace CardboardXR.Stereo
                 if (State == RoomState.Recognized)
                 {
                     Debug.Log("[Room] Recognized the saved room");
-                    Say("This is your saved room");
+                    InSession = Pose.identity;
+                    Space++;
+                    Say($"This is {Name}");
                 }
                 else
                 {
                     StartAfresh();
                     Debug.Log($"[Room] Not recognized in {RoomRecognition.k_GiveUpSeconds:F0} s; tracking starts afresh");
-                    Say("Your saved room wasn't recognized, so tracking has started normally");
+                    Say(HasShapes ? "Look around slowly, so your room can be found by its shape"
+                        : "Your saved room wasn't recognized, so tracking has started normally");
                 }
             }
             m_KnownFor = State == RoomState.Recognized && m_Fusion.IsArTracking ? m_KnownFor + Time.unscaledDeltaTime : 0f;
@@ -241,6 +303,8 @@ namespace CardboardXR.Stereo
         {
             TakeMapAway();
             m_Session.Reset();
+            Space++;
+            InSession = Pose.identity;
         }
 
         // In a room that's already recognized the scan adds to what's known. Otherwise ARKit stops looking for the old one.
@@ -256,17 +320,22 @@ namespace CardboardXR.Stereo
 
         public void EndScan() => IsScanning = false;
 
-        public void Delete()
+        public void Delete() => Delete(Id);
+
+        public void Delete(string id)
         {
+            var current = id == Id;
             try
             {
-                Store.Delete();
-                Debug.Log("[Room] Deleted the saved room");
+                Store.Delete(id);
+                Debug.Log("[Room] Deleted a saved room");
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
             }
+            if (!current)
+                return;
             var looking = State == RoomState.Looking;
             m_Start++;
             m_Recognition.Stop();
@@ -282,7 +351,7 @@ namespace CardboardXR.Stereo
             size = 0f;
             if (!IsKnown || !Store.TryGetScreen(screen, out var saved))
                 return false;
-            world = new Pose(saved.position, saved.rotation).GetTransformedBy(m_Fusion.SessionToWorld);
+            world = new Pose(saved.position, saved.rotation).GetTransformedBy(InWorld);
             size = saved.size;
             return true;
         }
@@ -291,7 +360,7 @@ namespace CardboardXR.Stereo
         {
             if (!IsKnown)
                 return;
-            var inRoom = InRoom(world, m_Fusion.SessionToWorld);
+            var inRoom = InRoom(world, InWorld);
             Try(() => Store.SetScreen(new RoomScreen { name = screen, position = inRoom.position, rotation = inRoom.rotation, size = size }));
         }
 
@@ -302,10 +371,10 @@ namespace CardboardXR.Stereo
         }
 
         // Public, for testing.
-        public static Pose InRoom(Pose world, Pose sessionToWorld)
+        public static Pose InRoom(Pose world, Pose roomToWorld)
         {
-            var back = Quaternion.Inverse(sessionToWorld.rotation);
-            return new Pose(back * (world.position - sessionToWorld.position), back * world.rotation);
+            var back = Quaternion.Inverse(roomToWorld.rotation);
+            return new Pose(back * (world.position - roomToWorld.position), back * world.rotation);
         }
 
         static void Try(Action write)

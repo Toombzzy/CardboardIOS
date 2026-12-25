@@ -15,46 +15,71 @@ namespace CardboardXR.Stereo
         public float size;
     }
 
-    // The saved room, as files: what AR knows the room by, and where the screens were left in it. A scan shows the
-    // inside of someone's home, so it's kept in a hidden folder of the app's, not in Documents, which the
-    // Files app shows, and left out of backups (SavedRoom). There's one room.
-    //   The room's files have its ID in their names, and room.json, which says which ID counts, is written last. So a
-    // save that's cut short leaves the old room as it was.
+    // The saved rooms, as files: what AR knows each by, its shape, and where the screens were left in it. A scan shows the
+    // inside of someone's home, so they're kept in a hidden folder of the app's, not in Documents, which the
+    // Files app shows, and left out of backups (SavedRoom).
+    //   A room's files have its ID in their names, and rooms.json, which says which IDs count, is written last. So a
+    // save that's cut short leaves the rooms as they were. Before there could be several, room.json had the one.
     public sealed class RoomStore
     {
         [Serializable]
         public class Info
         {
             public string id;
+            public string name;
             // When it was scanned, in universal time, as ticks.
             public long savedAt;
             public bool hasMesh;
             public List<RoomScreen> screens = new();
+
+            public DateTime SavedAt => new(savedAt, DateTimeKind.Utc);
         }
 
-        const string k_InfoName = "room.json";
+        [Serializable]
+        class Index
+        {
+            // The room last recognized or scanned.
+            public string current;
+            public List<Info> rooms = new();
+        }
+
+        const string k_IndexName = "rooms.json";
+        const string k_OldName = "room.json";
         const string k_MapEnd = ".map";
         const string k_MeshEnd = ".mesh";
+        // There's no typing in the viewer, so a room's name is picked from these.
+        static readonly string[] k_Names = { "Bedroom", "Living room", "Kitchen", "Office", "Hallway", "Garage", "Garden", "Bathroom" };
 
         readonly string m_Folder;
         readonly object m_Lock = new();
-        Info m_Info;
+        // Replaced as a whole when rooms come or go, since a save does that off the main thread.
+        Index m_Index = new();
+        // The list couldn't be read, so files it doesn't name may still be rooms: none is removed.
+        bool m_Unreadable;
 
         public RoomStore(string folder)
         {
             m_Folder = folder;
             try
             {
-                var path = Path.Combine(folder, k_InfoName);
+                var path = Path.Combine(folder, k_IndexName);
+                var old = Path.Combine(folder, k_OldName);
                 if (File.Exists(path))
-                    m_Info = JsonUtility.FromJson<Info>(File.ReadAllText(path));
-                if (m_Info != null && (string.IsNullOrEmpty(m_Info.id) || !File.Exists(PathOf(k_MapEnd))))
-                    m_Info = null;
+                    m_Index = JsonUtility.FromJson<Index>(File.ReadAllText(path)) ?? new Index();
+                else if (File.Exists(old) && JsonUtility.FromJson<Info>(File.ReadAllText(old)) is { } room)
+                    m_Index = new Index { current = room.id, rooms = { room } };
+                m_Index.rooms.RemoveAll(r => string.IsNullOrEmpty(r.id) || !File.Exists(PathOf(r.id, k_MapEnd)));
+                foreach (var room in m_Index.rooms)
+                {
+                    if (string.IsNullOrEmpty(room.name))
+                        room.name = NewName(m_Index);
+                }
             }
             catch (Exception e)
             {
-                m_Info = null;
-                Debug.LogWarning($"[Room] Couldn't read the saved room: {e.Message}");
+                m_Index = new Index();
+                m_Unreadable = true;
+                Debug.LogWarning($"[Room] Couldn't read the saved rooms: {e.Message}");
             }
         }
 
@@ -64,60 +89,111 @@ namespace CardboardXR.Stereo
             : Path.Combine(documents, "Room");
 
         public string Folder => m_Folder;
-        public bool HasRoom => m_Info != null;
-        public string Id => m_Info?.id;
+        // Oldest first.
+        public IReadOnlyList<Info> Rooms => m_Index.rooms;
+        public Info Current
+        {
+            get
+            {
+                var index = m_Index;
+                return index.rooms.Find(r => r.id == index.current) ?? (index.rooms.Count > 0 ? index.rooms[^1] : null);
+            }
+        }
+        public bool HasRoom => Current != null;
+        public string Id => Current?.id;
         // The room's ID if its shape was saved too, which takes LiDAR.
-        public string MeshId => m_Info is { hasMesh: true } info ? info.id : null;
-        public DateTime SavedAt => m_Info != null ? new DateTime(m_Info.savedAt, DateTimeKind.Utc) : default;
+        public string MeshId => Current is { hasMesh: true } info ? info.id : null;
+        public DateTime SavedAt => Current?.SavedAt ?? default;
 
-        string PathOf(string end) => Path.Combine(m_Folder, m_Info.id + end);
+        string PathOf(string id, string end) => Path.Combine(m_Folder, id + end);
 
         public byte[] ReadMap()
         {
             lock (m_Lock)
-                return HasRoom ? File.ReadAllBytes(PathOf(k_MapEnd)) : null;
+                return Current is { } room ? File.ReadAllBytes(PathOf(room.id, k_MapEnd)) : null;
         }
 
-        public byte[] ReadMesh()
+        public byte[] ReadMesh(string id)
         {
             lock (m_Lock)
-                return MeshId != null && File.Exists(PathOf(k_MeshEnd)) ? File.ReadAllBytes(PathOf(k_MeshEnd)) : null;
+                return m_Index.rooms.Exists(r => r.id == id && r.hasMesh) && File.Exists(PathOf(id, k_MeshEnd)) ? File.ReadAllBytes(PathOf(id, k_MeshEnd)) : null;
         }
 
-        // Replaces the room. mesh is null without a shape. keepScreens: it's the same room in the same axes, so the screens' places still hold. Off the
-        // main thread, since a map is tens of megabytes.
-        public void Save(string id, byte[] map, byte[] mesh, bool keepScreens)
+        // Adds a room, which is the current one then. mesh is null without a shape. With replaces it takes the current room's place
+        // instead, with its name and its screens: replaces is where the old one's axes are in the new one's. Off the main thread, since a map is
+        // tens of megabytes.
+        public void Save(string id, byte[] map, byte[] mesh, Pose? replaces)
         {
             lock (m_Lock)
             {
                 Directory.CreateDirectory(m_Folder);
-                var info = new Info { id = id, savedAt = DateTime.UtcNow.Ticks, hasMesh = mesh != null };
-                if (keepScreens && m_Info != null)
-                    info.screens = m_Info.screens;
-                File.WriteAllBytes(Path.Combine(m_Folder, id + k_MapEnd), map);
+                var old = replaces.HasValue ? Current : null;
+                var info = new Info { id = id, name = old?.name ?? NewName(m_Index), savedAt = DateTime.UtcNow.Ticks, hasMesh = mesh != null };
+                if (old != null)
+                {
+                    foreach (var screen in old.screens)
+                    {
+                        var at = new Pose(screen.position, screen.rotation).GetTransformedBy(replaces.Value);
+                        info.screens.Add(new RoomScreen { name = screen.name, position = at.position, rotation = at.rotation, size = screen.size });
+                    }
+                }
+                File.WriteAllBytes(PathOf(id, k_MapEnd), map);
                 if (mesh != null)
-                    File.WriteAllBytes(Path.Combine(m_Folder, id + k_MeshEnd), mesh);
-                WriteInfo(info);
-                m_Info = info;
-                RemoveFiles(except: id);
+                    File.WriteAllBytes(PathOf(id, k_MeshEnd), mesh);
+                var index = new Index { current = id, rooms = m_Index.rooms.FindAll(r => r != old) };
+                index.rooms.Add(info);
+                Use(index);
             }
         }
 
-        public void Delete()
+        public void Delete(string id)
+        {
+            lock (m_Lock)
+                Use(new Index { current = m_Index.current, rooms = m_Index.rooms.FindAll(r => r.id != id) });
+        }
+
+        public void Select(string id)
         {
             lock (m_Lock)
             {
-                m_Info = null;
-                var path = Path.Combine(m_Folder, k_InfoName);
-                if (File.Exists(path))
-                    File.Delete(path);
-                RemoveFiles(except: null);
+                if (m_Index.current == id || !m_Index.rooms.Exists(r => r.id == id))
+                    return;
+                m_Index.current = id;
+                Write(m_Index);
             }
+        }
+
+        // Gives a room the next name in the list that no other has.
+        public void Rename(string id)
+        {
+            lock (m_Lock)
+            {
+                if (m_Index.rooms.Find(r => r.id == id) is not { } room)
+                    return;
+                var from = Array.IndexOf(k_Names, room.name);
+                for (var i = 1; i <= k_Names.Length; i++)
+                {
+                    var name = k_Names[(from + i) % k_Names.Length];
+                    if (m_Index.rooms.Exists(r => r.name == name))
+                        continue;
+                    room.name = name;
+                    Write(m_Index);
+                    return;
+                }
+            }
+        }
+
+        static string NewName(Index index)
+        {
+            var number = 1;
+            while (index.rooms.Exists(r => r.name == $"Room {number}"))
+                number++;
+            return $"Room {number}";
         }
 
         public bool TryGetScreen(string name, out RoomScreen screen)
         {
-            screen = m_Info?.screens.Find(s => s.name == name);
+            screen = Current?.screens.Find(s => s.name == name);
             return screen != null;
         }
 
@@ -125,11 +201,11 @@ namespace CardboardXR.Stereo
         {
             lock (m_Lock)
             {
-                if (m_Info == null)
+                if (Current is not { } room)
                     return;
-                m_Info.screens.RemoveAll(s => s.name == screen.name);
-                m_Info.screens.Add(screen);
-                WriteInfo(m_Info);
+                room.screens.RemoveAll(s => s.name == screen.name);
+                room.screens.Add(screen);
+                Write(m_Index);
             }
         }
 
@@ -137,33 +213,45 @@ namespace CardboardXR.Stereo
         {
             lock (m_Lock)
             {
-                if (m_Info != null && m_Info.screens.RemoveAll(s => s.name == name) > 0)
-                    WriteInfo(m_Info);
+                if (Current is { } room && room.screens.RemoveAll(s => s.name == name) > 0)
+                    Write(m_Index);
             }
         }
 
-        // Beside the old one first, then swapped, so there's always a whole one.
-        void WriteInfo(Info info)
+        void Use(Index index)
         {
-            var path = Path.Combine(m_Folder, k_InfoName);
+            if (!Directory.Exists(m_Folder))
+                return;
+            Write(index);
+            m_Index = index;
+            var old = Path.Combine(m_Folder, k_OldName);
+            if (File.Exists(old))
+                File.Delete(old);
+            if (!m_Unreadable)
+                RemoveFiles(index);
+        }
+
+        // Beside the old one first, then swapped, so there's always a whole one.
+        void Write(Index index)
+        {
+            var path = Path.Combine(m_Folder, k_IndexName);
             var fresh = path + ".new";
-            File.WriteAllText(fresh, JsonUtility.ToJson(info));
+            File.WriteAllText(fresh, JsonUtility.ToJson(index));
             if (File.Exists(path))
                 File.Replace(fresh, path, null);
             else
                 File.Move(fresh, path);
         }
 
-        // Only the kinds of file this makes.
-        void RemoveFiles(string except)
+        // Only the kinds of file this makes, of rooms that are gone.
+        void RemoveFiles(Index index)
         {
-            if (!Directory.Exists(m_Folder))
-                return;
             foreach (var end in new[] { k_MapEnd, k_MeshEnd })
             {
                 foreach (var path in Directory.GetFiles(m_Folder, "*" + end))
                 {
-                    if (except == null || Path.GetFileNameWithoutExtension(path) != except)
+                    var id = Path.GetFileNameWithoutExtension(path);
+                    if (!index.rooms.Exists(r => r.id == id))
                         File.Delete(path);
                 }
             }

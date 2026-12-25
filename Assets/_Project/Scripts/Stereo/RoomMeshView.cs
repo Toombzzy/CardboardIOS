@@ -4,8 +4,8 @@ using UnityEngine.Rendering;
 
 namespace CardboardXR.Stereo
 {
-    // The saved room's shape, put where the room is. Once the room is recognized (SavedRoom) the shape is in the same axes
-    // as AR's, so under the XR Origin it lines up by itself. Things then collide with the real furniture and walls, and, if
+    // The saved room's shape, put where the room is. Once the room is recognized it stands where SavedRoom says the
+    // room is in the world. Things then collide with the real furniture and walls, and, if
     // the user wants (Hide behind furniture), passthrough hides what's behind them. The My Room app shows it as a place
     // to walk in (ShowRoom), and the lobby as its own walls once it's recognized (StandIn); in My Room it also works unrecognized, standing around the user, but not lined up.
     //   It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
@@ -33,9 +33,16 @@ namespace CardboardXR.Stereo
         float m_MeshFloor;
         bool m_IsLinedUp;
         bool m_IsAround;
+        bool m_WasKnown;
+        Material m_SeeThrough;
 
         // Shows it, for the My Room app.
         public bool ShowRoom { get; set; }
+
+        // Another of the rooms to show, by its ID, or null for the one the user is in or was in last.
+        public string Viewed { get; set; }
+        // With ShowRoom and passthrough, draws it see-through over the real room, to see how well it lines up.
+        public bool Compare { get; set; }
 
         // Shows it instead of the lobby's own room, wherever the user really is in theirs.
         public bool StandIn { get; set; }
@@ -47,10 +54,15 @@ namespace CardboardXR.Stereo
         void Update()
         {
             // While it's being replaced the old one stays.
-            var id = m_Room.MeshId;
+            var known = m_Room.State == RoomState.Recognized;
+            // Finding out where the user is brings that room up, in its place.
+            if (known && !m_WasKnown)
+                Viewed = null;
+            m_WasKnown = known;
+            var id = ShowRoom && Viewed != null ? Viewed : m_Room.MeshId;
             if (id != m_Id && (id == null || m_Room.IsKnown || ShowRoom))
                 Load(id);
-            if (m_Room.State != RoomState.Recognized)
+            if (!known || m_Id != m_Room.Id)
                 m_IsLinedUp = false;
             else if (m_Room.IsKnown)
                 m_IsLinedUp = true;
@@ -61,12 +73,12 @@ namespace CardboardXR.Stereo
 
             if (m_IsLinedUp)
             {
-                if (m_IsAround || m_Object.transform.parent != transform)
-                {
-                    m_Object.transform.SetParent(transform, false);
-                    m_Object.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-                    m_IsAround = false;
-                }
+                m_IsAround = false;
+                var room = m_Room.InWorld;
+                var at = m_Object.transform;
+                at.SetParent(null, true);
+                if ((at.position - room.position).sqrMagnitude > 1e-7f || HeadPoseFusion.AngleBetween(at.rotation, room.rotation) > 1e-4f)
+                    at.SetPositionAndRotation(room.position, room.rotation);
             }
             else if (ShowRoom && !m_IsAround)
             {
@@ -78,12 +90,20 @@ namespace CardboardXR.Stereo
                 m_IsAround = false;
             }
             var hide = m_IsLinedUp && !ShowRoom && VisionSettings.HideBehind.On && m_Passthrough.IsOn;
-            var material = ShowRoom || standIn && !m_Passthrough.IsOn ? m_RoomMaterial : m_HideMaterial;
+            var compare = ShowRoom && Compare && m_IsLinedUp && m_Passthrough.IsOn;
+            var material = compare ? SeeThrough() : ShowRoom || standIn && !m_Passthrough.IsOn ? m_RoomMaterial : m_HideMaterial;
             if (m_Renderer.sharedMaterial != material)
                 m_Renderer.sharedMaterial = material;
             // In passthrough the real room can be seen.
-            m_Renderer.enabled = ShowRoom ? !m_Passthrough.IsOn && (m_IsLinedUp || m_IsAround) : hide || standIn && !m_Passthrough.IsOn;
+            m_Renderer.enabled = compare || (ShowRoom ? !m_Passthrough.IsOn && (m_IsLinedUp || m_IsAround) : hide || standIn && !m_Passthrough.IsOn);
             m_Collider.enabled = m_IsLinedUp || ShowRoom && m_IsAround;
+        }
+
+        Material SeeThrough()
+        {
+            if (m_SeeThrough == null)
+                m_SeeThrough = RoomMeshScanner.SeeThrough(m_RoomMaterial);
+            return m_SeeThrough;
         }
 
         // Its middle at the user, its floor at the virtual one.
@@ -108,7 +128,7 @@ namespace CardboardXR.Stereo
             {
                 var started = Time.realtimeSinceStartup;
                 await Awaitable.BackgroundThreadAsync();
-                var shape = RoomMesh.FromBytes(m_Room.ReadMesh(), id);
+                var shape = RoomMesh.FromBytes(m_Room.ReadMesh(id), id);
                 var middle = shape?.Middle() ?? Vector3.zero;
                 var floor = shape?.FloorHeight() ?? 0f;
                 await Awaitable.MainThreadAsync();
@@ -177,6 +197,8 @@ namespace CardboardXR.Stereo
             m_Loading++;
             VirtualEnvironment.SetReplaced(false);
             Unload();
+            if (m_SeeThrough != null)
+                Destroy(m_SeeThrough);
         }
     }
 }
