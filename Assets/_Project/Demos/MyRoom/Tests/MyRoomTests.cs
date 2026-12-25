@@ -10,7 +10,16 @@ namespace CardboardXR.Demos.MyRoom.Tests
         {
             StringAssert.Contains("where the real ones are", MyRoomDemo.Status(true, true, true, RoomState.Recognized, true, true));
             StringAssert.Contains("don't walk", MyRoomDemo.Status(true, true, true, RoomState.Looking, true, false));
-            StringAssert.Contains("Don't walk", MyRoomDemo.Status(true, true, true, RoomState.NotRecognized, true, false));
+            StringAssert.Contains("don't walk", MyRoomDemo.Status(true, true, true, RoomState.NotRecognized, true, false));
+        }
+
+        [Test]
+        public void TheListSaysWhichRoomTheUserIsIn()
+        {
+            var day = new System.DateTime(2026, 12, 24);
+            StringAssert.Contains("you're here", MyRoomDemo.RowLabel("Bedroom", day, true, true));
+            StringAssert.Contains("showing", MyRoomDemo.RowLabel("Kitchen", day, false, true));
+            StringAssert.DoesNotContain("showing", MyRoomDemo.RowLabel("Kitchen", day, false, false));
         }
 
         [Test]
