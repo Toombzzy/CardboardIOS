@@ -242,6 +242,21 @@ namespace CardboardXR.Stereo
         }
 
         // Switches between the two eyes through the viewer's lenses and one view on the whole screen.
+        // Where an eye sees a point of the world on the phone's screen, through its lens: shares from the bottom left. False if it's
+        // behind the eye or far out of its view. In mono either eye is the one view.
+        public bool TryToScreen(Eye eye, Vector3 world, out Vector2 at)
+        {
+            at = default;
+            var eyeCamera = m_EyeCameras[m_Mono ? 0 : (int)eye];
+            if (eyeCamera == null)
+                return false;
+            var seen = eyeCamera.WorldToViewportPoint(world);
+            if (seen.z < 0.05f || Mathf.Abs(seen.x - 0.5f) > 2f || Mathf.Abs(seen.y - 0.5f) > 2f)
+                return false;
+            at = m_Mono ? (Vector2)seen : m_Lens.TextureUvToScreenUv(seen, eye);
+            return true;
+        }
+
         public void ToggleMono() => SetMono(!m_Mono);
 
         public void SetMono(bool mono)

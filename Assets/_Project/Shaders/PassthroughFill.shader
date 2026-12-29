@@ -4,6 +4,7 @@
 // and never the thing's own. A hand is told from the room by it too (RoomMemoryPaint).
 //   Shrink makes a small copy of the picture with, in alpha, one over the depth (0 without any). Spread then gives each
 // place the average of those around it, by far the most of it from the farthest, in color and in depth.
+//   Before both, Steady averages the depth itself with that of the images before (DepthSteady).
 Shader "CardboardXR/PassthroughFill"
 {
     SubShader
@@ -116,6 +117,100 @@ Shader "CardboardXR/PassthroughFill"
                     count += weight;
                 }
                 return sum / max(count, 1e-30);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Steady"
+            HLSLPROGRAM
+            #pragma fragment Frag
+
+            TEXTURE2D_FLOAT(_DepthMap);
+            float4x4 _DepthTransform;
+            float4 _DepthMap_TexelSize;
+            // The image's middle and size at unit distance, now and before.
+            float4 _Frustum;
+            float4 _PastFrustum;
+            // The steady depth before, and in green how many images are in it.
+            TEXTURE2D_FLOAT(_Past);
+            float4 _PastSize;
+            float4x4 _NowToPast;
+            float _HasPast;
+
+            // As many images as count, so a wrong one is gone after a fifth of a second or so.
+            #define MOST 12.0
+            // How far off the two may be to be the same surface, as a share of the distance: surely, and at most.
+            #define SAME 0.025
+            #define OTHER 0.05
+            // Places beside one, for its average, are on the same surface within this.
+            #define BESIDE 0.02
+
+            float DepthOf(float2 uv)
+            {
+                float depth = SAMPLE_TEXTURE2D_LOD(_DepthMap, sampler_PointClamp, uv, 0).r;
+                return depth > 0.05 && depth < 100.0 ? depth : 0.0;
+            }
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float2 uv = mul(float4(input.uv, 1.0, 0.0), _DepthTransform).xy;
+                float depth = DepthOf(uv);
+                bool known = depth > 0.0;
+                if (known)
+                {
+                    // In pairs across the middle, which leaves a slanted surface where it is.
+                    float sum = depth, count = 1.0;
+                    static const float2 ways[4] = { float2(1, 0), float2(0, 1), float2(1, 1), float2(1, -1) };
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float2 way = ways[i] * _DepthMap_TexelSize.xy;
+                        float a = DepthOf(uv + way), b = DepthOf(uv - way);
+                        if (max(abs(a - depth), abs(b - depth)) > BESIDE * depth)
+                            continue;
+                        sum += a + b;
+                        count += 2.0;
+                    }
+                    depth = sum / count;
+                }
+                if (_HasPast < 0.5)
+                    return float4(depth, known ? 1.0 : 0.0, 0.0, 0.0);
+
+                // Where this was before. Without a reading, only its direction is known.
+                float3 here = float3(_Frustum.xy + (input.uv - 0.5) * _Frustum.zw, 1.0) * (known ? depth : 100.0);
+                float3 there = mul(_NowToPast, float4(here, 1.0)).xyz;
+                if (there.z < 0.05)
+                    return float4(depth, known ? 1.0 : 0.0, 0.0, 0.0);
+                float2 at = ((there.xy / there.z - _PastFrustum.xy) / _PastFrustum.zw + 0.5) * _PastSize.zw - 0.5;
+                float2 corner = floor(at), share = at - corner;
+                float past = 0.0, images = 0.0, weight = 0.0;
+                for (int y = 0; y < 2; y++)
+                    for (int x = 0; x < 2; x++)
+                    {
+                        float2 place = corner + float2(x, y);
+                        if (any(place < 0.0) || any(place >= _PastSize.zw))
+                            continue;
+                        float2 seen = SAMPLE_TEXTURE2D_LOD(_Past, sampler_PointClamp, (place + 0.5) * _PastSize.xy, 0).rg;
+                        if (seen.r <= 0.0)
+                            continue;
+                        float w = (x > 0 ? share.x : 1.0 - share.x) * (y > 0 ? share.y : 1.0 - share.y);
+                        if (known)
+                            w *= 1.0 - smoothstep(SAME, OTHER, abs(seen.r - there.z) / there.z);
+                        past += w * seen.r;
+                        images += w * seen.g;
+                        weight += w;
+                    }
+                if (weight < 1e-3)
+                    return float4(depth, known ? 1.0 : 0.0, 0.0, 0.0);
+                past /= weight;
+                images /= weight;
+                if (!known)
+                    return images > 1.0 ? float4(past, images - 1.0, 0.0, 0.0) : 0.0;
+                // As far as it was, moved as the camera has.
+                past += here.z - there.z;
+                images *= saturate(weight);
+                return float4(lerp(past, depth, 1.0 / (images + 1.0)), min(images + 1.0, MOST), 0.0, 0.0);
             }
             ENDHLSL
         }

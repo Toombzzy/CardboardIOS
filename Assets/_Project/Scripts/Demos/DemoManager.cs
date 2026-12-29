@@ -28,6 +28,8 @@ namespace CardboardXR.Demos
             public DemoCatalog.Entry Entry;
             public Scene Scene;
             public Demo[] Demos;
+            // The game it was last given, if it plays several.
+            public string Game;
             public bool Hidden;
             public float NextRefresh;
             // The last frame it's awake for, while it isn't the one in use.
@@ -108,6 +110,16 @@ namespace CardboardXR.Demos
 
         public bool IsOpen(DemoCatalog.Entry entry) => Find(entry) != null;
 
+        // Whether an app is open with this one of its games, or null for one that only has the one.
+        public bool IsOpen(DemoCatalog.Entry entry, string game) => Find(entry) is { } app && app.Game == game;
+
+        // Goes up whenever an app opens or closes, or another game starts.
+        public int Changes { get; private set; }
+
+        // An app's way to the player's other games: the app library shows them.
+        public event System.Action GamesAsked;
+        public void ShowGames() => GamesAsked?.Invoke();
+
         // An app, or the lobby (null) with none open, finished loading.
         public event System.Action<DemoCatalog.Entry> Loaded;
 
@@ -168,7 +180,7 @@ namespace CardboardXR.Demos
         }
 
         // Opens an app's window, or moves on to it if it's open.
-        public void Enter(DemoCatalog.Entry entry) => Do(() => Open(entry));
+        public void Enter(DemoCatalog.Entry entry, string game = null) => Do(() => Open(entry, game));
 
         // The app library's Lobby: closes every app.
         public void ExitToLobby() => Do(CloseAll);
@@ -331,7 +343,17 @@ namespace CardboardXR.Demos
             }
         }
 
-        IEnumerator Open(DemoCatalog.Entry entry)
+        void Give(App app, string game)
+        {
+            if (game == null)
+                return;
+            app.Game = game;
+            Changes++;
+            foreach (var demo in app.Demos)
+                Try(() => demo.OnGame(game));
+        }
+
+        IEnumerator Open(DemoCatalog.Entry entry, string game)
         {
             if (m_Full != null && m_Full.Entry != entry)
                 LeaveFull();
@@ -339,6 +361,7 @@ namespace CardboardXR.Demos
             {
                 CloseSettings();
                 Use(open);
+                Give(open, game);
                 BringBack(open);
                 yield break;
             }
@@ -362,6 +385,7 @@ namespace CardboardXR.Demos
             var scene = SceneManager.GetSceneByPath(entry.ScenePath);
             var app = new App { Entry = entry, Scene = scene, Demos = Demos(scene) };
             m_Apps.Add(app);
+            Changes++;
             Opening = entry;
             // What the app creates goes into its own scene, so unloading it cleans up.
             SceneManager.SetActiveScene(scene);
@@ -370,6 +394,7 @@ namespace CardboardXR.Demos
             Opening = null;
             SceneManager.SetActiveScene(m_Lobby.isLoaded ? m_Lobby : gameObject.scene);
             Use(app);
+            Give(app, game);
             if (WindowOf(app) is { } window)
                 PlaceWindow(window);
             Debug.Log($"[Demos] {entry.Title} opened in {Time.realtimeSinceStartup - started:F1} s");
@@ -402,6 +427,7 @@ namespace CardboardXR.Demos
             if (m_Full == app)
                 m_Full = null;
             m_Apps.Remove(app);
+            Changes++;
             if (!app.Entry.Requirements.KeepPlacedObjects)
                 m_Core.Placer.RemoveAll(app);
             if (m_InUse == app)

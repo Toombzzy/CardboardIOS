@@ -20,7 +20,7 @@ namespace ProjectBootstrap
                 return;
             var project = new PBXProject();
             project.ReadFromFile(path);
-            foreach (var framework in new[] { "AVFoundation", "MediaPlayer" })
+            foreach (var framework in new[] { "AVFoundation", "CoreMedia", "MediaPlayer" })
                 project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), framework + ".framework", false);
             project.WriteToFile(path);
         }

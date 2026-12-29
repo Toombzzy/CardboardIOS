@@ -84,6 +84,19 @@ namespace CardboardXR.Demos.Games
             System = system;
         }
 
+        // The file's, or null if it's gone or isn't a game's.
+        public static GameFile At(string path) => File.Exists(path) && ConsoleSystem.For(path) is { } system ? new GameFile(path, system) : null;
+
+        // As the app library shows it, each console in a color of its own.
+        public InstalledGame Installed()
+        {
+            var index = 0;
+            while (ConsoleSystem.All[index] != System)
+                index++;
+            // Neighbors in the list are far apart around the color wheel.
+            return new InstalledGame { App = "games", File = Path, Title = Title, Console = System.Name, Tint = Color.HSVToRGB(0.72f + index * 0.382f - Mathf.Floor(0.72f + index * 0.382f), 0.6f, 0.62f) };
+        }
+
         public string Title => Clean(global::System.IO.Path.GetFileNameWithoutExtension(Path));
 
         // Without what collections add to a name, as in "Name (USA) [!]". Public, for testing.

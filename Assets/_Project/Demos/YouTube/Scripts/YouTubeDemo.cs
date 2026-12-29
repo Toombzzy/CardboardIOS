@@ -11,8 +11,8 @@ namespace CardboardXR.Demos.YouTube
 {
     // YouTube on the phone itself. Its menu is a panel in the room, worked by looking and pinching like
     // every other: recent videos, YouTube's own site, and a keyboard or the microphone to search with. A
-    // video plays in the same window, filling it over a row of buttons (VideoScreen). Theatre there puts it on a large screen in the
-    // dark, the camera's view or all around the user, which takes the whole view, drawn with the same lens and
+    // video plays in the same window, filling it over a row of buttons (VideoScreen). Big screen there puts it on a large screen in the
+    // dark or the camera's view, Theatre in a cinema, and a 360 one goes all around the user, which takes the whole view, drawn with the same lens and
     // picture settings as everything else (YouTubeSettings).
     // The site and the player are web views (CardboardXRYouTube.mm), since YouTube only plays in its own
     // player. The site stays out of sight and its picture is shown on the panel (SiteScreen); it can also
@@ -107,6 +107,7 @@ namespace CardboardXR.Demos.YouTube
         TMP_Text m_Time;
         M3Slider m_Seek;
         M3Button m_Play;
+        M3Button m_Big;
         M3Button m_Theatre;
         readonly float[] m_Status = new float[4];
         SearchKeyboard m_Keyboard;
@@ -164,10 +165,11 @@ namespace CardboardXR.Demos.YouTube
         static string Text(TextAsset asset) => asset != null ? asset.text : "";
 
         // As they are now: they may have been changed since the last video.
-        string Settings()
+        string Settings(bool cinema = false)
         {
             var settings = YouTubeSettings.For(m_Core.Rig.Viewer, ScreenMetrics.GetScreenSizeMeters(out _), m_Core.Rig.IsMono);
             settings.room = m_Core.State.Passthrough;
+            settings.cinema = cinema;
             return JsonUtility.ToJson(settings);
         }
 
@@ -393,6 +395,8 @@ namespace CardboardXR.Demos.YouTube
             // One that goes all around can only be looked around in there. Flat is 0 and Flat 3D is 6 (VIEWS in player.html).
             var isRound = m_Status[3] is > 0f and < 6f;
             Label(m_Theatre, isRound ? "360" : "movie", isRound ? "Look around" : "Theatre");
+            if (m_Big.gameObject.activeSelf == isRound)
+                m_Big.gameObject.SetActive(!isRound);
             m_Seek.Value = length > 0f ? time / length : 0f;
             var clock = length > 0f ? $"{Clock(time)} / {Clock(length)}" : "";
             if (m_Time.text != clock)
@@ -414,10 +418,15 @@ namespace CardboardXR.Demos.YouTube
             return whole < 3600 ? $"{whole / 60}:{whole % 60:00}" : $"{whole / 3600}:{whole / 60 % 60:00}:{whole % 60:00}";
         }
 
-        void Theatre()
+        void Theatre() => Cover(true);
+
+        // A video only leaves its window when the user presses one of the two.
+        void BigScreen() => Cover(false);
+
+        void Cover(bool cinema)
         {
-            var settings = Settings();
-            Debug.Log($"[YouTube] Theatre, drawn with {settings}");
+            var settings = Settings(cinema);
+            Debug.Log($"[YouTube] {(cinema ? "Theatre" : "Big screen")}, drawn with {settings}");
             YouTubeNative.Cover(settings);
         }
 
@@ -817,6 +826,7 @@ namespace CardboardXR.Demos.YouTube
                 ("play_arrow", "Play", () => YouTubeNative.Button("Play")),
                 ("forward_10", "Ahead", () => YouTubeNative.Button("Right")),
                 ("skip_next", "Next", () => YouTubeNative.Button("Next")),
+                ("fullscreen", "Big screen", BigScreen),
                 ("movie", "Theatre", Theatre),
             };
             var width = k_VideoWidth / buttons.Length;
@@ -828,7 +838,8 @@ namespace CardboardXR.Demos.YouTube
                     new Vector2(-k_VideoWidth / 2f + (i + 0.5f) * width, -k_Height / 2f + k_ToolbarHeight / 2f + 2f), width, pressed);
             }
             m_Play = made[2];
-            m_Theatre = made[5];
+            m_Big = made[5];
+            m_Theatre = made[6];
         }
 
         void ShowPage(Page page)

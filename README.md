@@ -150,7 +150,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   full-screen phone view; *Open settings* opens the settings panel; *Reset settings* puts every
   setting in its menu back to normal.
 - **The app library**, above the settings panel, has a big tile for the lobby and each demo: look at
-  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows a row of four apps; arrows on either side turn the page. The time and the phone's battery are at the top. *Apps*
+  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows a row of four apps; arrows on either side turn the page. The round *Games* button below them shows all your own games instead, Mario 64 among them, each a tile that opens straight into the game; press it again for the apps. The time and the phone's battery are at the top. *Apps*
   on the settings panel shows and hides it. The lobby is a checkerboard room
   to start from, and opens with the library showing. As the app starts, the lobby is in 6DoF
   passthrough and first scans your room: look around at the floor and any tables until it says it's
@@ -160,8 +160,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
   on it, to move on to it. The grey circles above a window's top right corner make it
   full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
-  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
-  a room scan take the whole view, and hide the windows until they end. So does a YouTube video in *Theatre*, unless the camera's view is behind it.
+  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. Each has a soft shadow on the floor or furniture below it, away from the brightest light the camera has seen in the room; *Window shadows* on the Picture page turns them off. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
+  a room scan take the whole view, and hide the windows until they end. So does a YouTube video on the *Big screen* or in *Theatre*, unless the camera's view is behind it.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
@@ -202,7 +202,11 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   the real one, so you can walk around in it: press *Walk in*. Its window opens by itself after a scan, and is in the app library. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
   anything moved since, and for people and pets.
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
-  turn to the left is silent. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
+  turn to the left is silent. Keep still at the volume you want and it's set, and stays while you take your hand away; so it does if you just move off
+  or open your hand. A new thumbs up changes it again. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
+- **Recenter by hand** (6DoF): roll your hand into an O, all fingers together against the thumb, so you can see through the hole, and hold it for
+  0.7 seconds. A ring fills up around it, then your windows come back in front of you. *Recenter with an O* on the Comfort page turns it off.
+- **Stop a gesture** (6DoF): open your hand with its back to you. While you hold it so, nothing it does counts.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It stays
@@ -212,7 +216,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: focal length, lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
-  camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
+  camera's picture. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) and the screen's light. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
   in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
@@ -228,23 +232,27 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand, or
   by pointing a finger at the lower half of the page and swiping up or down (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
   asks for the microphone the first time. *By touch* shows the site full screen, for signing in. A video plays in the same window, over its buttons, and goes on while you use
-  another. *Theatre* (*Look around* for a 360 video) puts it on a large screen that takes the whole view. There, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
+  another. *Big screen* puts it on a large screen that takes the whole view, with your room behind it if that's showing, and *Theatre* puts you in a cinema (a 360 video has *Look around* instead). A video never opens either by itself. There, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
   pinch for a moment, then move your hand to move the screen. In 6DoF the screen stays where it is in the room: lean in,
-  walk up to it or look at it from the side. *Theatre* among its buttons puts a dark cinema around the screen, lit by the
-  video, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
+  walk up to it or look at it from the side. In the cinema you're on a sofa in the middle, among rows of seats, with the projector's
+  box behind you and only the video and a few dim lamps for light. *Bigger* moves you a row nearer to the screen, so there's one row fewer in front, and *Smaller* a row back.
+  *Cinema* among its buttons turns it on or off, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
+- **Crunchyroll** (iPhone only) is Crunchyroll's own site in a window, with your own account: sign in once with *By touch*. Then look and pinch
+  to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page. Its videos are
+  protected, so the phone shows the page itself over the window instead of a copy, and your hand is behind it.
 - **Mario 64** (iPhone only) is the whole game in a window, played with a Bluetooth controller; the window's full screen
   circle makes it fill your view. It needs your own copy: in the Files app, put a `.z64` file of the American version in
-  *On My iPhone* > the app > *ROMs*, and it starts by itself. The stick moves Mario, A jumps, B punches, ZL is Z, L is L, R or ZR is R,
+  *On My iPhone* > the app > *ROMs*, and it's there under *Games* in the app library. The stick moves Mario, A jumps, B punches, ZL is Z, L is L, R or ZR is R,
   the right stick is the C buttons and + is Start. Only - stays the app's: tap it to recenter, or hold it for the settings, where
   the controller works the app again. The game waits while another window or the settings are in use, and after you
   close it. Its saves are in the *Mario64* folder beside it. It's only in an app built with it: after Unity's build, on a Mac,
   `python3 Native/Mario64/build.py --app <the .app>` downloads and compiles it, as `codemagic.yaml` does. The game isn't in
   this repository and has no license, so don't publish an app with it in.
-- **Games** (iPhone only) plays your own console games in a window, with a Bluetooth controller: Nintendo DS (`.nds`), Game Boy
+- **Console games** (iPhone only): your own, one at a time in a window, with a Bluetooth controller: Nintendo DS (`.nds`), Game Boy
   Advance, Color and Game Boy (`.gba`, `.gbc`, `.gb`), NES (`.nes`), Super Nintendo (`.sfc`, `.smc`), Mega Drive, Master System and Game
   Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`). Put them, unzipped, in
-  *ROMs* as for Mario 64, in folders if you like, and they're listed with their console. The buttons are where they are on a Switch, + is Start and a
+  *ROMs* as for Mario 64, in folders if you like, and each is a tile under *Games* in the app library, with its console's name on it. *All games* under the picture goes back there. The buttons are where they are on a Switch, + is Start and a
   tap of - is Select. On a DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; pressing the
   right stick swaps the big and small screens, and ZL hides the small one full screen. What a game saves by itself is kept in the *Saves*
   folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and are only in an
@@ -256,7 +264,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   it, its battery and which buttons are pressed. A, L, R or a trigger presses, B goes back, + opens and
   closes the settings panel, and - recenters. In a YouTube video's window, B goes back to the videos, X plays and pauses, and Y opens Theatre. In Theatre, A or + shows the buttons, which the stick then moves
   between, up to the time bar too. While they're hidden the stick skips 10 seconds left and right and resizes the screen up and down. X plays and
-  pauses, and Y steps through dark, theatre and camera. In YouTube's menu the ring also goes from link to
+  pauses, and Y steps through dark, cinema and camera. In YouTube's menu the ring also goes from link to
   link on the site, X searches and Y listens. Joy-Cons can't point by being moved: iOS
   doesn't give apps their motion.
 - **Surfaces** are found by the lobby's scan at launch, which runs until it finds nothing new. When

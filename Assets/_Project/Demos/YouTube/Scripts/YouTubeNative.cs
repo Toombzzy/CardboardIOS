@@ -32,6 +32,8 @@ namespace CardboardXR.Demos.YouTube
         public float prediction;
         // Whether the room is showing now, to start with it around the video too.
         public bool room;
+        // Whether to be in the cinema (Theatre), and not only have a big screen.
+        public bool cinema;
 
         // viewer is as adjusted by the user (StereoRig.Viewer).
         public static YouTubeSettings For(ViewerParams viewer, Vector2 screen, bool mono)

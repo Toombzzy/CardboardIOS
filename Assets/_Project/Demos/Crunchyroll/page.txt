@@ -1,0 +1,75 @@
+// Added to every frame of Crunchyroll's site (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
+// asks for, and says how the video is doing. It only presses, scrolls and plays, as a finger would: the video itself is the phone's
+// to show, and nothing here reads it. Text by name, since Unity only takes text files by a few extensions.
+(() => {
+"use strict";
+if (window.crDo) return;
+const tell = message => { try { webkit.messageHandlers.cr.postMessage(message); } catch {} };
+const frames = () => [...document.querySelectorAll("iframe")];
+const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+const largest = list => list.filter(e => area(e) > 40000).sort((a, b) => area(b) - area(a))[0] ?? null;
+const video = () => largest([...document.querySelectorAll("video")]);
+const field = e => e?.closest?.("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]") ?? null;
+function press(x, y) {
+  const e = document.elementFromPoint(x, y);
+  if (!e) return;
+  // The player may be a page of its own inside the page, which only its own script can press in.
+  if (e.tagName === "IFRAME") { const r = e.getBoundingClientRect(); e.contentWindow.postMessage({ crDo: ["press", x - r.left, y - r.top] }, "*"); return; }
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0 };
+  const mouse = { ...at, pointerId: 1, pointerType: "mouse", isPrimary: true };
+  for (const [kind, name] of [["p", "pointermove"], ["m", "mousemove"], ["p", "pointerdown"], ["m", "mousedown"], ["p", "pointerup"], ["m", "mouseup"]])
+    e.dispatchEvent(kind === "p" ? new PointerEvent(name, mouse) : new MouseEvent(name, at));
+  if (e.click) e.click(); else e.dispatchEvent(new MouseEvent("click", at));
+  if (field(e)) tell({ typing: 1 });
+}
+function scroll(share) {
+  const by = { top: share * innerHeight, behavior: "instant" };
+  for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement)
+    if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollBy(by); return; }
+  scrollBy(by);
+}
+// The player over all of the page, or back where it was.
+let filled = null;
+function fill(on) {
+  if (filled) { filled.e.style.cssText = filled.css; document.documentElement.style.overflow = filled.over; filled = null; }
+  if (!on) return;
+  const v = video();
+  let e = v ?? largest(frames());
+  if (!e) return;
+  // With the player's own buttons, which are in a box around the video as large as it is.
+  if (v) while (e.parentElement && e.parentElement !== document.body && area(e.parentElement) < 1.15 * area(v)) e = e.parentElement;
+  filled = { e, css: e.style.cssText, over: document.documentElement.style.overflow };
+  e.style.cssText += ";position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;z-index:2147483646!important;background:#000!important";
+  document.documentElement.style.overflow = "hidden";
+}
+function act([what, a, b]) {
+  if (what === "press") { press(a, b); return; }
+  if (what === "scroll") { scroll(a); return; }
+  if (what === "fill") { fill(a); return; }
+  const v = video();
+  if (!v) { for (const f of frames()) f.contentWindow?.postMessage({ crDo: [what, a, b] }, "*"); return; }
+  if (what === "play") { if (v.paused) v.play().catch(error => tell({ note: "It wouldn't play: " + error.message })); else v.pause(); }
+  if (what === "skip" && isFinite(v.duration)) v.currentTime = Math.min(v.duration - 1, Math.max(0, v.currentTime + a));
+}
+// Shares of the view, from the app; pixels from there on.
+window.crDo = (what, a, b) => act(what === "press" ? [what, a * innerWidth, b * innerHeight] : [what, a, b]);
+addEventListener("message", e => { if (window !== top && e.source === parent && Array.isArray(e.data?.crDo)) act(e.data.crDo); });
+
+// What the video does, and for the log why it doesn't.
+let last = "", asked = false;
+setInterval(() => {
+  const v = video();
+  if (!v) { if (last) { last = ""; tell({ status: [0, 0, 0] }); } return; }
+  const now = [v.paused ? 0 : 1, Math.floor(v.currentTime), isFinite(v.duration) ? Math.floor(v.duration) : 0];
+  if (now.join() !== last) { last = now.join(); tell({ status: now }); }
+  if (asked) return;
+  asked = true;
+  const say = drm => tell({ note: `A player on ${location.hostname}: media source ${!!window.MediaSource}, managed ${!!window.ManagedMediaSource}, protected video ${drm}` });
+  if (!navigator.requestMediaKeySystemAccess) { say("not offered"); return; }
+  navigator.requestMediaKeySystemAccess("com.apple.fps", [{ initDataTypes: ["sinf", "skd", "cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }])
+    .then(() => say("works"), error => say("refused, " + error.name));
+}, 500);
+document.addEventListener("error", e => {
+  if (e.target?.tagName === "VIDEO") tell({ note: `The video stopped: ${e.target.error?.code ?? "?"} ${e.target.error?.message ?? ""}` });
+}, true);
+})();

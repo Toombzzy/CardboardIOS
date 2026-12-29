@@ -1066,7 +1066,7 @@ namespace ProjectBootstrap
         static void BuildLibrary(RectTransform panel, DemoManager demos, SettingsSummoner settings, M3Button appsButton,
             DemoCatalog catalog)
         {
-            var size = AppLibrary.Size(catalog.Demos.Count + 1);// Nearly solid, like a console's home menu. Part
+            var size = AppLibrary.Size(AppLibrary.Room(catalog));// Nearly solid, like a console's home menu. Part
         // of the panel, but placed by SettingsSummoner at eye level, upright, with the panel below.
             var root = M3.Surface("App Library", panel, Vector2.zero, size, M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_LibraryOpacity),
                 M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;

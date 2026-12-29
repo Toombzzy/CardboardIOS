@@ -10,10 +10,15 @@ namespace CardboardXR.Stereo
     // another scan's map.
     public sealed class RoomMesh
     {
-        // A scan has several hundred thousand triangles, with points about 3 cm apart. This many keeps the shape of the
-        // furniture, and a recent phone can still draw it twice a frame and collide with it.
-        public const int k_MostTriangles = 150000;
-        const float k_Cell = 0.045f;
+        // A scan has several hundred thousand triangles, with points about 3 cm apart. All of them are kept where there's any
+        // shape, as on furniture, and fewer on flat walls and floors, which need none. A recent phone can draw this many twice a frame and
+        // collide with them.
+        public const int k_MostTriangles = 250000;
+        const float k_Cell = 0.02f;
+        // Flat places are in cubes this many times larger: within this much of a plane, in meters, and facing one way.
+        const int k_FlatCells = 3;
+        const float k_FlatMeters = 0.006f;
+        const float k_FlatFacing = 0.985f;
         const int k_FileMark = 0x4D525843;
         const int k_FileVersion = 1;
         const int k_MostPoints = 4000000;
@@ -45,14 +50,18 @@ namespace CardboardXR.Stereo
 
         RoomMesh Clustered(float cell)
         {
-            var clusters = new Dictionary<(int, int, int), int>();
+            var flat = FlatCubes(cell * k_FlatCells);
+            var clusters = new Dictionary<(int, int, int, bool), int>();
             var clusterOf = new int[Points.Length];
             var sums = new List<Vector3>();
             var counts = new List<int>();
             for (var i = 0; i < Points.Length; i++)
             {
                 var p = Points[i];
-                var key = (Mathf.FloorToInt(p.x / cell), Mathf.FloorToInt(p.y / cell), Mathf.FloorToInt(p.z / cell));
+                var cube = CubeOf(p, cell * k_FlatCells);
+                var isFlat = flat.Contains(cube);
+                var (x, y, z) = isFlat ? cube : CubeOf(p, cell);
+                var key = (x, y, z, isFlat);
                 if (!clusters.TryGetValue(key, out var cluster))
                 {
                     clusters[key] = cluster = sums.Count;
@@ -91,6 +100,45 @@ namespace CardboardXR.Stereo
             }
         }
 
+        static (int, int, int) CubeOf(Vector3 p, float size) => (Mathf.FloorToInt(p.x / size), Mathf.FloorToInt(p.y / size), Mathf.FloorToInt(p.z / size));
+
+        // The cubes of this size in which the surface is flat.
+        HashSet<(int, int, int)> FlatCubes(float size)
+        {
+            // Of the triangles that touch each: which way they face, by their size, how large they are together, and their middle.
+            var cubes = new Dictionary<(int, int, int), (Vector3 face, float area, Vector3 middle)>();
+            for (var i = 0; i + 2 < Triangles.Length; i += 3)
+            {
+                Vector3 a = Points[Triangles[i]], b = Points[Triangles[i + 1]], c = Points[Triangles[i + 2]];
+                var face = Vector3.Cross(b - a, c - a);
+                var area = face.magnitude;
+                for (var corner = 0; corner < 3; corner++)
+                {
+                    var p = Points[Triangles[i + corner]];
+                    var cube = CubeOf(p, size);
+                    cubes.TryGetValue(cube, out var sum);
+                    cubes[cube] = (sum.face + face, sum.area + area, sum.middle + p * area);
+                }
+            }
+            var flat = new HashSet<(int, int, int)>();
+            foreach (var (cube, sum) in cubes)
+            {
+                if (sum.area > 0f && sum.face.magnitude > k_FlatFacing * sum.area)
+                    flat.Add(cube);
+            }
+            foreach (var p in Points)
+            {
+                var cube = CubeOf(p, size);
+                if (!flat.Contains(cube))
+                    continue;
+                var (face, area, middle) = cubes[cube];
+                // Vector3.normalized takes small ones for nothing.
+                if (Mathf.Abs(Vector3.Dot(p - middle / area, face / face.magnitude)) > k_FlatMeters)
+                    flat.Remove(cube);
+            }
+            return flat;
+        }
+
         static (int, int, int) Sorted(int a, int b, int c)
         {
             if (a > b) (a, b) = (b, a);
@@ -99,11 +147,31 @@ namespace CardboardXR.Stereo
             return (a, b, c);
         }
 
-        // About where the floor is: a scan has a few stray points below it.
+        // About where the floor is: a scan has a few stray points below it. By how large the surfaces are, as a flat floor has few points.
         public float FloorHeight()
         {
             if (Points.Length == 0)
                 return 0f;
+            if (Triangles.Length > 0)
+            {
+                var levels = new float[Triangles.Length / 3];
+                var areas = new float[levels.Length];
+                var all = 0f;
+                for (var i = 0; i < levels.Length; i++)
+                {
+                    Vector3 a = Points[Triangles[i * 3]], b = Points[Triangles[i * 3 + 1]], c = Points[Triangles[i * 3 + 2]];
+                    levels[i] = (a.y + b.y + c.y) / 3f;
+                    all += areas[i] = Vector3.Cross(b - a, c - a).magnitude;
+                }
+                Array.Sort(levels, areas);
+                var below = 0f;
+                for (var i = 0; i < levels.Length; i++)
+                {
+                    below += areas[i];
+                    if (below >= all / 50f)
+                        return levels[i];
+                }
+            }
             var heights = new float[Points.Length];
             for (var i = 0; i < heights.Length; i++)
                 heights[i] = Points[i].y;

@@ -15,19 +15,7 @@ const tell = message => top.postMessage({ ytvr: message.kind, ...message }, "*")
 const VERTEX = `#version 300 es
 precision highp float;
 in vec2 p;
-uniform sampler2D video;
-uniform float lit;
-// The picture's light on the theatre: its average color, over its left and right halves.
-flat out vec3 leftLight, rightLight;
-void main() {
-  gl_Position = vec4(p, 0., 1.);
-  leftLight = rightLight = vec3(0.);
-  if (lit > 0.) for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
-    vec2 at = (vec2(x, y) + .5) / vec2(8., 4.);
-    vec3 a = texture(video, at).rgb, b = texture(video, at + vec2(.5, 0.)).rgb;
-    leftLight += a * a / 16.; rightLight += b * b / 16.;
-  }
-}`;
+void main() { gl_Position = vec4(p, 0., 1.); }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 px;           // the canvas, in pixels
@@ -38,7 +26,7 @@ uniform vec4 k0, k1;       // distortion coefficients
 uniform mat3 head;         // from the head to the room the picture is in
 uniform float far;
 uniform vec3 headAt;       // where the head is in that room, from the middle of it, in meters
-uniform vec3 seatAt;       // and in the theatre
+uniform float grand;       // how many times larger the cinema is than that room
 uniform float curve;       // the radius the screen is bent to, or 0
 uniform int view;          // how the video is laid out, by its place in player.html's VIEWS
 uniform mat3 around;       // from the head to the world of a video that goes all around
@@ -52,9 +40,8 @@ uniform float edgeFade, dotSize, dotShown;
 uniform vec3 dotColor;
 uniform vec4 wheel;        // the volume's: its direction, how far away it is, or 0 when hidden, and how full
 uniform sampler2D video, panelMap, captionMap;
-uniform mat3 seat;         // from the head to the theatre, which stays level when the picture is tilted
-uniform float theatre, clear;   // how much of the theatre, and of the camera's view behind this page, shows
-flat in vec3 leftLight, rightLight;
+uniform sampler2D roomMap; // the cinema, for each eye (drawRoom)
+uniform float theatre, clear;   // how much of the cinema, and of the camera's view behind this page, shows
 out vec4 color;
 float bend(float r2) {
   float f = 1., p = 1.;
@@ -111,55 +98,6 @@ vec3 meets(vec3 eye, vec3 ray) {
   float q = b * b - a * c, t = (-b + sqrt(max(q, 0.))) / max(a, 1e-6), back = -(z + ray.z * t);
   return vec3(curve * atan(eye.x + ray.x * t, max(back, 1e-4)), eye.y + ray.y * t, q > 0. && t > 0. && back > .02 ? 1. : 0.);
 }
-// A dark cinema around the picture, in meters from the eyes: walls with folds of cloth, a floor, a ceiling
-// and two rows of seats in front, all lit by the picture alone. The colors are linear until the end.
-vec3 cinema(vec3 eye, vec3 ray) {
-  float across = max(3.4, picture.z + 1.), low = -max(1.5, picture.w + .3), high = max(2.3, picture.w + .9), front = -far - .35;
-  vec3 light = leftLight + rightLight;
-  // Someone who walks through its walls sees them from just inside.
-  eye = clamp(eye, vec3(.2 - across, low + .2, front + .2), vec3(across - .2, high - .2, 3.8));
-  // The seats, from the nearest. Their tops stay under the line from the eye to the picture's bottom edge.
-  for (int row = 0; row < 2; row++) {
-    float z = -1.15 - .85 * float(row);
-    float t = (z - eye.z) / min(ray.z, -1e-4);
-    if (t <= 0.) continue;
-    vec2 h = eye.xy + ray.xy * t;
-    float top = min(-.62, picture.w / far * z - .14);
-    vec2 s = vec2(mod(h.x + .31 * float(row), .62) - .31, h.y - top + .3);
-    // Rounded at the top and down to the floor.
-    vec2 d = vec2(abs(s.x) - .25, s.y - .3) + .09;
-    float away = length(max(d, 0.)) + min(max(d.x, d.y), 0.) - .09;
-    if (away < 0. && ray.z < -.02 && h.y > low && abs(h.x) < across) return vec3(.05, .012, .014) * light * (.10 + .9 * smoothstep(-.03, 0., away)) * .5 + vec3(.0006);
-  }
-  // The room is a box: out through whichever side comes first.
-  vec3 far3 = vec3(ray.x > 0. ? across : -across, ray.y > 0. ? high : low, ray.z > 0. ? 4. : front);
-  vec3 t3 = (far3 - eye) / mix(ray, vec3(1e-5), lessThan(abs(ray), vec3(1e-5)));
-  float t = min(t3.x, min(t3.y, t3.z));
-  vec3 h = eye + ray * t, normal, tone;
-  if (t == t3.x) {
-    float fold = h.z * 21.;
-    normal = normalize(vec3(-sign(ray.x), 0., .45 * cos(fold)));
-    tone = vec3(.30, .035, .045) * (.75 + .25 * sin(fold));
-  } else if (t == t3.y) {
-    normal = vec3(0., -sign(ray.y), 0.);
-    tone = ray.y > 0. ? vec3(.05) : vec3(.10, .03, .035);
-  } else {
-    normal = vec3(0., 0., -sign(ray.z));
-    tone = vec3(.04);
-  }
-  // Light from the middle of each half of the picture, softened by the picture's size.
-  vec3 sum = vec3(0.);
-  float area = 4. * picture.z * picture.w;
-  for (int half_ = 0; half_ < 2; half_++) {
-    vec3 to = vec3(picture.z * (half_ == 0 ? -.5 : .5), 0., -far) - h;
-    float r2 = dot(to, to);
-    vec3 dir = to / sqrt(r2);
-    float facing = max(0., dot(normal, dir)) * max(0., -dir.z);
-    sum += (half_ == 0 ? leftLight : rightLight) * facing * area * .5 / (r2 * 3.14 + area);
-  }
-  // The wall behind the picture catches only what comes back from the room.
-  return tone * (sum + light * .012) + tone * .006;
-}
 void main() {
   vec2 at = gl_FragCoord.xy / px;
   float side = 0.;
@@ -174,7 +112,7 @@ void main() {
     tangent = (at * 2. - 1.) * vec2(px.x / px.y, 1.) * zoom;
   }
   vec3 ray = head * vec3(tangent, -1.);
-  vec3 eye = headAt + head * vec3(side * spacing / 2. * depth, 0., 0.);
+  vec3 eye = headAt + head * vec3(side * spacing / 2. * depth / grand, 0., 0.);
   vec3 met = meets(eye, ray);
   vec2 hit = met.xy;
   // From in front only: the screen has no back.
@@ -187,7 +125,10 @@ void main() {
   // Color times how solid it is, and how solid: the camera's view shows through what isn't.
   float solid = 1. - clear;
   vec3 rgb = vec3(0.);
-  if (theatre > 0. && solid > 0.) rgb = display(cinema(seatAt + seat * vec3(side * spacing / 2. * depth, 0., 0.), normalize(seat * vec3(tangent, -1.)))) * theatre * solid;
+  if (theatre > 0. && solid > 0.) {
+    vec2 r = clamp(stereo > .5 ? edge : at, .001, .999);
+    rgb = texture(roomMap, stereo > .5 ? vec2(r.x * .5 + (side > 0. ? .5 : 0.), r.y) : r).rgb * theatre * solid;
+  }
   vec2 at3 = clamp(q * flip + .5, 0., 1.);
   // Flat 3D: each eye has its own half.
   if (view == 6) at3.x = at3.x * .5 + (side > 0. ? .5 : 0.);
@@ -229,6 +170,335 @@ void main() {
   }
   color = vec4(min(rgb, vec3(solid)), solid);
 }`;
+// ---------- the cinema ----------
+// A real one at its real size, in meters from the eyes: the screen at the front, rows of chairs down to it and up behind, the
+// user's sofa in the middle of its row, and the projector's box at the back with its beam overhead. The house lights are low, and
+// the picture lights the rest. It's drawn as a mesh to a texture of its own, for each eye, which the picture's shader (FRAGMENT)
+// bends for the lenses with all else. How many rows are in front goes by how far the screen is (player.html).
+const ROOM_VERTEX = `#version 300 es
+precision highp float;
+in vec3 p, n, tint, spot;
+in float kind;
+uniform mat3 toHead;
+uniform vec3 eye;
+uniform vec4 range;        // tangents: left, right, bottom, top
+uniform sampler2D lights;
+out vec3 at, normal, tone;
+flat out float what;
+flat out vec3 leftLight, rightLight;
+void main() {
+  at = p + spot; normal = n; tone = tint; what = kind;
+  vec3 a = texelFetch(lights, ivec2(0, 0), 0).rgb, b = texelFetch(lights, ivec2(1, 0), 0).rgb;
+  leftLight = a * a; rightLight = b * b;
+  vec3 v = toHead * (at - eye);
+  float w = -v.z;
+  gl_Position = vec4((2. * v.x - (range.x + range.y) * w) / (range.y - range.x), (2. * v.y - (range.z + range.w) * w) / (range.w - range.z),
+    1.0017 * w - .1001, w);
+}`;
+// Kinds: 0 cloth, 1 the side walls, 2 what glows by itself, 3 the projector, 4 its beam, 5 the ceiling, 6 carpet.
+const ROOM_FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 at, normal, tone;
+flat in float what;
+flat in vec3 leftLight, rightLight;
+uniform vec3 eye;
+uniform vec4 hall;         // half the screen's width and height, how far it is, and how steep the floor is
+out vec4 color;
+vec3 display(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+void main() {
+  vec3 light = leftLight + rightLight, tint = tone, n = normalize(normal), glow = vec3(0.);
+  int k = int(what + .5);
+  if (k == 2) { color = vec4(display(tone), 1.); return; }
+  if (k == 3) { color = vec4(display(vec3(.12, .14, .18) + light * 1.5), 1.); return; }
+  if (k == 4) { float thin = abs(dot(n, normalize(eye - at))); color = vec4(display(light * tone * thin * thin * smoothstep(.3, 2.5, distance(at, eye))), 0.); return; }
+  if (k == 1) {
+    // Cloth panels with a dark line between, and lamps that wash up and down them.
+    float panel = abs(fract(at.z / 1.6 + .5) - .5) * 1.6;
+    tint *= mix(.25, 1., smoothstep(.015, .04, panel)) * (.92 + .08 * sin(at.z * 90.));
+    vec2 d = vec2((fract((at.z - .8) / 3.2) - .5) * 3.2, at.y - (hall.w * at.z + 1.35));
+    float wide = .10 + .32 * abs(d.y);
+    glow = vec3(.10, .26, .85) * .20 * exp(-d.x * d.x / (wide * wide)) * exp(-1.5 * abs(d.y)) * smoothstep(.0, .12, abs(d.y));
+  }
+  if (k == 5) {
+    float d = length((fract(at.xz / 2.6) - .5) * 2.6), soft = fwidth(d);
+    glow = vec3(.75, .8, 1.) * .16 * smoothstep(.05 + soft, .05 - soft, d) + vec3(.02, .035, .09) * .10 * exp(-d * 3.);
+  }
+  if (k == 6) tint *= .75 + .25 * step(.5, fract(at.x * 1.6 + .5 * floor(at.z * 1.6)));
+  // Light from the middle of each half of the picture, softened by the picture's size.
+  vec3 sum = vec3(0.);
+  float area = 4. * hall.x * hall.y;
+  for (int half_ = 0; half_ < 2; half_++) {
+    vec3 to = vec3(hall.x * (half_ == 0 ? -.5 : .5), 0., -hall.z) - at;
+    float r2 = dot(to, to);
+    vec3 dir = to / sqrt(r2);
+    // A little reaches round a thing's edges, as off the walls beside it.
+    sum += (half_ == 0 ? leftLight : rightLight) * max(0., .85 * dot(n, dir) + .15) * max(0., -dir.z) * area * .5 / (r2 * 3.14 + area);
+  }
+  vec3 toEye = normalize(eye - at);
+  float sheen = k == 0 ? pow(1. - abs(dot(n, toEye)), 3.) : 0.;
+  // The house lights, from above, and what the lamps give back.
+  vec3 house = vec3(.55, .75, 1.35) * .10 * (.62 + .38 * n.y);
+  vec3 lit = tint * (sum * 2.2 + light * .02 + house) + sheen * (sum * .05 + vec3(.0007, .001, .0022)) + glow * (tint * 6. + .02);
+  // A grain finer than the eye sees, or the dark would show in steps.
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
+  color = vec4(display(lit) + grain / 255., 1.);
+}`;
+// The average color of each half of the picture, as its square root.
+const LIGHT_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D video;
+uniform float lit;
+out vec4 color;
+void main() {
+  vec3 sum = vec3(0.);
+  float half_ = floor(gl_FragCoord.x);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+    vec3 c = texture(video, vec2((float(x) + .5) / 8. + .5 * half_, (float(y) + .5) / 4.)).rgb;
+    sum += c * c / 16.;
+  }
+  color = vec4(sqrt(sum) * lit, 1.);
+}`;
+const PLAIN_VERTEX = `#version 300 es
+in vec2 p;
+void main() { gl_Position = vec4(p, 0., 1.); }`;
+const FLOATS = 10, SAMPLES = 4, ROW = 1.15, FIRST = 2.1, EYE_UP = 1.15, ROWS = 11, CHAIR = .6, AISLE = 4.2, AISLE_WIDE = 1.1;
+const NAVY = [.012, .032, .115], SOFA = [.016, .045, .15], DARK = [.006, .009, .02], WALL = [.010, .020, .062];
+// A mesh as it's made: places, normals, tints and kinds.
+class Shape {
+  data = [];
+  vertex(p, n, tint, kind) { this.data.push(...p, ...n, ...tint, kind); }
+  quad(a, b, c, d, tint, kind) {
+    const u = b.map((v, i) => v - a[i]), v = d.map((w, i) => w - a[i]);
+    const n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]], l = Math.hypot(...n) || 1;
+    for (const p of [a, b, c, a, c, d]) this.vertex(p, n.map(x => x / l), tint, kind);
+  }
+  // A cushion: a box with round edges, of this radius, darker toward its foot. fine is for those seen from close by.
+  pad([cx, cy, cz], [hx, hy, hz], r, tint, fine = false, foot = 1, kind = 0) {
+    const ends = fine ? [0, .3, .65, 1] : [0, 1], half = [hx, hy, hz], c = [cx, cy, cz];
+    const steps = h => [...ends.map(e => -h + r * e), ...ends.map(e => h - r + r * e)];
+    const put = p => {
+      const inner = p.map((v, i) => Math.max(r - half[i], Math.min(half[i] - r, v))), d = p.map((v, i) => v - inner[i]), l = Math.hypot(...d) || 1, n = d.map(v => v / l);
+      const shade = foot + (1 - foot) * (p[1] / hy + 1) / 2;
+      return [inner.map((v, i) => c[i] + v + n[i] * r), n, tint.map(t => t * shade)];
+    };
+    for (let axis = 0; axis < 3; axis++) for (const way of [-1, 1]) {
+      const u = (axis + 1) % 3, v = (axis + 2) % 3, us = steps(half[u]), vs = steps(half[v]);
+      const at = (i, j) => { const p = []; p[axis] = way * half[axis]; p[u] = us[i]; p[v] = vs[j]; return put(p); };
+      for (let i = 0; i + 1 < us.length; i++) for (let j = 0; j + 1 < vs.length; j++) {
+        const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+        for (const k of way > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) this.vertex(...q[k], kind);
+      }
+    }
+  }
+}
+// One chair, from the floor in the middle of its place, facing the screen.
+function chairShape() {
+  const s = new Shape(), arm = DARK.map(v => v * 1.6);
+  s.pad([0, .72, .21], [.245, .33, .065], .06, NAVY, false, .35);
+  s.pad([0, .96, .185], [.20, .085, .05], .045, NAVY.map(v => v * 1.35));
+  s.pad([0, .42, -.04], [.235, .075, .24], .06, NAVY, false, .4);
+  s.pad([-.3, .55, -.02], [.035, .04, .24], .03, arm);
+  s.pad([-.3, .27, .02], [.025, .27, .17], .02, arm, false, .3);
+  return s.data;
+}
+// The user's: wide and deep, with a stool for the feet. From the eyes, which are over its seat.
+function sofaShape() {
+  const s = new Shape(), f = -EYE_UP;
+  s.pad([0, f + .20, -.14], [.92, .17, .50], .05, SOFA.map(v => v * .6), true, .3);
+  for (const x of [-.455, .455]) {
+    s.pad([x, f + .43, -.18], [.445, .09, .47], .075, SOFA, true, .7);
+    s.pad([x, f + .80, .33], [.44, .33, .11], .10, SOFA, true, .6);
+  }
+  for (const x of [-1.05, 1.05]) s.pad([x, f + .33, -.10], [.14, .32, .56], .10, SOFA.map(v => v * .85), true, .35);
+  s.pad([-.70, f + .68, .10], [.20, .17, .07], .065, [.05, .10, .24], true, .8);
+  s.pad([0, f + .20, -1.02], [.62, .19, .24], .08, SOFA.map(v => v * .85), true, .35);
+  return s.data;
+}
+// The hall around a screen of this half width and height, this far away, with this many rows in front.
+function hallShape(w, h, far, rows, bend) {
+  // Steep enough to see all of the screen over the rows, down to its corners, which a bent one has nearer.
+  const near = bend > 0 ? far - bend + Math.cos(w / bend) * bend : far;
+  const s = new Shape(), slope = h / near, floorAt = z => -EYE_UP + slope * z, across = Math.max(8, w + 2.4), high = h + 1.7, front = -far - .5;
+  const behind = Math.max(3, ROWS - rows), places = [];
+  for (let i = rows - 1; i >= 0; i--) places.push(-FIRST - ROW * i);
+  places.push(0);
+  for (let i = 0; i < behind; i++) places.push(1.35 + ROW * i);
+  const back = places[places.length - 1] + 2.2;
+  // Each row's own step, with its face to the front and small lights where the aisles climb it.
+  let from = places[0] - .75, y = floorAt(places[0]);
+  const low = Math.min(y - .3, -h - .35);
+  s.quad([-across, low, from], [across, low, from], [across, low, front], [-across, low, front], DARK, 6);
+  let last = low;
+  places.forEach((z, i) => {
+    const to = i + 1 < places.length ? (z + places[i + 1]) / 2 - .12 : back;
+    y = floorAt(z);
+    s.quad([-across, last, from], [across, last, from], [across, y, from], [-across, y, from], DARK, 0);
+    s.quad([-across, y, to], [across, y, to], [across, y, from], [-across, y, from], [.010, .015, .038], 6);
+    for (const x of [-1, 1]) {
+      const a = x * (AISLE + AISLE_WIDE / 2), t = y - .035;
+      s.quad([a - .38, t - .022, from - .012], [a + .38, t - .022, from - .012], [a + .38, t, from - .012], [a - .38, t, from - .012], [.30, .19, .08], 2);
+    }
+    last = y; from = to;
+  });
+  // Sides, ceiling, front and back, seen from inside.
+  s.quad([-across, low, back], [-across, low, front], [-across, high, front], [-across, high, back], WALL, 1);
+  s.quad([across, low, front], [across, low, back], [across, high, back], [across, high, front], WALL, 1);
+  s.quad([-across, high, front], [across, high, front], [across, high, back], [-across, high, back], [.006, .008, .016], 5);
+  s.quad([-across, low, front], [across, low, front], [across, high, front], [-across, high, front], DARK, 0);
+  s.quad([across, low, back], [-across, low, back], [-across, high, back], [across, high, back], WALL, 0);
+  for (let z = Math.ceil((front + 1) / 3.2) * 3.2 - .8; z < back - .5; z += 3.2) for (const x of [-1, 1])
+    s.pad([x * (across - .05), slope * z + 1.35, z], [.05, .10, .055], .02, [.05, .10, .26], false, 1, 2);
+  // The screen's surface in black, for what the picture leaves free, and its frame: bent as the picture is.
+  const bent = (x, up, out) => bend > 0 ? [Math.sin(x / bend) * (bend + out), up, -far + bend - Math.cos(x / bend) * (bend + out)] : [x, up, -far - out];
+  const strip = (x0, x1, y0, y1, out, tint) => { for (let i = 0; i < 16; i++) {
+    const a = x0 + (x1 - x0) * i / 16, b = x0 + (x1 - x0) * (i + 1) / 16;
+    s.quad(bent(a, y0, out), bent(b, y0, out), bent(b, y1, out), bent(a, y1, out), tint, 0);
+  } };
+  strip(-w - .35, w + .35, -h - .35, h + .35, .06, [.0008, .0008, .001]);
+  // Drapes from the screen to the walls.
+  for (const side of [-1, 1]) {
+    const x0 = Math.min(bent(w + .25, 0, .06)[0], across - 1), n = 72, z = Math.max(front + .25, bent(w + .25, 0, .06)[2] - .5);
+    const fold = i => { const t = i / n, x = x0 + (across - x0) * t; return [side * x, z + .13 * Math.sin(t * 58) + .05 * Math.sin(t * 23 + 1)]; };
+    for (let i = 0; i < n; i++) {
+      const a = fold(i), b = fold(i + 1), deep = .45 + .55 * (Math.sin((i + .5) / n * 58) + 1) / 2, tint = [.012, .036, .15].map(v => v * deep);
+      const [l, r] = side > 0 ? [a, b] : [b, a];
+      s.quad([l[0], low, l[1]], [r[0], low, r[1]], [r[0], high, r[1]], [l[0], high, l[1]], tint, 0);
+    }
+  }
+  // The projector's box, high on the back wall, its window and the lens in it.
+  const up = Math.min(high - .75, floorAt(places[places.length - 1]) + 2.35), face = back - .9;
+  s.pad([0, up, back - .4], [1.7, .62, .5], .05, [.016, .024, .055], false, .5);
+  s.quad([.85, up - .27, face - .012], [-.85, up - .27, face - .012], [-.85, up + .27, face - .012], [.85, up + .27, face - .012], [.020, .030, .060], 2);
+  s.pad([0, up, face - .03], [.13, .13, .05], .045, DARK, false, 1);
+  s.quad([.085, up - .085, face - .09], [-.085, up - .085, face - .09], [-.085, up + .085, face - .09], [.085, up + .085, face - .09], [1, 1, 1], 3);
+  s.quad([-across + 2.0, up - .5, back - .02], [-across + 1.4, up - .5, back - .02], [-across + 1.4, up - .27, back - .02], [-across + 2.0, up - .27, back - .02], [.01, .16, .06], 2);
+  // Its beam: hollow cones inside each other, soft at their sides and gone before the screen.
+  const beam = new Shape(), start = [0, up, face - .1], along = -far - start[2], turns = 40, parts = 8;
+  for (const share of [.95, .6, .3]) {
+    const ring = (i, j) => {
+      const t = i / parts, a = j / turns * 2 * Math.PI, c = Math.cos(a), v = Math.sin(a), wide = w * share, tall = h * share;
+      const n = [c * tall, v * wide, 0], l = Math.hypot(...n), fade = .034 * (1 - t) * (1 - t) / (1 + 5 * t);
+      return [[c * wide * t, start[1] * (1 - t) + v * tall * t, start[2] + along * t], n.map(x => x / l), [fade, fade * 1.05, fade * 1.15]];
+    };
+    for (let i = 0; i < parts; i++) for (let j = 0; j < turns; j++) {
+      const q = [ring(i, j), ring(i + 1, j), ring(i + 1, j + 1), ring(i, j + 1)];
+      for (const k of [0, 1, 2, 0, 2, 3]) beam.vertex(...q[k], 4);
+    }
+  }
+  // Where the chairs are: none where the sofa or the aisles are.
+  const spots = [[], []];
+  places.forEach(z => { for (let x = CHAIR / 2; x < across - .4; x += CHAIR) {
+    if (z === 0 && x < 1.5 || x > AISLE && x < AISLE + AISLE_WIDE) continue;
+    for (const side of [-1, 1]) spots[z > 0 ? 1 : 0].push(side * x, floorAt(z), z);
+  } });
+  return { hall: s.data, beam: beam.data, spots, slope };
+}
+const room = { key: "" };
+function buildRoom() {
+  room.main = program(ROOM_VERTEX, ROOM_FRAGMENT, ["p", "n", "tint", "kind", "spot"]);
+  room.light = program(PLAIN_VERTEX, LIGHT_FRAGMENT, ["p"]);
+  room.at = new Proxy({}, { get: (known, name) => known[name] ??= gl.getUniformLocation(room.main, name) });
+  const mesh = (name, spots) => {
+    const m = room[name] = { array: gl.createVertexArray(), buffer: gl.createBuffer(), order: gl.createBuffer(), count: 0, spots: spots ? gl.createBuffer() : null, many: 0 };
+    gl.bindVertexArray(m.array); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.order); gl.bindBuffer(gl.ARRAY_BUFFER, m.buffer);
+    [[0, 3, 0], [1, 3, 3], [2, 3, 6], [3, 1, 9]].forEach(([i, size, from]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, FLOATS * 4, from * 4); });
+    if (spots) { gl.bindBuffer(gl.ARRAY_BUFFER, m.spots); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(4, 1); }
+    gl.bindVertexArray(null);
+  };
+  mesh("hall"); mesh("beam"); mesh("sofa"); mesh("ahead", true); mesh("behind", true);
+  fill("sofa", sofaShape()); const chair = chairShape(); fill("ahead", chair); fill("behind", chair);
+  // Its two lights, a pixel each.
+  gl.useProgram(room.light); gl.uniform1i(gl.getUniformLocation(room.light, "video"), 0);
+  room.lights = gl.createTexture(); room.lightFrame = gl.createFramebuffer();
+  gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, room.lights); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 2, 1);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, room.lightFrame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, room.lights, 0);
+  gl.useProgram(room.main); gl.uniform1i(gl.getUniformLocation(room.main, "lights"), 6);
+  room.smooth = gl.createFramebuffer(); room.done = gl.createFramebuffer(); room.colors = gl.createRenderbuffer(); room.depths = gl.createRenderbuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function fill(name, data) {
+  // Corners that triangles share are kept, and worked out, once.
+  const m = room[name], all = new Float32Array(data), known = new Map(), kept = [], order = [];
+  for (let i = 0; i < all.length; i += FLOATS) {
+    const one = all.subarray(i, i + FLOATS), key = one.join();
+    let at = known.get(key);
+    if (at === undefined) { known.set(key, at = known.size); kept.push(...one); }
+    order.push(at);
+  }
+  gl.bindVertexArray(m.array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, m.buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(kept), gl.STATIC_DRAW);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(order), gl.STATIC_DRAW);
+  gl.bindVertexArray(null); m.count = order.length;
+}
+function sizeRoom(w, h) {
+  if (room.width === w && room.height === h) return;
+  Object.assign(room, { width: w, height: h });
+  const samples = Math.min(SAMPLES, gl.getParameter(gl.MAX_SAMPLES));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, room.smooth);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, room.colors); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, room.colors);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, room.depths); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, room.depths);
+  gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, maps.roomMap);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, room.done); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, maps.roomMap, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("the cinema has nowhere to be drawn");
+}
+// Draws it for both eyes, side by side, into roomMap. w and h are the canvas's.
+function drawRoom(f, w, h) {
+  if (!room.main) buildRoom();
+  const [halfW, halfH] = f.half.map(v => v * f.grand), far = f.far * f.grand, bend = f.curve * f.grand;
+  const key = [halfW, halfH, far, bend, f.rows].map(v => v.toFixed(2)).join();
+  if (key !== room.key) {
+    room.key = key;
+    const made = hallShape(halfW, halfH, far, f.rows, bend);
+    room.slope = made.slope; fill("hall", made.hall); fill("beam", made.beam);
+    ["ahead", "behind"].forEach((name, i) => { const m = room[name]; gl.bindBuffer(gl.ARRAY_BUFFER, m.spots); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(made.spots[i]), gl.STATIC_DRAW); m.many = made.spots[i].length / 3; });
+  }
+  // Dim and soft as it is, it needs fewer pixels than the picture, but smooth edges.
+  sizeRoom(Math.round(w * .8 / 2) * 2, Math.round(h * .9));
+  gl.disable(gl.BLEND);
+  gl.useProgram(room.light);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, room.lightFrame); gl.viewport(0, 0, 2, 1);
+  gl.uniform1f(gl.getUniformLocation(room.light, "lit"), hasFrame ? 1 : 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.useProgram(room.main);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, room.smooth);
+  gl.clearColor(0, 0, 0, 1); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE);
+  gl.viewport(0, 0, room.width, room.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix3fv(room.at.toHead, false, f.seat);
+  gl.uniform4f(room.at.hall, halfW, halfH, far, room.slope);
+  const eyes = set.stereo ? 2 : 1, m = f.seat;
+  for (let i = 0; i < eyes; i++) {
+    const side = set.stereo ? i * 2 - 1 : 0, off = side * set.spacing / 2 * set.depth, [outer, inner, bottom, top] = set.fov;
+    // Not through a wall, for someone who walks there.
+    const eye = [0, 1, 2].map(a => f.seatEye[a] + m[a * 3] * off);
+    eye[0] = Math.max(-6, Math.min(6, eye[0])); eye[2] = Math.max(1.5 - far, Math.min(4, eye[2]));
+    gl.uniform3fv(room.at.eye, eye);
+    if (set.stereo) gl.uniform4f(room.at.range, -(i ? inner : outer), i ? outer : inner, -bottom, top);
+    else gl.uniform4f(room.at.range, -set.zoom * w / h, set.zoom * w / h, -set.zoom, set.zoom);
+    gl.viewport(i * room.width / 2, 0, room.width / eyes, room.height);
+    for (const name of ["sofa", "ahead", "behind", "hall"]) {
+      const mesh = room[name];
+      // Those behind only when they may be seen.
+      if (name === "behind" && m[8] > .93) continue;
+      gl.bindVertexArray(mesh.array);
+      if (mesh.spots) gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0, mesh.many);
+      else { gl.vertexAttrib3f(4, 0, 0, 0); gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0); }
+    }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(room.beam.array); gl.vertexAttrib3f(4, 0, 0, 0); gl.drawElements(gl.TRIANGLES, room.beam.count, gl.UNSIGNED_INT, 0);
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE);
+  }
+  gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, room.smooth); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, room.done);
+  gl.blitFramebuffer(0, 0, room.width, room.height, 0, 0, room.width, room.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
 let set = null, canvas = null, gl = null, main = null, quad = null, at = {};
 let video = null, newFrame = false, watched = null, lastTime = -1, hasFrame = false, told = false, failed = false;
 const maps = {};
@@ -271,7 +541,7 @@ function build() {
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.useProgram(main);
-  map("video", 0); map("panelMap", 1); map("captionMap", 2); map("sideMap", 3); map("topMap", 4);
+  map("video", 0); map("panelMap", 1); map("captionMap", 2); map("sideMap", 3); map("topMap", 4); map("roomMap", 5);
   at = new Proxy({}, { get: (known, name) => known[name] ??= gl.getUniformLocation(main, name) });
 }
 function fail(error) {
@@ -566,7 +836,6 @@ function draw(f) {
   if (windowed) { windowed = false; hasFrame = false; }
   const dpr = (window.devicePixelRatio || 1) * Math.min(1, set.sharpness), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  gl.viewport(0, 0, w, h);
   document.documentElement.classList.toggle("ytvrClear", f.clear > 0);
   const now = performance.now();
   look(now);
@@ -578,6 +847,9 @@ function draw(f) {
   if (panel && panel !== shownPanel) { shownPanel = panel; flat("panelMap", 1, f.panel.width * 1.5, f.panel.height * 1.5, g => drawPanel(g, f.panel)); }
 
   if (f.lists) drawLists(f.lists, now);
+  const cinema = f.theatre > 0 && f.clear < 1;
+  if (cinema) drawRoom(f, w, h);
+  gl.viewport(0, 0, w, h);
 
   gl.useProgram(main);
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -589,10 +861,9 @@ function draw(f) {
   const k = [...set.k, 0, 0, 0, 0, 0, 0, 0, 0];
   gl.uniform4fv(at.k0, k.slice(0, 4)); gl.uniform4fv(at.k1, k.slice(4, 8));
   gl.uniformMatrix3fv(at.head, true, f.head);
-  gl.uniformMatrix3fv(at.seat, true, f.seat);
-  gl.uniform1f(at.theatre, f.theatre); gl.uniform1f(at.lit, f.theatre > 0 && hasFrame ? 1 : 0); gl.uniform1f(at.clear, f.clear);
+  gl.uniform1f(at.theatre, cinema ? f.theatre : 0); gl.uniform1f(at.grand, f.grand); gl.uniform1f(at.clear, f.clear);
   gl.uniform1f(at.far, f.far); gl.uniform1f(at.dotFar, f.dotFar);
-  gl.uniform3fv(at.headAt, f.eye); gl.uniform3fv(at.seatAt, f.seatEye);
+  gl.uniform3fv(at.headAt, f.eye);
   gl.uniform1f(at.curve, f.curve); gl.uniform1i(at.view, hasFrame ? f.view : 0); gl.uniformMatrix3fv(at.around, true, f.around);
   gl.uniform2f(at.videoSize, video?.videoWidth || 1, video?.videoHeight || 1);
   gl.uniform4fv(at.sideList, f.lists && others.side.length ? f.lists.side : [0, 0, 0, 0]);

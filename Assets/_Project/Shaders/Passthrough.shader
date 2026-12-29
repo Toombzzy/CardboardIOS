@@ -83,13 +83,13 @@ Shader "CardboardXR/Passthrough"
             TEXTURE2D_FLOAT(_DepthMap);
 
             // How far around a point to look for something nearer, in pixels of the depth map: over a cell of the
-            // grid, which is two, and what the map is off by at an edge.
-            #define EDGE_REACH 3.0
+            // grid, which is one, and what the map is off by at an edge.
+            #define EDGE_REACH 2.0
 
             // The grid's cells (PassthroughController), and how much one over the depth may change over one of them. More
             // than a surface does even seen at a slant is a step from one thing to another behind it.
-            #define CELLS float2(128.0, 96.0)
-            #define STEP 0.12
+            #define CELLS float2(256.0, 192.0)
+            #define STEP 0.07
             // The image is only cut where it's stretched to more than this many times its size.
             #define STRETCH 2.0
 

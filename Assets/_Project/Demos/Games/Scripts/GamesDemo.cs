@@ -11,19 +11,14 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Demos.Games
 {
-    // Console games from the player's own files (RomFolder), in a window: a list of them, and the one being played, with a
-    // Bluetooth controller. Which console a file is for goes by its ending (ConsoleSystem).
+    // Console games from the player's own files (RomFolder), one at a time in a window, with a Bluetooth controller. They're picked in the
+    // app library (GameShelf), and another one takes the place of the one that's on. Which console a file is for goes by its ending (ConsoleSystem).
     //   A Nintendo DS has two screens. The lower one is touched by looking at it and pinching, or with the right stick and
     // ZR. Pressing the right stick swaps which of them is big, and ZL hides the small one while it's over the big one.
     //   Games save by themselves, as on the console, in the Saves folder beside the ROMs. Logs [Games].
     public class GamesDemo : Demo, IControllerGame, IPinchHandler
     {
-        const int k_Rows = 5;
-        const float k_RowPitch = 68f;
-        const float k_ListWidth = 560f;
-        const float k_ListHeight = 492f;
         const float k_BarHeight = 72f;
-        const float k_LookSeconds = 2f;
         const string k_Saves = "Saves";
         const string k_System = "System";
         // How long the right stick takes to cross the lower screen, in seconds, and how long its dot stays after.
@@ -32,26 +27,17 @@ namespace CardboardXR.Demos.Games
 
         CoreServices m_Core;
         RectTransform m_Panel;
-        RectTransform m_List;
         RectTransform m_Player;
         RectTransform m_Bar;
-        TMP_Text m_Empty;
-        TMP_Text m_PageText;
         TMP_Text m_Words;
         TMP_Text m_Title;
-        M3Button m_Previous;
-        M3Button m_Next;
         M3Button m_Swap;
-        readonly List<(M3Button item, TMP_Text supporting)> m_Items = new();
         // The upper screen, or the only one, and the lower.
         RawImage m_Upper;
         RawImage m_Lower;
         RectTransform m_Dot;
         ConsoleSound m_Sound;
 
-        List<GameFile> m_Games = new();
-        int m_Page;
-        float m_NextLook;
         GameFile m_Game;
         // To start once the one before has ended.
         GameFile m_Waiting;
@@ -71,6 +57,15 @@ namespace CardboardXR.Demos.Games
         bool m_Pinching;
         bool m_StickTouching;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Shelve() => GameShelf.Add("games", Installed);
+
+        static IEnumerable<InstalledGame> Installed()
+        {
+            foreach (var game in GameFile.In(RomFolder.FullPath))
+                yield return game.Installed();
+        }
+
         public override float FullAcross => m_Game != null ? VisionSettings.GameSize.Value : base.FullAcross;
 
         public override void OnDemoEnter(CoreServices core)
@@ -79,7 +74,8 @@ namespace CardboardXR.Demos.Games
             BuildPanel();
             m_Sound = new GameObject("Console Sound", typeof(AudioSource)).AddComponent<ConsoleSound>();
             m_Sound.transform.SetParent(transform, false);
-            ShowList();
+            Say("Pick a game: Games, below the apps");
+            LayOut();
         }
 
         public override void OnDemoExit(CoreServices core)
@@ -178,11 +174,7 @@ namespace CardboardXR.Demos.Games
                 return;
             }
             if (m_Game == null)
-            {
-                if (Time.unscaledTime >= m_NextLook)
-                    Look();
                 return;
-            }
             if (m_Problem != null)
             {
                 Say(m_Problem);
@@ -290,9 +282,7 @@ namespace CardboardXR.Demos.Games
         // Sizes the window for the game's screens, with the bar under them unless it's full screen.
         void LayOut()
         {
-            if (m_Game == null)
-                return;
-            var two = m_Game.System.HasTouch;
+            var two = m_Game != null && m_Game.System.HasTouch;
             var aspect = m_Aspect > 0.1f ? m_Aspect : 4f / 3f;
             Vector2 area;
             m_Lower.gameObject.SetActive(two && !(m_IsFull && m_HidesSmall && !m_LowerIsBig));
@@ -330,77 +320,31 @@ namespace CardboardXR.Demos.Games
             }
         }
 
-        // ---- The list ----
+        // ---- Starting ----
 
-        void ShowList()
+        public override void OnGame(string file)
         {
-            m_Game = m_Waiting = null;
-            m_Sound.On = false;
-            ConsoleNative.Stop();
-            m_List.gameObject.SetActive(true);
-            m_Player.gameObject.SetActive(false);
-            m_Bar.gameObject.SetActive(false);
-            m_Panel.sizeDelta = new Vector2(k_ListWidth, k_ListHeight);
-            Look();
-        }
-
-        // Games can be put in the folder while the list shows.
-        void Look()
-        {
-            m_NextLook = Time.unscaledTime + k_LookSeconds;
-            try
-            {
-                m_Games = GameFile.In(RomFolder.FullPath);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Debug.LogWarning($"[Games] {e.Message}");
-            }
-            ShowPage(m_Page);
-        }
-
-        void ShowPage(int page)
-        {
-            var pages = Mathf.Max(1, (m_Games.Count + k_Rows - 1) / k_Rows);
-            m_Page = Mathf.Clamp(page, 0, pages - 1);
-            for (var i = 0; i < k_Rows; i++)
-            {
-                var index = m_Page * k_Rows + i;
-                var (item, supporting) = m_Items[i];
-                item.gameObject.SetActive(index < m_Games.Count);
-                if (index >= m_Games.Count)
-                    continue;
-                item.Text = m_Games[index].Title;
-                supporting.text = m_Games[index].System.Name;
-            }
-            m_Empty.gameObject.SetActive(m_Games.Count == 0);
-            var paged = pages > 1;
-            m_PageText.gameObject.SetActive(paged);
-            m_PageText.text = $"{m_Page + 1} of {pages}";
-            m_Previous.gameObject.SetActive(paged && m_Page > 0);
-            m_Next.gameObject.SetActive(paged && m_Page < pages - 1);
-        }
-
-        void Pick(int row)
-        {
-            var index = m_Page * k_Rows + row;
-            if (index >= m_Games.Count)
+            if (m_Game != null && m_Game.Path == file && m_Problem == null &&
+                (m_Waiting != null || ConsoleNative.State is ConsoleState.Loading or ConsoleState.Running))
                 return;
-            m_Game = m_Waiting = m_Games[index];
+            m_Sound.On = false;
+            // It saves as it ends, which Begin waits for.
+            ConsoleNative.Stop();
+            m_Game = m_Waiting = GameFile.At(file);
             m_Problem = null;
             m_Aspect = 0f;
             m_LowerIsBig = m_HidesSmall = false;
             m_Paused = false;
+            m_Pinching = m_StickTouching = false;
             m_Touch = new Vector2(0.5f, 0.5f);
             m_TouchedAt = float.NegativeInfinity;
-            m_List.gameObject.SetActive(false);
-            m_Player.gameObject.SetActive(true);
-            m_Title.text = m_Game.Title;
+            m_Title.text = m_Game != null ? m_Game.Title : "";
             m_Dot.gameObject.SetActive(false);
             m_IsFull = m_Core.Demos.IsFull(gameObject.scene);
-            Say("Starting");
+            Say(m_Game != null ? "Starting" : "That game's file isn't there any more.");
             LayOut();
-            Begin();
+            if (m_Game != null)
+                Begin();
         }
 
         void Begin()
@@ -437,27 +381,7 @@ namespace CardboardXR.Demos.Games
 
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("Games Window", transform, new Vector2(k_ListWidth, k_ListHeight), M3Theme.k_PanelDistance);
-            m_List = M3.Group("List", m_Panel, Vector2.zero, new Vector2(k_ListWidth, k_ListHeight));
-            var top = k_ListHeight / 2f;
-            M3.Text("Header", m_List, "Games", M3Theme.Type.TitleLarge, new Vector2(0f, top - 40f), new Vector2(k_ListWidth - 64f, 32f),
-                alignment: TextAlignmentOptions.Left);
-            for (var i = 0; i < k_Rows; i++)
-            {
-                var row = i;
-                m_Items.Add(M3.ListItem($"Game {i}", m_List, "sports_esports", new Vector2(0f, top - 104f - i * k_RowPitch), k_ListWidth - 48f,
-                    () => Pick(row)));
-            }
-            m_Empty = M3.Text("Empty", m_List,
-                $"Put your own game files in here with the Files app:\nOn My iPhone > {Application.productName} > {RomFolder.k_Name}\n\n" +
-                "They show up by themselves. Unzip .zip files first. Nintendo DS, Game Boy, Color and Advance, NES, Super Nintendo, Mega Drive, Master System, " +
-                "Game Gear, PlayStation and PC Engine games work.",
-                M3Theme.Type.BodyLarge, Vector2.zero, new Vector2(k_ListWidth - 96f, 240f), M3Theme.OnSurfaceVariant);
-            var foot = -top + 44f;
-            m_Previous = M3.IconButton("Previous", m_List, "chevron_left", M3Button.Variant.Tonal, new Vector2(-100f, foot), () => ShowPage(m_Page - 1));
-            m_Next = M3.IconButton("Next", m_List, "chevron_right", M3Button.Variant.Tonal, new Vector2(100f, foot), () => ShowPage(m_Page + 1));
-            m_PageText = M3.Text("Page", m_List, "", M3Theme.Type.BodyMedium, new Vector2(0f, foot), new Vector2(120f, 24f), M3Theme.OnSurfaceVariant);
-
+            m_Panel = WorldUi.Panel("Games Window", transform, ScreenLayout.One(4f / 3f) + new Vector2(0f, k_BarHeight), M3Theme.k_PanelDistance);
             m_Player = M3.Group("Player", m_Panel, Vector2.zero, new Vector2(ScreenLayout.k_Width, 0f));
             m_Upper = Screen("Upper Screen", raycast: false);
             m_Lower = Screen("Lower Screen", raycast: true);
@@ -467,8 +391,8 @@ namespace CardboardXR.Demos.Games
 
             m_Bar = M3.Group("Bar", m_Panel, Vector2.zero, new Vector2(ScreenLayout.k_Width, k_BarHeight));
             const float side = ScreenLayout.k_Width / 2f - 12f;
-            var back = M3.ButtonWidth("Games", "arrow_back");
-            M3.Button("Back", m_Bar, "Games", M3Button.Variant.Tonal, new Vector2(-side + back / 2f, 0f), ShowList, "arrow_back");
+            var back = M3.ButtonWidth("All games", "apps");
+            M3.Button("All Games", m_Bar, "All games", M3Button.Variant.Tonal, new Vector2(-side + back / 2f, 0f), () => m_Core.Demos.ShowGames(), "apps");
             var swap = M3.ButtonWidth("Swap screens", null);
             m_Swap = M3.Button("Swap", m_Bar, "Swap screens", M3Button.Variant.Tonal, new Vector2(side - swap / 2f, 0f), Swap);
             m_Title = M3.Text("Title", m_Bar, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(2f * (side - Mathf.Max(back, swap)) - 16f, 24f));

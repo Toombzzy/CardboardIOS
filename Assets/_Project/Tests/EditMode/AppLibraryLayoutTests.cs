@@ -12,7 +12,7 @@ namespace CardboardXR.Stereo.Tests
         {
             Assert.AreEqual(1, AppLibrary.Pages(4));
             // A row of four, with no arrows or dots.
-            Assert.AreEqual(new Vector2(596f, 284f), AppLibrary.Size(4));
+            Assert.AreEqual(new Vector2(596f, 372f), AppLibrary.Size(4));
             Assert.AreEqual(AppLibrary.Size(4), AppLibrary.Size(3));
         }
 
@@ -58,6 +58,47 @@ namespace CardboardXR.Stereo.Tests
                     Assert.LessOrEqual(cell.y + AppLibrary.k_CellHeight / 2f, size.y / 2f - 16f - 24f, $"{apps} apps, cell {i}");
                     Assert.Greater(cell.y - AppLibrary.k_CellHeight / 2f, AppLibrary.TaglinePosition(size).y + 14f, $"{apps} apps, cell {i}");
                 }
+            }
+        }
+
+        // The apps that play games are left out, and there's always room for the games' arrows.
+        [Test]
+        public void GamesAreNotAmongTheApps()
+        {
+            var catalog = ScriptableObject.CreateInstance<DemoCatalog>();
+            try
+            {
+                void Set(string entries) => JsonUtility.FromJsonOverwrite("{\"m_Demos\":[" + entries + "]}", catalog);
+                const string app = "{\"Id\":\"a\"}", game = "{\"Id\":\"g\",\"PlaysGames\":true}";
+                Set($"{app},{app}");
+                Assert.AreEqual(3, AppLibrary.Room(catalog));
+                Set($"{app},{game},{app}");
+                Assert.AreEqual(5, AppLibrary.Room(catalog));
+                Set($"{app},{app},{app},{app},{app},{game}");
+                Assert.AreEqual(6, AppLibrary.Room(catalog));
+            }
+            finally
+            {
+                Object.DestroyImmediate(catalog);
+            }
+        }
+
+        [Test]
+        public void TheShelfHasEveryAppsGamesByName()
+        {
+            try
+            {
+                GameShelf.Add("test-one", () => new[] { new InstalledGame { App = "test-one", File = "z", Title = "zebra" }, new InstalledGame { App = "test-one", File = "b", Title = "Bear" } });
+                GameShelf.Add("test-two", () => new[] { new InstalledGame { App = "test-two", Title = "Cat" } });
+                GameShelf.Add("test-broken", () => throw new System.IO.IOException("busy"));
+                UnityEngine.TestTools.LogAssert.Expect(LogType.Warning, "[Demos] busy");
+                var titles = GameShelf.Find().FindAll(game => game.App.StartsWith("test-")).ConvertAll(game => game.Title);
+                CollectionAssert.AreEqual(new[] { "Bear", "Cat", "zebra" }, titles);
+            }
+            finally
+            {
+                foreach (var app in new[] { "test-one", "test-two", "test-broken" })
+                    GameShelf.Remove(app);
             }
         }
 

@@ -51,12 +51,21 @@ namespace CardboardXR.Demos
         {
             var tracker = m_Core.HandTracker;
             var eyes = m_Core.Fusion.TrueEyes;
+            var guard = m_Core.HandRig.Guard;
             float? shown = null;
             if (PhoneVolume.Supported && VisionSettings.VolumeByThumb.On && tracker != null && tracker.isActiveAndEnabled && tracker.IsTracking &&
-                (m_Thumb.IsOn || !m_Core.HandRig.IsPinching))
-                shown = ThumbVolume.Read(tracker.Joints, eyes, m_Thumb.IsOn || LooksLikeOne(tracker));
+                !guard.IsOpenBack && (m_Thumb.IsOn || !m_Core.HandRig.IsPinching))
+            {
+                ReadPose(tracker);
+                // To begin, nothing the whole hand plainly isn't.
+                if (m_Thumb.IsOn || Mathf.Max(m_Pose.OpenPalm, m_Pose.Pinch) < HandPose.k_Sure)
+                    shown = ThumbVolume.Read(tracker.Joints, eyes, m_Thumb.IsOn || m_Pose.Thumb > HandPose.k_Sure);
+            }
             var wasOn = m_Thumb.IsOn;
-            if (m_Thumb.Update(shown, wasOn ? 0f : PhoneVolume.Level, Time.unscaledDeltaTime))
+            var stopped = wasOn && guard.IsOpenBack;
+            if (stopped)
+                m_Thumb.Cancel();
+            if (stopped || m_Thumb.Update(shown, wasOn ? 0f : PhoneVolume.Level, Time.unscaledDeltaTime, guard.IsMoving))
             {
                 if (!wasOn)
                     m_Sent = m_Thumb.Level;
@@ -84,15 +93,14 @@ namespace CardboardXR.Demos
             Show();
         }
 
-        // Whether the hand's whole pose is a thumbs up (HandPose), which then needn't be as exact.
-        bool LooksLikeOne(HandTracker tracker)
+        // The hand's whole pose: a thumbs up by that needn't be as exact.
+        void ReadPose(HandTracker tracker)
         {
             if (tracker.ResultCount != m_PoseResult)
             {
                 m_PoseResult = tracker.ResultCount;
                 m_Pose.Read(tracker.ImageLandmarks);
             }
-            return m_Pose.Thumb > HandPose.k_Sure;
         }
 
         // Beside a hand, as the user sees it. Public, for testing.

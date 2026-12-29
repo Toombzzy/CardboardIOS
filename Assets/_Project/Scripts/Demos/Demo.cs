@@ -54,6 +54,9 @@ namespace CardboardXR.Demos
             M3.Button("Clear", panel, "Clear", M3Button.Variant.Tonal, new Vector2(0f, -48f), () => core.Demos.RemoveObjects(this), "delete");
         }
 
+        // The player picked one of its games in the app library (InstalledGame.File), which may be the one it's playing.
+        public virtual void OnGame(string file) { }
+
         public virtual void OnDemoExit(CoreServices core) { }
 
         // It came into use, or another app did.

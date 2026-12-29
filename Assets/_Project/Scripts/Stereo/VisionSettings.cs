@@ -193,7 +193,7 @@ namespace CardboardXR.Stereo
 
         // Edges: how much there is to see around the middle.
         public static readonly VisionSetting LiveView = Percent(VisionPage.Edges, "liveView", "Live picture size",
-            "How far the camera's live picture reaches. Its middle stays life-size", 100f, 150f, 5f, 120f);
+            "How far the camera's live picture reaches. 100% is true to life; more stretches its edges", 100f, 150f, 5f, 100f);
         public static readonly VisionSetting OuterEdge = Edge("outerEdge", "Outer view", "How far each eye sees out to the side", 0);
         public static readonly VisionSetting InnerEdge = Edge("innerEdge", "Inner view", "How far each eye sees toward the nose", 1);
         public static readonly VisionSetting TopEdge = Edge("topEdge", "Upper view", "How far you see upward", 3);
@@ -212,6 +212,9 @@ namespace CardboardXR.Stereo
             "How strong colors are, down to black and white. Viewer view only", 0f, 200f, 10f, 100f);
         public static readonly VisionSetting Warmth = Range(VisionPage.Picture, "warmth", "Warmth",
             "Warmer is more orange, cooler more blue. Viewer view only", -100f, 100f, 10f, () => 0f, v => Signed(v, "0", ""));
+        // 60% is 10 ms, in which lamps on 50 Hz mains, which flicker at 100, give each image as much light as the last.
+        public static readonly VisionSetting MotionBlur = Percent(VisionPage.Picture, "motionBlur", "Motion blur",
+            "How much the camera's view smears as you move. Lower is sharper, but grainier in a dim room", 10f, 100f, 10f, 60f);
         public static readonly VisionSetting ScreenLight = Percent(VisionPage.Picture, "screenLight", "Screen light",
             "The phone's own brightness while the app is open. Lower keeps it cooler", 10f, 100f, 10f, 90f, "brightness");
 
@@ -231,6 +234,13 @@ namespace CardboardXR.Stereo
 
         public static readonly VisionSetting GameSize = Range(VisionPage.Comfort, "gameSize", "Game screen",
             "How far around you games reach full screen. Lower it to see their corners more easily", 70f, 120f, 5f, () => 110f, Degrees);
+
+        public static readonly VisionSetting WindowShadows = Toggle(VisionPage.Picture, "windowShadows", "Window shadows",
+            "A soft shadow under each window, on the floor or the furniture below it", true);
+
+        // Here and not with the other controls, whose page is full.
+        public static readonly VisionSetting RecenterByHand = Toggle(VisionPage.Comfort, "recenterByHand", "Recenter with an O",
+            "Roll your hand into an O you can see through and hold it, to bring your windows in front", true);
 
         // Speed: what costs heat and battery.
         public static readonly VisionSetting Sharpness = Percent(VisionPage.Speed, "sharpness", "Sharpness",

@@ -28,7 +28,11 @@ namespace CardboardXR.Stereo
         int m_Tries;
         bool m_Logged;
 
-        void Awake() => m_Manager = GetComponent<ARCameraManager>();
+        void Awake()
+        {
+            m_Manager = GetComponent<ARCameraManager>();
+            gameObject.AddComponent<CameraShutter>();
+        }
 
         void OnEnable()
         {

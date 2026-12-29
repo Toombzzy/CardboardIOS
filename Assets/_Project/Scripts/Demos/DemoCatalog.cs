@@ -25,6 +25,8 @@ namespace CardboardXR.Demos
             [Tooltip("The scene's path, such as Assets/_Project/Demos/Video/Video.unity.")]
             public string ScenePath;
             public DemoRequirements Requirements;
+            [Tooltip("It plays games, which the app library shows (GameShelf) instead of the app itself.")]
+            public bool PlaysGames;
 
             // What the demo's log lines start with, for the session log to keep them: its scene's
             // name in brackets, such as [Video].

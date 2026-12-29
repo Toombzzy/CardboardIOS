@@ -41,6 +41,27 @@ namespace CardboardXR.Demos.Games.Tests
         }
 
         [Test]
+        public void AGameIsOpenedByItsFile()
+        {
+            Put("Apple_Game.gba");
+            var shown = GameFile.In(m_Root).Single().Installed();
+            Assert.AreEqual(("games", "Apple Game", "Game Boy Advance"), (shown.App, shown.Title, shown.Console));
+            Assert.AreEqual("Apple Game", GameFile.At(shown.File).Title);
+            File.Delete(shown.File);
+            Assert.IsNull(GameFile.At(shown.File));
+            Assert.IsNull(GameFile.At(Path.Combine(m_Root, "notes.txt")));
+        }
+
+        [Test]
+        public void EveryConsoleHasItsOwnColor()
+        {
+            foreach (var system in ConsoleSystem.All)
+                Put(system.Name + system.Endings[0]);
+            var tints = GameFile.In(m_Root).Select(game => game.Installed().Tint).ToList();
+            Assert.AreEqual(ConsoleSystem.All.Count, tints.Distinct().Count());
+        }
+
+        [Test]
         public void NoFolderIsNoGames() => Assert.IsEmpty(GameFile.In(m_Root));
 
         [Test]

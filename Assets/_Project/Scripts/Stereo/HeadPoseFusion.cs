@@ -156,6 +156,10 @@ namespace CardboardXR.Stereo
         // of it again. In 3DoF the head has turned by the frame after.
         public int RecenteredFrame { get; private set; }
 
+        // Where the floor is in the world, and whether AR has found the real one there.
+        public float VirtualFloorHeight => m_VirtualFloorHeight;
+        public bool HasFloor => m_HasFloor;
+
         // When the pose was last worked out in 6DoF, on Time.realtimeSinceStartupAsDouble's clock.
         public double PoseTime { get; private set; }
 

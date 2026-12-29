@@ -63,8 +63,8 @@ namespace CardboardXR.Stereo
         const int k_FillWidth = 192;
         const int k_FillHeight = 144;
         // The grid's cells across and down, finer than which the depth sensor doesn't see. The same as CELLS in the shader.
-        const int k_GridWidth = 128;
-        const int k_GridHeight = 96;
+        const int k_GridWidth = 256;
+        const int k_GridHeight = 192;
         // How far away the remembered room around the image is, with the eyes apart and together, in meters.
         const float k_RoomDistance = 3f;
         const float k_FarDistance = 50f;
@@ -126,12 +126,20 @@ namespace CardboardXR.Stereo
         RenderTexture m_Fill;
         MeshRenderer m_Behind;
         Material m_BehindMaterial;
+        DepthSteady m_Steady;
+        // This image's depth, until the camera has its place.
+        Texture m_NewDepth;
+        Matrix4x4 m_ImageToDepth;
 
         // How far in front of the camera the image is shown without a focus: the user's Room distance.
         // It's one flat image, so everything in it appears at this depth.
         static float Distance => VisionSettings.RoomDistance.Value;
 
         public bool IsOn => m_On;
+
+        // What the camera has seen so far, by direction in session space (RoomMemory), or null; and how that's turned in the world.
+        public Texture RoomSeen => m_Memory != null ? m_Memory.Map : null;
+        public Quaternion SessionRotation => m_ArCamera.transform.parent != null ? m_ArCamera.transform.parent.rotation : Quaternion.identity;
 
         // Whether it's on and showing what the camera sees now, which takes a moment, or longer from 3DoF.
         public bool IsLive => m_On && m_IsLive && Time.unscaledTime - m_LastImage < k_LiveSeconds;
@@ -204,6 +212,7 @@ namespace CardboardXR.Stereo
                 Destroy(texture);
             }
             m_Commands?.Release();
+            m_Steady?.Dispose();
         }
 
         public void Toggle() => Choose(!m_On);
@@ -237,6 +246,8 @@ namespace CardboardXR.Stereo
             m_Fusion.EyesAtCamera = on;
             m_Fusion.NaturalView = 0f;
             m_LastDepth = float.NegativeInfinity;
+            m_NewDepth = null;
+            m_Steady?.Reset();
             SetRealDepth(false);
             if (m_Rig != null)
                 m_Rig.MonoEyes = on;
@@ -298,13 +309,14 @@ namespace CardboardXR.Stereo
             LogCameraMaterial(args);
         }
 
-        // Has the screen's shader use the depth measured for this image, if the phone measures it.
+        // Takes the depth measured for this image, if the phone measures it, for LateUpdate to show.
         void TakeDepth(Matrix4x4 widened)
         {
             if (!VisionSettings.RealDepth.On || m_Rig == null || m_Rig.IsMono || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled ||
                 Application.platform != RuntimePlatform.IPhonePlayer || !m_Occlusion.TryGetEnvironmentDepthTexture(out var depth) || depth == null)
                 return;
-            ShowDepth(depth, widened);
+            m_NewDepth = depth;
+            m_ImageToDepth = widened;
         }
 
         // Pushes the image out to a depth map, in meters along the camera's axis, which this transform takes
@@ -647,6 +659,22 @@ namespace CardboardXR.Stereo
             if (!m_HasImage)
                 return;
 
+            // Not as it arrives: steadying it takes where the camera was, which it may not have yet then.
+            if (m_NewImage && m_NewDepth != null)
+            {
+                if (m_FillMaterial == null)
+                {
+                    ShowDepth(m_NewDepth, m_ImageToDepth);
+                }
+                else
+                {
+                    m_Steady ??= new DepthSteady(m_FillMaterial);
+                    var camera = m_ArCamera.transform;
+                    ShowDepth(m_Steady.Add(m_NewDepth, m_ImageToDepth, new Vector4(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y),
+                        Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one)), Matrix4x4.identity);
+                }
+            }
+            m_NewDepth = null;
             if (m_RealDepth && (Time.unscaledTime - m_LastDepth > k_DepthHoldSeconds || !VisionSettings.RealDepth.On || m_Rig.IsMono))
                 SetRealDepth(false);
             // Only its measured depth lets the image be shown from anywhere but the camera. Through a moment without

@@ -22,6 +22,7 @@ namespace CardboardXR.Demos
             // Drawn before the settings panel, the pointer and the hand, which would otherwise show through it.
             panel.GetComponent<Canvas>().sortingOrder = k_SortingOrder;
             panel.gameObject.AddComponent<PanelGrab>();
+            panel.gameObject.AddComponent<FloorShadow>();
             WindowBadge.Add(panel, canFill: true);
             return panel;
         }

@@ -43,6 +43,50 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(4f, bounds.size.z, 0.1f);
         }
 
+        // A floor with a step every 8 cm in its first meter, 3 cm high, as a rough thing on it would have.
+        [Test]
+        public void DetailIsKeptWhereThereIsAny()
+        {
+            var scan = Floor(3f, 0.025f);
+            for (var i = 0; i < scan.Points.Length; i++)
+            {
+                var p = scan.Points[i];
+                if (p.x < 1f && p.z < 1f)
+                    scan.Points[i].y = Mathf.Floor((p.x + 0.001f) / 0.075f) % 2f * 0.03f;
+            }
+            var simple = scan.Simplified();
+            int rough = 0, flat = 0;
+            float lowest = 1f, highest = 0f;
+            foreach (var p in simple.Points)
+            {
+                if (p.x < 0.9f && p.z < 0.9f)
+                {
+                    rough++;
+                    lowest = Mathf.Min(lowest, p.y);
+                    highest = Mathf.Max(highest, p.y);
+                }
+                else if (p.x is > 1.1f and < 2f && p.z is > 1.1f and < 2f)
+                {
+                    flat++;
+                }
+            }
+            Assert.Greater(rough, 4 * flat);
+            Assert.AreEqual(0.03f, highest - lowest, 0.002f, "as high as it was");
+        }
+
+        [Test]
+        public void AFloorWithFewPointsIsStillTheFloor()
+        {
+            var floor = Floor(4f, 0.5f, -1.4f);
+            var table = Floor(1f, 0.02f, -0.7f);
+            var points = new List<Vector3>(floor.Points);
+            var triangles = new List<int>(floor.Triangles);
+            foreach (var i in table.Triangles)
+                triangles.Add(points.Count + i);
+            points.AddRange(table.Points);
+            Assert.AreEqual(-1.4f, new RoomMesh(points.ToArray(), triangles.ToArray()).FloorHeight(), 1e-3f);
+        }
+
         [Test]
         public void ABigRoomIsMadeSimpleEnough()
         {

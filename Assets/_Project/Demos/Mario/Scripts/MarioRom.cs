@@ -41,6 +41,17 @@ namespace CardboardXR.Demos.Mario
             return found;
         }
 
+        // Whether there's any .z64 file in them, right or not: opening the game says which.
+        public static bool IsThere(params string[] folders)
+        {
+            foreach (var folder in folders)
+            {
+                foreach (var _ in Files(folder))
+                    return true;
+            }
+            return false;
+        }
+
         static IEnumerable<string> Files(string folder)
         {
             if (!Directory.Exists(folder))

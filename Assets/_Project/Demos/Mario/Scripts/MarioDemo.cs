@@ -37,6 +37,16 @@ namespace CardboardXR.Demos.Mario
         bool m_Closing;
         bool? m_Paused;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Shelve() => GameShelf.Add("mario", Installed);
+
+        // Its tile among the player's games, once there's a file for it.
+        static IEnumerable<InstalledGame> Installed()
+        {
+            if (MarioRom.IsThere(Path.Combine(Application.persistentDataPath, k_Folder), RomFolder.FullPath, Application.persistentDataPath))
+                yield return new InstalledGame { App = "mario", Title = "Mario 64", Console = "Nintendo 64", Tint = new Color(0.78f, 0.12f, 0.12f) };
+        }
+
         public override float FullAcross => VisionSettings.GameSize.Value;
 
         public override void OnDemoEnter(CoreServices core)

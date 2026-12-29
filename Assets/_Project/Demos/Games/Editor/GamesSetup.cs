@@ -21,6 +21,7 @@ namespace ProjectBootstrap
             Icon = "apps",
             Tint = new Color(0.45f, 0.3f, 0.75f),
             Requirements = new DemoRequirements(),
+            PlaysGames = true,
         };
 
         public override void BuildScene(string folder) => new GameObject("Games Demo").AddComponent<GamesDemo>();

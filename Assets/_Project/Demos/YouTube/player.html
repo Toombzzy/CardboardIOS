@@ -342,8 +342,8 @@ window.nativeSeek = share => { const length = left?.getDuration?.() || 0; if (in
 window.nativeCover = settings => {
   if (!inWindow || !current) return;
   inWindow = false; Object.assign(native, settings); cfg.ild = native.spacing * 1000;
-  // With the room showing in the app, it's around the video here too, unless the user turned that off.
-  if (native.room && around === "dark" && store.get("room", true)) around = "camera";
+  // The cinema only if that's what was asked for. Otherwise the room, if it shows in the app and the user hasn't turned that off.
+  around = native.cinema ? "theatre" : native.room && store.get("room", true) ? "camera" : "dark";
   resetAround(); told = raw = center = place = screenWanted = hand = grab = null; aligned = false; held = [0, 0, 0]; keepPlace = false;
   moved = { yaw: 0, pitch: 0 }; head = rotX(0);
   eyes()?.postMessage({ ytvrSet: native }, "*");
@@ -534,7 +534,7 @@ function skip(s) {
   const t = Math.max(0, left.getCurrentTime() + s);
   left.seekTo(t, true); if (right !== left) right.seekTo(t, true); drifts = []; settle = performance.now() + 1500;
 }
-function resize(d) { const was = cfg.size; cfg.size = Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
+function resize(d) { const was = cfg.size; cfg.size = isSolo() && inCinema() ? sizeAt(Math.min(14, Math.max(2, rowsAhead() - Math.sign(d)))) : Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
 all(".panel").forEach(p => buttons.forEach(([t]) => { const d = document.createElement("div"); d.append(t, document.createElement("i")); p.append(d); }));
 function label() { all(".panel").forEach(p => p.children[0].firstChild.data = playing ? "Pause" : "Play"); }
 
@@ -548,7 +548,7 @@ const SOLO = [
   ["curve", "Curve", () => { cfg.curve = (cfg.curve + 1) % CURVES.length; store.set("curve", cfg.curve); }],
   ["view", "Flat", () => { viewChosen = true; setView((view + 1) % VIEWS.length); }],
   ["list", "Videos", () => showLists(!listsOn)],
-  ["theatre", "Theatre", () => choose("theatre")], ["camera", "Camera", () => choose("camera")], ["close", "Exit", buttons[6][1]],
+  ["theatre", "Cinema", () => choose("theatre")], ["camera", "Camera", () => choose("camera")], ["close", "Exit", buttons[6][1]],
 ];
 const soloButtons = () => SOLO.map(([icon, label], i) => i === 0 && playing ? { icon: "pause", label: "Pause" }
   : shorts && icon === "back10" ? { icon: "up", label: "Last" } : shorts && icon === "ahead10" ? { icon: "down", label: "Next" }
@@ -614,7 +614,7 @@ function listsAt() {
 // What's looked at there: a video by its place in its list, or the button for more.
 function gazeList() {
   if (!listsShown()) return null;
-  const hit = gazeMeets(headFromScreen(), eyeFromScreen()), at = listsAt();
+  const hit = gazeMeets(headFromScreen(), eyeSeen()), at = listsAt();
   if (!hit) return null;
   const inside = ([cx, cy, hw, hh], box) => {
     const u = ((hit.along - cx) / hw + 1) / 2 * box.width, v = (1 - (hit.up - cy) / hh) / 2 * box.height;
@@ -663,11 +663,11 @@ function pressList() {
 }
 
 // ---------- around the screen ----------
-// Darkness, a theatre, or the room through the phone's camera. The app draws the camera's view behind this
+// Darkness, a cinema (drawRoom in eyes.txt), or the room through the phone's camera. The app draws the camera's view behind this
 // page, so showing it means asking the app, waiting until it says there's a picture (nativeCamera), and
 // then leaving the page clear there. Looking straight down for a while shows it too, to see the floor,
 // until the user looks up again.
-let around = store.get("theatre", false) ? "theatre" : "dark";
+let around = "dark";
 let cameraOn = false, cameraAsked = false, cameraFailed = false, clear = 0, theatre = 0, notice = "", noticeUntil = 0;
 let downSince = 0, floor = false, lastFrame = 0;
 const DOWN = Math.sin(55 * RAD), UP = Math.sin(42 * RAD), DOWN_MS = 1500, FADE_MS = 350;
@@ -675,7 +675,8 @@ function choose(what) {
   around = around === what ? "dark" : what;
   if (around === "camera") cameraFailed = false;
   if (what === "camera") store.set("room", around === "camera");
-  if (what === "theatre") store.set("theatre", around === "theatre");
+  // Its screen is on the wall, straight up.
+  if (around === "theatre") moved = { yaw: moved.yaw, pitch: 0 };
 }
 // 1 once the camera's picture is there, 0 once it isn't, -1 if it didn't come and -2 if the user hasn't allowed it.
 window.nativeCamera = state => {
@@ -702,6 +703,16 @@ function resetAround() {
   cameraOn = cameraAsked = cameraFailed = floor = false; clear = 0; downSince = 0; notice = "";
   document.documentElement.classList.remove("clear");
 }
+// The cinema's screen is always as large, and far off, as in a real one: a larger picture is a seat nearer to it. So one
+// step larger is one row of chairs fewer in front, and one more behind. Everything on the screen is reckoned at FAR, and is
+// this many times larger and farther than that; the eyes are then that much closer together and move that much less.
+const SCREEN_HALF = 6.9, ROW_M = 1.15, FRONT_M = 5.2;
+const seatFrom = size => SCREEN_HALF / Math.tan(size / 2 * RAD);
+const inCinema = () => around === "theatre" && !isRound();
+const grand = () => 1 + (seatFrom(cfg.size) / FAR - 1) * theatre;
+const rowsAhead = () => Math.max(1, Math.round((seatFrom(cfg.size) - FRONT_M) / ROW_M));
+const sizeAt = rows => 2 * Math.atan(SCREEN_HALF / (FRONT_M + rows * ROW_M)) / RAD;
+const eyeSeen = () => eyeFromScreen().map(v => v / grand());
 const pictureHalf = () => { const w = Math.tan(cfg.size / 2 * RAD) * FAR; return [w, w * 9 / 16]; };
 function panelAt() {
   const h = PANEL_HALF * PANEL.height / PANEL.width;
@@ -712,7 +723,7 @@ const screenTurn = () => mul(rotY(moved.yaw), rotX(moved.pitch));
 const headFromScreen = () => mul(transpose(screenTurn()), head);
 const eyeFromScreen = () => turnBy(transpose(screenTurn()), eyeInRoom());
 function gazeSolo() {
-  const hit = gazeMeets(headFromScreen(), eyeFromScreen());
+  const hit = gazeMeets(headFromScreen(), eyeSeen());
   if (!hit) return { on: null, along: 0 };
   const [cx, cy, hw, hh] = panelAt(), x = hit.along, y = hit.up;
   const u = ((x - cx) / hw + 1) / 2 * PANEL.width, v = (1 - (y - cy) / hh) / 2 * PANEL.height;
@@ -755,8 +766,10 @@ function updateGrab() {
     grab.dragging = true; grab.from = at; grab.eye = eyeFromScreen();
   }
   let turn = at.yaw - grab.from.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-  moved = { yaw: grab.moved.yaw + turn, pitch: Math.min(1.2, Math.max(-0.9, grab.moved.pitch + at.pitch - grab.from.pitch)) };
+  moved = { yaw: grab.moved.yaw + turn, pitch: inCinema() ? 0 : Math.min(1.2, Math.max(-0.9, grab.moved.pitch + at.pitch - grab.from.pitch)) };
   cfg.size = Math.min(90, Math.max(30, grab.size * grab.from.far / at.far));
+  // A whole row at a time.
+  if (inCinema()) cfg.size = sizeAt(Math.min(14, Math.max(2, rowsAhead())));
   standAt(turnBy(screenTurn(), grab.eye));
 }
 function selectSolo(now) {
@@ -779,7 +792,7 @@ let gazeTold = null;
 function tellGaze(onSomething) {
   let on = onSomething || !!grab || isRound() || clear < 1;
   if (!on) {
-    const hit = gazeMeets(headFromScreen(), eyeFromScreen()), [w, h] = pictureHalf();
+    const hit = gazeMeets(headFromScreen(), eyeSeen()), [w, h] = pictureHalf();
     on = !!hit && Math.abs(hit.along) <= w && Math.abs(hit.up) <= h;
   }
   if (on !== gazeTold) { gazeTold = on; tellApp({ gaze: on ? 1 : 0 }); }
@@ -795,10 +808,10 @@ function frameSolo(now) {
   const g = focus === null ? looking : { on: focus, along: length ? time / length : 0 };
   eyes()?.postMessage({ ytvrFrame: {
     head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: !begun ? "Loading your video" : now < noticeUntil ? notice : "",
-    eye: eyeFromScreen(), seat: mul(rotY(-moved.yaw), head), seatEye: turnBy(rotY(-moved.yaw), eyeInRoom()), theatre, clear,
+    eye: eyeSeen(), grand: grand(), rows: rowsAhead(), seat: mul(rotY(-moved.yaw), head), seatEye: turnBy(rotY(-moved.yaw), eyeInRoom()), theatre, clear,
     curve: curve(), view, around: head,
     lists: !listsShown() ? null : { ...listsAt(), SIDE, TOP, sidePage: lists.sidePage, topPage: lists.topPage, on: onList },
-    dotFar: Math.min(20, Math.max(0.3, gazeMeets(headFromScreen(), eyeFromScreen())?.far ?? FAR)),
+    dotFar: Math.min(20, Math.max(0.3, (gazeMeets(headFromScreen(), eyeSeen())?.far ?? FAR) * grand())),
     dot: (menu || !!onList) && focus === null, seen: handSeen, wheel: wheelNow(now), panelAt: panelAt(),
     panel: !menu ? null : { ...PANEL, time: Math.floor(time), length, looked: g.on, along: Math.round(g.along * 200) / 200,
       buttons: soloButtons() },

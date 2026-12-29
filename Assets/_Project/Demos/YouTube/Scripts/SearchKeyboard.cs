@@ -19,6 +19,7 @@ namespace CardboardXR.Demos.YouTube
 
         readonly TMP_Text m_Line;
         readonly M3Button m_Speak;
+        readonly string m_Place;
         string m_Text = "";
 
         // Search was pressed, with something to search for.
@@ -34,9 +35,10 @@ namespace CardboardXR.Demos.YouTube
             }
         }
 
-        // onSpeak: the microphone was pressed.
-        public SearchKeyboard(RectTransform parent, float top, Action onSpeak)
+        // onSpeak: the microphone was pressed; null for a keyboard without one. place: where it searches.
+        public SearchKeyboard(RectTransform parent, float top, Action onSpeak, string place = "YouTube")
         {
+            m_Place = place;
             var field = M3.Surface("Field", parent, new Vector2(0f, top - k_KeyHeight / 2f), new Vector2(k_Width, k_KeyHeight),
                 M3Theme.SurfaceContainerHighest, M3Theme.k_ShapeFull);
             m_Line = M3.Text("Line", field.rectTransform, "", M3Theme.Type.TitleLarge, Vector2.zero, new Vector2(k_Width - 48f, k_KeyHeight),
@@ -57,7 +59,8 @@ namespace CardboardXR.Demos.YouTube
             }
             M3.Button("Clear", parent, "Clear", M3Button.Variant.Tonal, At(0, 2), () => Text = "", width: 2 * k_Pitch - k_Gap);
             M3.Button("Space", parent, "Space", M3Button.Variant.Tonal, At(2, 4), () => Type(" "), width: 4 * k_Pitch - k_Gap);
-            m_Speak = M3.Button("Speak", parent, "Speak", M3Button.Variant.Tonal, At(6, 2), () => onSpeak(), "mic", 2 * k_Pitch - k_Gap);
+            m_Speak = M3.Button("Speak", parent, "Speak", M3Button.Variant.Tonal, At(6, 2), () => onSpeak?.Invoke(), "mic", 2 * k_Pitch - k_Gap);
+            m_Speak.gameObject.SetActive(onSpeak != null);
             M3.Button("Search", parent, "Search", M3Button.Variant.Filled, At(8, 2), Submit, "search", 2 * k_Pitch - k_Gap);
             ShowText();
 
@@ -99,7 +102,7 @@ namespace CardboardXR.Demos.YouTube
         // Something to tell the user, until they next type.
         public void ShowMessage(string message) => Show(message, false);
 
-        void ShowText() => Show(m_Text.Length > 0 ? m_Text + "|" : "Search YouTube", m_Text.Length > 0);
+        void ShowText() => Show(m_Text.Length > 0 ? m_Text + "|" : $"Search {m_Place}", m_Text.Length > 0);
 
         void Show(string line, bool typed)
         {

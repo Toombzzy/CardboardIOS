@@ -1,4 +1,5 @@
 using CardboardXR.Demos;
+using CardboardXR.Hands;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -98,6 +99,76 @@ namespace CardboardXR.Stereo.Tests
             Run(thumb, null, 0f, 0.5f);
             Assert.IsFalse(thumb.IsOn);
             Assert.AreEqual(0.6f, thumb.Level, 0.03f);
+        }
+
+        [Test]
+        public void AVolumeHeldStillStaysWhileTheThumbIsTakenAway()
+        {
+            var thumb = new ThumbVolume();
+            Run(thumb, 0.6f, 0.5f, ThumbVolume.k_HoldSeconds + ThumbVolume.k_ChosenSeconds + 0.5f);
+            Assert.IsTrue(thumb.IsChosen);
+            Run(thumb, 0f, 0f, 1f);
+            Assert.AreEqual(0.6f, thumb.Level, 0.01f);
+            // A new thumbs up changes it again.
+            Run(thumb, null, 0f, 0.5f);
+            Run(thumb, 0.2f, 0.6f, 1.2f);
+            Assert.AreEqual(0.2f, thumb.Level, 0.02f);
+        }
+
+        [Test]
+        public void AHandMovingOffKeepsTheVolumeAndStartsNone()
+        {
+            var thumb = new ThumbVolume();
+            Run(thumb, 0.6f, 0.5f, 1f);
+            for (var t = 0f; t < 0.5f; t += k_Frame)
+                thumb.Update(0.1f, 0f, k_Frame, true);
+            Assert.AreEqual(0.6f, thumb.Level, 0.03f);
+            var other = new ThumbVolume();
+            for (var t = 0f; t < 2f; t += k_Frame)
+                other.Update(1f, 0.3f, k_Frame, true);
+            Assert.IsFalse(other.IsOn);
+        }
+
+        static void Watch(GestureGuard guard, Vector3[] joints, float facing, float seconds)
+        {
+            for (var t = 0f; t < seconds; t += k_Frame)
+                guard.Update(true, joints, Vector3.zero, facing, k_Frame);
+        }
+
+        [Test]
+        public void OnlyTheBackOfAnOpenHandStopsGestures()
+        {
+            var guard = new GestureGuard();
+            Watch(guard, Hand(0f, curled: false), 0.8f, 0.5f);
+            Assert.IsFalse(guard.IsOpenBack, "its palm");
+            Assert.IsTrue(guard.MayPinch);
+            Watch(guard, Hand(0f, curled: false), -0.8f, 0.05f);
+            Assert.IsFalse(guard.IsOpenBack, "a glimpse");
+            Watch(guard, Hand(0f, curled: false), -0.8f, 0.3f);
+            Assert.IsTrue(guard.IsOpenBack);
+            Assert.IsFalse(guard.MayPinch);
+            Watch(guard, Hand(0f), -0.8f, 0.3f);
+            Assert.IsFalse(guard.IsOpenBack, "a thumbs up from behind");
+        }
+
+        [Test]
+        public void AHandSweepingPastDoesNotPinch()
+        {
+            var guard = new GestureGuard();
+            var joints = Hand(0f);
+            Watch(guard, joints, -0.8f, 0.05f);
+            Assert.IsFalse(guard.MayPinch, "only just seen");
+            Watch(guard, joints, -0.8f, 0.3f);
+            Assert.IsTrue(guard.MayPinch);
+            for (var i = 0; i < 20; i++)
+            {
+                for (var j = 0; j < joints.Length; j++)
+                    joints[j].x += 1.6f * k_Frame;
+                guard.Update(true, joints, Vector3.zero, -0.8f, k_Frame);
+            }
+            Assert.IsFalse(guard.MayPinch);
+            Watch(guard, joints, -0.8f, 0.4f);
+            Assert.IsTrue(guard.MayPinch);
         }
 
         [Test]

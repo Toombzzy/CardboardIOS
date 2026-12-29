@@ -47,6 +47,8 @@ namespace CardboardXR.Hands
         readonly AimHistory m_Aims = new(k_AimHistorySeconds);
         float m_LastSeen = float.NegativeInfinity;
         bool m_Pinched;
+        // A pinch the open hand stopped doesn't go on: the fingers have to open first.
+        bool m_Stopped;
         // Whether this pinch took hold of something, rather than clicking.
         bool m_Grabbing;
         // Whether a demo claimed this pinch (PinchRouter.Handler), rather than it clicking.
@@ -57,6 +59,12 @@ namespace CardboardXR.Hands
         Quaternion m_AimTurn = Quaternion.identity;
 
         public bool IsPinching => m_Pinched;
+
+        // Whether the hand shows a gesture at all, or is only open or on its way.
+        public GestureGuard Guard { get; } = new();
+
+        // The hand rolled into an O, which recenters. No pinch starts from one.
+        public RingHand Ring { get; } = new();
 
         // Whether the hand is being tracked well enough to reach anything.
         public bool IsActive => m_Interactor != null && m_Interactor.gameObject.activeSelf;
@@ -77,6 +85,13 @@ namespace CardboardXR.Hands
         {
             var now = Time.unscaledTime;
             var tracked = m_Tracker.IsTracking;
+            var landmarks = m_Tracker.ImageLandmarks;
+            Guard.Update(tracked, m_Tracker.Joints, m_Gaze.transform.position,
+                tracked ? PalmGesture.Facing(landmarks[PalmGesture.k_Wrist], landmarks[PalmGesture.k_IndexKnuckle],
+                    landmarks[PalmGesture.k_PinkyKnuckle], m_Feed.TrackedHandedness == UnityEngine.XR.Hands.Handedness.Right) : 0f,
+                Time.unscaledDeltaTime);
+            Ring.Update(tracked && VisionSettings.RecenterByHand.On ? m_Tracker.Joints : null, m_Gaze.transform.position,
+                !m_Pinched && Guard.MayPinch && !Guard.IsMoving, Time.unscaledDeltaTime);
             if (tracked)
             {
                 m_LastSeen = now;
@@ -108,6 +123,18 @@ namespace CardboardXR.Hands
         void UpdatePinch(float now)
         {
             var pinched = m_Feed.IsPinching;
+            if (!pinched)
+                m_Stopped = false;
+            else if (m_Pinched && Guard.IsOpenBack)
+            {
+                Debug.Log("[Hands] The back of an open hand stopped the pinch");
+                m_Stopped = true;
+            }
+            // The fingers are together in an O too. Once it has been held for a while, opening it isn't a pinch either.
+            else if (!m_Pinched && Ring.Progress > 0.5f)
+                m_Stopped = true;
+            // One that starts too soon or on the way waits, and does nothing if it's over by then.
+            pinched &= !m_Stopped && (m_Pinched || Guard.MayPinch && !Ring.IsShown);
             if (pinched == m_Pinched)
                 return;
             if (!pinched)

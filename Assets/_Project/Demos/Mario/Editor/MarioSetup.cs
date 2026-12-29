@@ -20,6 +20,7 @@ namespace ProjectBootstrap
             Icon = "sports_esports",
             Tint = new Color(0.78f, 0.12f, 0.12f),
             Requirements = new DemoRequirements(),
+            PlaysGames = true,
         };
 
         public override void BuildScene(string folder) => new GameObject("Mario Demo").AddComponent<MarioDemo>();

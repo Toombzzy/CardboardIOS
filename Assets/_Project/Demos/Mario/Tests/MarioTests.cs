@@ -38,6 +38,14 @@ namespace CardboardXR.Demos.Mario.Tests
         }
 
         [Test]
+        public void ItsTileIsThereOnceAFileIs()
+        {
+            Assert.IsFalse(MarioRom.IsThere(m_Game, m_Root, Path.Combine(m_Root, "missing")));
+            File.WriteAllBytes(Path.Combine(m_Root, "any.z64"), new byte[] { 9 });
+            Assert.IsTrue(MarioRom.IsThere(m_Game, m_Root));
+        }
+
+        [Test]
         public void ARomBesideTheFolderIsCopiedIntoIt()
         {
             File.WriteAllBytes(Path.Combine(m_Root, "mario.z64"), m_Rom);

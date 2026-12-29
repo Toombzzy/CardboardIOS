@@ -71,7 +71,22 @@ namespace ProjectBootstrap
                     Set(youTube, "m_Core", core);
                     Call(youTube, "BuildPanel");
                     MoveNew();
+                    Show(youTube, "m_Panel", M3Theme.k_PanelDistance, M3Theme.k_PanelPitch);
                     RenderYouTube(camera, preview, folder, youTube);
+                }
+                var crunchyroll = Demo("CardboardXR.Demos.Crunchyroll.CrunchyrollDemo, CardboardXR.Demos.Crunchyroll");
+                if (crunchyroll != null)
+                {
+                    Set(crunchyroll, "m_Core", core);
+                    Call(crunchyroll, "Build");
+                    MoveNew();
+                    if (youTube != null)
+                        ((RectTransform)Get(youTube, "m_Panel")).gameObject.SetActive(false);
+                    Show(crunchyroll, "m_Panel", M3Theme.k_PanelDistance, 0f);
+                    Render(camera, Path.Combine(folder, "crunchyroll.png"), 0f, 0f, preview);
+                    Call(crunchyroll, "ShowSearch", true);
+                    Render(camera, Path.Combine(folder, "crunchyroll-search.png"), 0f, 0f, preview);
+                    ((RectTransform)Get(crunchyroll, "m_Panel")).gameObject.SetActive(false);
                 }
                 var games = Demo("CardboardXR.Demos.Games.GamesDemo, CardboardXR.Demos.Games");
                 if (games != null)
@@ -82,6 +97,7 @@ namespace ProjectBootstrap
                     MoveNew();
                     RenderGames(camera, preview, folder, games);
                 }
+                RenderFloorShadow(camera, preview, folder);
                 Debug.Log($"[UiPreview] Wrote previews to {folder}");
             }
             finally
@@ -106,6 +122,21 @@ namespace ProjectBootstrap
                 Call(library, "ShowPage", page);
                 Render(camera, Path.Combine(folder, $"app-library-{page + 1}.png"), -6f, 0f, scene);
             }
+
+            // The games: none yet, then samples.
+            library.ShowGames(true);
+            Render(camera, Path.Combine(folder, "app-library-games-none.png"), -6f, 0f, scene);
+            var samples = new List<InstalledGame> { new() { App = "mario", Title = "Mario 64", Console = "Nintendo 64", Tint = new Color(0.78f, 0.12f, 0.12f) } };
+            WithSampleGames(files => samples.AddRange(CardboardXR.Demos.Games.GameFile.In(files).ConvertAll(game => game.Installed())));
+            GameShelf.Add("games", () => samples);
+            library.ShowGames(true);
+            GameShelf.Remove("games");
+            for (var page = 0; page < library.PageCount; page++)
+            {
+                Call(library, "ShowPage", page);
+                Render(camera, Path.Combine(folder, $"app-library-games-{page + 1}.png"), -6f, 0f, scene);
+            }
+            library.ShowGames(false);
 
             // Off at once: fading out only works in play mode.
             above.gameObject.SetActive(false);
@@ -163,24 +194,72 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
-        // The list, empty and with sample games, and a game's two screens in the window and full screen, plain white.
+        // A window over a floor and the end of a table, its shadow straight down, and with a lamp behind it on the left.
+        static void RenderFloorShadow(Camera camera, Scene scene, string folder)
+        {
+            foreach (var root in scene.GetRootGameObjects())
+                root.SetActive(root == camera.gameObject);
+            var paint = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.62f, 0.56f, 0.5f) };
+            GameObject Box(Vector3 at, Vector3 size)
+            {
+                var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                box.transform.position = at;
+                box.transform.localScale = size;
+                box.GetComponent<MeshRenderer>().sharedMaterial = paint;
+                SceneManager.MoveGameObjectToScene(box, scene);
+                return box;
+            }
+            Box(new Vector3(0f, -1.35f, 2f), new Vector3(6f, 0.1f, 6f));
+            Box(new Vector3(0.75f, -0.8f, 1.7f), new Vector3(1f, 0.05f, 0.7f));
+            var window = WorldUi.Panel("Shadow Window", null, new Vector2(640f, 400f), M3Theme.k_PanelDistance);
+            window.position = new Vector3(0f, 0f, M3Theme.k_PanelDistance);
+            SceneManager.MoveGameObjectToScene(window.gameObject, scene);
+            var corners = new Vector3[4];
+            window.GetWorldCorners(corners);
+            var mesh = new Mesh();
+            var shadow = new GameObject("Shadow", typeof(MeshFilter), typeof(MeshRenderer));
+            SceneManager.MoveGameObjectToScene(shadow, scene);
+            shadow.GetComponent<MeshFilter>().sharedMesh = mesh;
+            shadow.GetComponent<MeshRenderer>().sharedMaterial = FloorShadow.Material;
+            FloorShadow.Material.SetFloat("_Alpha", 1f);
+            foreach (var (name, slope) in new[] { ("window-shadow", Vector3.zero), ("window-shadow-lamp", new Vector3(0.25f, 0f, -0.3f)) })
+            {
+                FloorShadow.Build(FloorShadow.From(corners), slope, (from, way) =>
+                {
+                    var onTable = from + way * ((from.y + 0.775f) / -way.y);
+                    return onTable.x is > 0.25f and < 1.25f && onTable.z is > 1.35f and < 2.05f ? -0.775f : -1.3f;
+                }, mesh);
+                Render(camera, Path.Combine(folder, $"{name}.png"), -22f, 0f, scene);
+            }
+        }
+
+        static void WithSampleGames(System.Action<string> use)
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cardboardxr-sample-games");
+            Directory.CreateDirectory(folder);
+            foreach (var name in new[] { "Sample One (USA).nds", "Sample Two.gba", "Third Sample With a Long Name.sfc", "Fourth.gb", "Fifth.cue", "Sixth.nes" })
+                File.WriteAllText(Path.Combine(folder, name), "");
+            try
+            {
+                use(folder);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        // Without a game, and a game's two screens in the window and full screen, plain white.
         static void RenderGames(Camera camera, Scene scene, string folder, Component games)
         {
-            var type = games.GetType();
+            var sound = new GameObject("Console Sound", typeof(AudioSource)).AddComponent<CardboardXR.Demos.Games.ConsoleSound>();
+            SceneManager.MoveGameObjectToScene(sound.gameObject, scene);
+            Set(games, "m_Sound", sound);
             Show(games, "m_Panel", M3Theme.k_PanelDistance, 0f);
-            ((RectTransform)Get(games, "m_Player")).gameObject.SetActive(false);
-            ((RectTransform)Get(games, "m_Bar")).gameObject.SetActive(false);
-            Call(games, "ShowPage", 0);
-            Render(camera, Path.Combine(folder, "games-empty.png"), 0f, 0f, scene);
-            var samples = Path.Combine(Path.GetTempPath(), "cardboardxr-sample-games");
-            Directory.CreateDirectory(samples);
-            foreach (var name in new[] { "Sample One (USA).nds", "Sample Two.gba", "Third Sample.sfc", "Fourth.gb", "Fifth.cue", "Sixth.nes" })
-                File.WriteAllText(Path.Combine(samples, name), "");
-            Set(games, "m_Games", type.Assembly.GetType("CardboardXR.Demos.Games.GameFile").GetMethod("In").Invoke(null, new object[] { samples }));
-            Directory.Delete(samples, true);
-            Call(games, "ShowPage", 0);
-            Render(camera, Path.Combine(folder, "games.png"), 0f, 0f, scene);
-            Call(games, "Pick", 2);
+            Call(games, "Say", "Pick a game: Games, below the apps");
+            Call(games, "LayOut");
+            Render(camera, Path.Combine(folder, "games-none.png"), 0f, 0f, scene);
+            WithSampleGames(files => ((CardboardXR.Demos.Games.GamesDemo)games).OnGame(Path.Combine(files, "Sample One (USA).nds")));
             Call(games, "Say", "");
             Render(camera, Path.Combine(folder, "games-two-screens.png"), 0f, 0f, scene);
             Set(games, "m_IsFull", true);

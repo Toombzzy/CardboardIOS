@@ -1,0 +1,63 @@
+using System.Runtime.InteropServices;
+using UnityEngine;
+
+namespace CardboardXR.Demos.Crunchyroll
+{
+    // CardboardXRCrunchyroll.mm. Does nothing anywhere but on an iPhone.
+    public static class CrunchyrollNative
+    {
+        // The page's view, in points, as in the .mm.
+        public const float k_Width = 1120f;
+        public const float k_Height = 630f;
+
+#if UNITY_IOS && !UNITY_EDITOR
+        public const bool k_Available = true;
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollPrepare(string script);
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollShutdown();
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollPlace(float[] maps, int eyes, float[] shape, int corners, float dotX, float dotY);
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollDo(string what, float a, float b);
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollOpen(string address);
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollBack();
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollTouch();
+        [DllImport("__Internal")] static extern int CardboardXR_CrunchyrollByTouch();
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollStatus([Out] float[] into);
+        [DllImport("__Internal")] static extern int CardboardXR_CrunchyrollTakeTyping();
+        [DllImport("__Internal")] static extern string CardboardXR_CrunchyrollTakeNote();
+        [DllImport("__Internal")] static extern string CardboardXR_CrunchyrollTakeProblem();
+#else
+        public const bool k_Available = false;
+        static void CardboardXR_CrunchyrollPrepare(string script) { }
+        static void CardboardXR_CrunchyrollShutdown() { }
+        static void CardboardXR_CrunchyrollPlace(float[] maps, int eyes, float[] shape, int corners, float dotX, float dotY) { }
+        static void CardboardXR_CrunchyrollDo(string what, float a, float b) { }
+        static void CardboardXR_CrunchyrollOpen(string address) { }
+        static void CardboardXR_CrunchyrollBack() { }
+        static void CardboardXR_CrunchyrollTouch() { }
+        static int CardboardXR_CrunchyrollByTouch() => 0;
+        static void CardboardXR_CrunchyrollStatus(float[] into) { }
+        static int CardboardXR_CrunchyrollTakeTyping() => 0;
+        static string CardboardXR_CrunchyrollTakeNote() => "";
+        static string CardboardXR_CrunchyrollTakeProblem() => "";
+#endif
+
+        public static void Prepare(string script) => CardboardXR_CrunchyrollPrepare(script);
+        public static void Shutdown() => CardboardXR_CrunchyrollShutdown();
+        // Nine numbers for each eye (SheetPlace), the shape that shows and the dot, on the page; no eyes hides it.
+        public static void Place(float[] maps, int eyes, float[] shape, int corners, Vector2 dot) =>
+            CardboardXR_CrunchyrollPlace(maps, eyes, shape, corners, dot.x, dot.y);
+        public static void Press(Vector2 at) => CardboardXR_CrunchyrollDo("press", at.x, at.y);
+        public static void Scroll(float share) => CardboardXR_CrunchyrollDo("scroll", share, 0f);
+        public static void Play() => CardboardXR_CrunchyrollDo("play", 0f, 0f);
+        public static void Skip(float seconds) => CardboardXR_CrunchyrollDo("skip", seconds, 0f);
+        public static void Fill(bool on) => CardboardXR_CrunchyrollDo("fill", on ? 1f : 0f, 0f);
+        public static void Open(string address) => CardboardXR_CrunchyrollOpen(address);
+        public static void Back() => CardboardXR_CrunchyrollBack();
+        public static void Touch() => CardboardXR_CrunchyrollTouch();
+        public static bool ByTouch() => CardboardXR_CrunchyrollByTouch() != 0;
+        // Whether it plays, how far it is and how long, in seconds.
+        public static void Status(float[] into) => CardboardXR_CrunchyrollStatus(into);
+        public static bool TakeTyping() => CardboardXR_CrunchyrollTakeTyping() != 0;
+        public static string TakeNote() => CardboardXR_CrunchyrollTakeNote() ?? "";
+        public static string TakeProblem() => CardboardXR_CrunchyrollTakeProblem() ?? "";
+    }
+}
