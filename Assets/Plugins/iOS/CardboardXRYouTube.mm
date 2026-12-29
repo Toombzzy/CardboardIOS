@@ -45,6 +45,8 @@ static BOOL s_Typing = NO;
 static BOOL s_SiteEdge = NO;
 // Whether the player wants the camera's view, which Unity draws, behind it.
 static BOOL s_WantsCamera = NO;
+// Whether what the player draws is where the head points.
+static BOOL s_HasGaze = NO;
 
 @interface CardboardXRYouTubeController : UIViewController <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, copy) NSString* page;
@@ -230,6 +232,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
         return;
     _watchCount++;
     s_WantsCamera = NO;
+    s_HasGaze = NO;
     _state = CardboardXRYouTubeClosed;
     [_motion stopDeviceMotionUpdates];
     _motion = nil;
@@ -496,6 +499,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
         return;
     _state = CardboardXRYouTubeWatching;
     s_WantsCamera = NO;
+    s_HasGaze = NO;
     self.view.backgroundColor = UIColor.clearColor;
     [self showOverUnity];
     [_player removeFromSuperview];
@@ -648,6 +652,12 @@ static CardboardXRYouTubeController* s_Controller = nil;
     if ([camera isKindOfClass:[NSNumber class]])
     {
         s_WantsCamera = [camera intValue] != 0;
+        return;
+    }
+    NSNumber* gaze = message.body[@"gaze"];
+    if ([gaze isKindOfClass:[NSNumber class]])
+    {
+        s_HasGaze = [gaze intValue] != 0;
         return;
     }
     NSString* playing = message.body[@"playing"];
@@ -952,6 +962,12 @@ extern "C" void CardboardXR_YouTubeButton(const char* name)
 extern "C" int CardboardXR_YouTubeWantsCamera()
 {
     return s_WantsCamera ? 1 : 0;
+}
+
+// Whether the video, its buttons or its lists are where the head points, rather than what's around them.
+extern "C" int CardboardXR_YouTubeHasGaze()
+{
+    return s_HasGaze ? 1 : 0;
 }
 
 // Tells the player about that view: 1 once it's drawn, -1 if it can't be.

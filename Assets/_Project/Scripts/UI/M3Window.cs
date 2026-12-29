@@ -25,6 +25,7 @@ namespace CardboardXR.UI
         readonly List<CanvasGroup> m_Groups = new();
         GameObject m_Object;
         MeshRenderer m_Renderer;
+        Canvas m_Canvas;
         Mesh m_Mesh;
         MaterialPropertyBlock m_Block;
         Vector2 m_Size;
@@ -54,6 +55,7 @@ namespace CardboardXR.UI
             m_Size = Vector2.zero;
             m_Alpha = -1f;
             GetComponentsInParent(true, m_Groups);
+            m_Canvas = GetComponentInParent<Canvas>(true);
             Refresh();
         }
 
@@ -88,6 +90,8 @@ namespace CardboardXR.UI
                 if (group != null)
                     alpha *= group.alpha;
             }
+            if (m_Canvas != null && m_Renderer.sortingOrder != m_Canvas.sortingOrder)
+                m_Renderer.sortingOrder = m_Canvas.sortingOrder;
             if (size == m_Size && Mathf.Approximately(alpha, m_Alpha))
                 return;
             if (size != m_Size)

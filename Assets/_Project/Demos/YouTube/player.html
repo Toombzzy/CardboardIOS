@@ -315,6 +315,8 @@ addEventListener("message", e => {
   if (e.data.ytvr === "note") tellApp({ note: e.data.text });
 });
 async function startSolo(id) {
+  // With the room showing in the app, a video starts with it around it too, unless the user turned that off.
+  if (native.room && around === "dark" && store.get("room", true)) around = "camera";
   resetAround(); resetLists(); shorts = null; current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0; keepPlace = false;
   place = null; aligned = false; held = [0, 0, 0]; screenWanted = null;
   moved = { yaw: 0, pitch: 0 };
@@ -631,6 +633,7 @@ const DOWN = Math.sin(55 * RAD), UP = Math.sin(42 * RAD), DOWN_MS = 1500, FADE_M
 function choose(what) {
   around = around === what ? "dark" : what;
   if (around === "camera") cameraFailed = false;
+  if (what === "camera") store.set("room", around === "camera");
   if (what === "theatre") store.set("theatre", around === "theatre");
 }
 // 1 once the camera's picture is there, 0 once it isn't, -1 if it didn't come and -2 if the user hasn't allowed it.
@@ -654,6 +657,7 @@ function updateAround(now) {
   document.documentElement.classList.toggle("clear", clear > 0);
 }
 function resetAround() {
+  gazeTold = null;
   cameraOn = cameraAsked = cameraFailed = floor = false; clear = 0; downSince = 0; notice = "";
   document.documentElement.classList.remove("clear");
 }
@@ -729,12 +733,23 @@ function selectSolo(now) {
     showMenu(!menu);
   }
 }
+// The app shows its other windows in the room around the video, and needs to know when the gaze is on them instead.
+let gazeTold = null;
+function tellGaze(onSomething) {
+  let on = onSomething || !!grab || isRound() || clear < 1;
+  if (!on) {
+    const hit = gazeMeets(headFromScreen(), eyeFromScreen()), [w, h] = pictureHalf();
+    on = !!hit && Math.abs(hit.along) <= w && Math.abs(hit.up) <= h;
+  }
+  if (on !== gazeTold) { gazeTold = on; tellApp({ gaze: on ? 1 : 0 }); }
+}
 function frameSolo(now) {
   if (hand && now - handAt > 400) hand = null;
   movePlace(Math.min(100, now - lastFrame)); placeScreen(); updateGrab(); updateAround(now);
   const looking = menu && focus === null ? gazeSolo() : { on: null, along: 0 }, onList = focus === null && looking.on === null ? gazeList() : null;
   if (looking.on !== null || onList) menuUntil = now + MENU_MS;
   if (menu && now > menuUntil && playing) showMenu(false);
+  tellGaze(looking.on !== null || !!onList);
   const time = begun && left?.getCurrentTime ? left.getCurrentTime() : 0, length = begun && left?.getDuration ? left.getDuration() : 0;
   const g = focus === null ? looking : { on: focus, along: length ? time / length : 0 };
   eyes()?.postMessage({ ytvrFrame: {

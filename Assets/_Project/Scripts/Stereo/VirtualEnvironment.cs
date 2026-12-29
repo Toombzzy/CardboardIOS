@@ -12,16 +12,26 @@ namespace CardboardXR.Stereo
         static readonly List<VirtualEnvironment> s_All = new();
         static bool s_Hidden;
         static bool s_Replaced;
+        static UnityEngine.SceneManagement.Scene s_Only;
 
         // Awake and OnDestroy rather than OnEnable and OnDisable, since hiding deactivates it.
         void Awake()
         {
             s_All.Add(this);
-            if (s_Hidden || s_Replaced)
+            if (!IsShown)
                 gameObject.SetActive(false);
         }
 
         void OnDestroy() => s_All.Remove(this);
+
+        bool IsShown => !s_Hidden && !s_Replaced && (!s_Only.IsValid() || gameObject.scene == s_Only);
+
+        // Only this scene's, of those the open apps have.
+        public static void ShowOnly(UnityEngine.SceneManagement.Scene scene)
+        {
+            s_Only = scene;
+            ShowOrHide();
+        }
 
         public static void SetAllHidden(bool hidden)
         {
@@ -41,7 +51,7 @@ namespace CardboardXR.Stereo
         static void ShowOrHide()
         {
             foreach (var environment in s_All)
-                environment.gameObject.SetActive(!s_Hidden && !s_Replaced);
+                environment.gameObject.SetActive(environment.IsShown);
         }
     }
 }

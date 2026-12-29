@@ -99,7 +99,7 @@ line to add to `M3Icons.cs`.
 - **Reach Core only through the `CoreServices` passed to `OnDemoEnter`.**
 - **Panels:** build them at runtime with `WorldUi.Panel` and `M3.Text`, `M3.Button`,
   `M3.IconButton` and `M3.Slider`.
-- **Pinches:** take them with `PinchRouter.Handler` only if the demo uses them for more than
+- **Pinches:** implement `IPinchHandler` only if the demo uses them for more than
   buttons. Otherwise remove `IPinchHandler` from the template.
 - **The starter scene:** put what it needs (materials, prefabs, textures made in code) in
   `<Name>Setup.BuildScene`, saved in the demo's folder. The scene is made once and never

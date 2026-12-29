@@ -152,6 +152,7 @@ namespace CardboardXR.Demos
             m_Panel = WorldUi.Panel("Room Scan", transform, new Vector2(440f, 196f), k_Distance);
             m_Grab = m_Panel.GetComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
+            m_Panel.GetComponentInChildren<WindowBadge>().Closing = End;
             M3.Icon("Icon", m_Panel, "radar", 24f, new Vector2(-196f + 12f, 62f), M3Theme.Primary);
             M3.Text("Title", m_Panel, "Scanning your room", M3Theme.Type.TitleLarge, new Vector2(16f, 62f), new Vector2(360f, 30f),
                 alignment: TextAlignmentOptions.Left);

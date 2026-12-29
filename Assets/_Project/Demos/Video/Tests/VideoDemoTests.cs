@@ -149,5 +149,18 @@ namespace CardboardXR.Demos.Video.Tests
 
         static void AssertClose(Vector3 expected, Vector3 actual) =>
             Assert.Less(Vector3.Distance(expected, actual), 1e-5f, $"{actual} isn't {expected}");
+
+        [Test]
+        public void TheWindowLooksFurtherTheWayTheHeadTurns()
+        {
+            var window = Quaternion.Euler(0f, 90f, 0f);
+            Vector3 View(float yaw, float pitch, Projection projection) =>
+                VideoSphere.ViewFrom(window * Quaternion.Euler(-pitch, yaw, 0f) * Vector3.forward, window, projection) * Vector3.forward;
+            Assert.Less(Vector3.Angle(Vector3.forward, View(0f, 0f, Projection.Full360)), 0.1f);
+            Assert.Less(Vector3.Angle(Vector3.right, View(30f, 0f, Projection.Full360)), 0.1f);
+            Assert.Greater(View(0f, 10f, Projection.Full360).y, 0.4f);
+            // No further than there's a picture.
+            Assert.That(Vector3.Angle(Vector3.forward, View(80f, 0f, Projection.Half180)), Is.EqualTo(45f).Within(0.1f));
+        }
     }
 }

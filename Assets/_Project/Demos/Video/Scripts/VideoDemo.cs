@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using TMPro;
 using CardboardXR.UI;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.Video;
 
 namespace CardboardXR.Demos.Video
 {
     // Watch 360 and VR180 videos, 2D or 3D. It opens on a library of what's on the phone (see
-    // VideoLibrary); pick one and it plays around you. Pinch (or tap the screen) anywhere on the
+    // VideoLibrary); pick one and it plays in the window, looking around in it as you turn your head.
+    // Surround plays it all around you instead. There, pinch (or tap the screen) anywhere on the
     // video to bring up the controls, a little below where you're looking: play and pause, jump back
     // or ahead 10 s, seek by clicking the bar, the next video, the format (when a file's name doesn't
     // say it), and the library (the lobby is on the settings panel). Pinch on the video again to
@@ -44,6 +46,12 @@ namespace CardboardXR.Demos.Video
         int m_Dropped;
         float m_NextStatus;
 
+        // The video's all around, rather than in the window.
+        bool m_IsAround;
+        RawImage m_Picture;
+        RenderTexture m_View;
+        M3Button m_Around;
+
         RectTransform m_Panel;
         RectTransform m_LibraryPage;
         RectTransform m_ControlsPage;
@@ -60,6 +68,8 @@ namespace CardboardXR.Demos.Video
         int m_Page;
         bool m_ShowingLibrary;
         bool m_ControlsShown;
+
+        public override AppView View => m_IsAround ? AppView.Immersive : AppView.Window;
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -90,11 +100,19 @@ namespace CardboardXR.Demos.Video
             m_Player.frameDropped -= OnFrameDropped;
             m_Sphere.Clicked -= OnVideoClicked;
             m_Player.Stop();
-            m_Sphere.Show(null, default);
+            m_IsAround = false;
+            m_Sphere.Show(null, default, false);
             ReleaseTexture();
         }
 
-        void OnDestroy() => ReleaseTexture();
+        void OnDestroy()
+        {
+            ReleaseTexture();
+            if (m_View == null)
+                return;
+            m_View.Release();
+            Destroy(m_View);
+        }
 
         void Update()
         {
@@ -104,6 +122,8 @@ namespace CardboardXR.Demos.Video
                 UpdateLibraryLabels();
             else if (m_ControlsShown)
                 UpdateControls();
+            if (m_ControlsShown && !m_IsAround)
+                UpdatePicture();
 
             if (m_Current >= 0 && m_Player.isPrepared && Time.unscaledTime >= m_NextStatus)
             {
@@ -136,7 +156,7 @@ namespace CardboardXR.Demos.Video
             }
 
             m_Player.Stop();
-            m_Sphere.Show(null, default);
+            m_Sphere.Show(null, default, m_IsAround);
             m_Current = index;
             m_Player.url = entry.Url;
             m_Player.Prepare();
@@ -165,14 +185,17 @@ namespace CardboardXR.Demos.Video
                 m_Texture = new RenderTexture(width, height, 0) { name = "Video" };
             }
             player.targetTexture = m_Texture;
-            m_Sphere.Show(m_Texture, entry.Format);
+            m_Sphere.Show(m_Texture, entry.Format, m_IsAround);
             player.Play();
             entry.Status = null;
             m_Dropped = 0;
             m_NextStatus = Time.unscaledTime + k_StatusSeconds;
             Debug.Log($"[Video] Playing {entry.Title}: {width}x{height} at {player.frameRate:F0} fps, {Clock(player.length)}, " +
                       $"{entry.Format}, {player.audioTrackCount} audio tracks");
-            HidePanel();
+            if (m_IsAround)
+                HidePanel();
+            else
+                ShowControls();
         }
 
         void OnError(VideoPlayer player, string message)
@@ -181,7 +204,8 @@ namespace CardboardXR.Demos.Video
                 m_Library[m_Current].Status = $"Couldn't play: {message}";
             Debug.LogWarning($"[Video] Couldn't play {(m_Current >= 0 ? m_Library[m_Current].Title : player.url)}: {message}");
             m_Current = -1;
-            m_Sphere.Show(null, default);
+            m_IsAround = false;
+            m_Sphere.Show(null, default, false);
             ShowLibrary();
         }
 
@@ -224,7 +248,7 @@ namespace CardboardXR.Demos.Video
             var entry = m_Library[m_Current];
             entry.Format = entry.Format.Next();
             if (m_Player.isPrepared)
-                m_Sphere.Show(m_Texture, entry.Format);
+                m_Sphere.Show(m_Texture, entry.Format, m_IsAround);
             Debug.Log($"[Video] Format of {entry.Title} set to {entry.Format}");
         }
 
@@ -251,12 +275,45 @@ namespace CardboardXR.Demos.Video
                 ShowControls();
         }
 
+        // All around, or back into the window.
+        void SetAround(bool around)
+        {
+            if (m_IsAround == around || m_Current < 0 || !m_Player.isPrepared)
+                return;
+            m_IsAround = around;
+            m_Sphere.Show(m_Texture, m_Library[m_Current].Format, around);
+            Debug.Log($"[Video] {(around ? "All around" : "In the window")}");
+            if (around)
+            {
+                HidePanel();
+                return;
+            }
+            ShowControls();
+            m_Core.Demos.PlaceWindow(m_Panel);
+        }
+
+        // The way the head is turned, in the window. Now and then only while another app is in use, as everything here.
+        void UpdatePicture()
+        {
+            var shown = m_Current >= 0 && m_Player.isPrepared && m_Texture != null;
+            m_Picture.color = shown ? Color.white : Color.black;
+            if (!shown)
+                return;
+            if (m_View == null)
+            {
+                m_View = new RenderTexture(1024, 512, 0) { name = "Video Window" };
+                m_Picture.texture = m_View;
+            }
+            m_Sphere.DrawView(m_View, VideoSphere.ViewFrom(m_Core.Head.forward, m_Panel.rotation, m_Library[m_Current].Format.Projection));
+        }
+
         void ShowLibrary()
         {
             m_ShowingLibrary = true;
             m_ControlsShown = false;
             m_LibraryPage.gameObject.SetActive(true);
             m_ControlsPage.gameObject.SetActive(false);
+            m_Picture.gameObject.SetActive(false);
             PlacePanel(-12f, k_LibrarySize);
             UpdateLibraryLabels();
         }
@@ -267,7 +324,11 @@ namespace CardboardXR.Demos.Video
             m_ControlsShown = true;
             m_LibraryPage.gameObject.SetActive(false);
             m_ControlsPage.gameObject.SetActive(true);
-            PlacePanel(Mathf.Max(HeadPitch - k_ControlsBelowGaze, k_LowestPitch), k_ControlsSize);
+            // In the window the picture is above them.
+            m_Picture.gameObject.SetActive(!m_IsAround);
+            m_ControlsPage.anchoredPosition = m_IsAround ? Vector2.zero : new Vector2(0f, (k_ControlsSize.y - k_WindowSize.y) / 2f);
+            m_Around.Text = m_IsAround ? "Window" : "Surround";
+            PlacePanel(Mathf.Max(HeadPitch - k_ControlsBelowGaze, k_LowestPitch), m_IsAround ? k_ControlsSize : k_WindowSize);
             UpdateControls();
         }
 
@@ -278,11 +339,12 @@ namespace CardboardXR.Demos.Video
             M3Fade.Hide(m_Panel.gameObject);
         }
 
-        // In front of where the head faces, at a pitch, turned to face it. It stays there until it's
-        // hidden and shown again.
+        // With the video all around: in front of where the head faces, at a pitch, turned to face it. It stays there until it's
+        // hidden and shown again. A window stays where it is.
         void PlacePanel(float pitch, Vector2 size)
         {
-            WorldUi.PlaceInFront(m_Panel, m_Core.Head, k_PanelDistance, pitch);
+            if (m_IsAround)
+                WorldUi.PlaceInFront(m_Panel, m_Core.Head, k_PanelDistance, pitch);
             m_Panel.sizeDelta = size;
             M3Fade.Show(m_Panel.gameObject);
         }
@@ -328,6 +390,9 @@ namespace CardboardXR.Demos.Video
         // Both pages share one Material panel, k_PanelDistance away, sized to the page showing. Sizes in dp.
         static readonly Vector2 k_LibrarySize = new(600f, 536f);
         static readonly Vector2 k_ControlsSize = new(600f, 352f);
+        // The controls under the picture, and the picture.
+        static readonly Vector2 k_WindowSize = new(600f, 644f);
+        static readonly Vector2 k_PictureSize = new(552f, 276f);
 
         void BuildPanel()
         {
@@ -361,6 +426,15 @@ namespace CardboardXR.Demos.Video
             m_NextPage = M3.IconButton("Next page", m_LibraryPage, "chevron_right", M3Button.Variant.Text, new Vector2(84f, -212f),
                 () => Page(1));
 
+            var picture = WorldUi.CreateGroup("Picture", m_Panel);
+            picture.anchorMin = picture.anchorMax = new Vector2(0.5f, 0.5f);
+            picture.sizeDelta = k_PictureSize;
+            picture.anchoredPosition = new Vector2(0f, (k_WindowSize.y - k_PictureSize.y) / 2f - 24f);
+            m_Picture = picture.gameObject.AddComponent<RawImage>();
+            m_Picture.color = Color.black;
+            m_Picture.raycastTarget = false;
+            m_Picture.gameObject.SetActive(false);
+
             // The controls: what's playing, a seek slider, transport, then the rest.
             m_ControlsPage = WorldUi.CreateGroup("Controls", m_Panel);
             m_Title = M3.Text("Title", m_ControlsPage, "", M3Theme.Type.TitleMedium, new Vector2(0f, 140f), new Vector2(552f, 24f));
@@ -382,12 +456,14 @@ namespace CardboardXR.Demos.Video
             M3.IconButton("Ahead 10 s", m_ControlsPage, "forward_10", M3Button.Variant.Tonal, new Vector2(100f, -20f),
                 () => Skip(k_SkipSeconds));
 
-            const float width = 168f;
-            M3.Button("Library", m_ControlsPage, "Library", M3Button.Variant.Tonal, new Vector2(-176f, -128f), ShowLibrary, "video_library",
+            const float width = 176f;
+            M3.IconButton("Next video", m_ControlsPage, "skip_next", M3Button.Variant.Tonal, new Vector2(184f, -20f), Next);
+            M3.Button("Library", m_ControlsPage, "Library", M3Button.Variant.Tonal, new Vector2(-188f, -128f), ShowLibrary, "video_library",
                 width);
-            M3.Button("Next video", m_ControlsPage, "Next", M3Button.Variant.Tonal, new Vector2(0f, -128f), Next, "skip_next", width);
-            M3.Button("Format", m_ControlsPage, "Format", M3Button.Variant.Tonal, new Vector2(176f, -128f), CycleFormat, "aspect_ratio",
+            M3.Button("Format", m_ControlsPage, "Format", M3Button.Variant.Tonal, new Vector2(0f, -128f), CycleFormat, "aspect_ratio",
                 width);
+            m_Around = M3.Button("Surround", m_ControlsPage, "Surround", M3Button.Variant.Filled, new Vector2(188f, -128f), () => SetAround(!m_IsAround),
+                "vrpano", width);
         }
 
         void Page(int step)

@@ -78,16 +78,23 @@ Unity makes `.meta` files for the new files the first time it opens them. Commit
 `Demo.OnDemoEnter(CoreServices core)` runs once the scene has loaded and Core has switched to what
 the demo needs. `OnDemoExit(core)` runs before the scene unloads.
 
+**A demo is a window among others.** Several can be open, and one is in use (`IsInUse`). The others'
+`Update` only runs every `BackgroundSeconds` (1 by default; override it with 0 for every frame), and
+`OnUseChanged` says when that changes. To take the whole view for a while, as a round of Orb Rush does,
+override `View` to return `AppView.Immersive`, which hides the other windows and applies all of what
+the demo needs. `OnHidden` says when another demo did that: panels hide by themselves, anything else is
+yours to hide. Other apps can be open at any time, so don't turn off things in Core they use.
+
 | `core.` | What it is | Used by |
 |---|---|---|
 | `Head` | The head's transform: where the user is and which way they look | every demo |
-| `Placer` | Puts `ObjectPrefab` where the gaze meets a surface on a pinch; its `Placed` event gives you the object, `RemoveAll()` clears them | Portal, Sandbox |
+| `Placer` | Puts the demo's own `ObjectPrefab` where the gaze meets a surface on a pinch, while it's in use; its `Placed` event gives you the object, `Demos.RemoveObjects(this)` clears them | Portal, Sandbox |
 | `HandTracker` | `IsTracking`, `Joints[HandGeometry.IndexTip]` (21 joints, world space), `PinchPoint`, and `IsPaused` while the room scan runs | Paint, Rush |
 | `Boundary` | The room: its transform is the room's space, and it knows the floor and scanned surfaces | Paint, Rush |
 | `Settings` | The settings panel, with an `OpenChanged` event (Rush pauses a round while it's open) | Rush |
 | `Passthrough` | The camera view of the room, if a demo needs to switch it itself | Paint |
 | `Gaze` | The gaze pointer: `Target` is what the head is looking at | |
-| `Demos` | `ExitToLobby()`, for a demo's own way out | |
+| `Demos` | `Close(this)`, for a demo's own way out; `PlaceWindow(panel)`, for a panel to go among the windows | Rush, Video |
 | `State`, `Apply()` | The 6DoF, passthrough and hands switches, which `DemoRequirements` normally sets | |
 
 **What the demo needs** goes in its entry's `Requirements`, and DemoManager applies it:
@@ -103,15 +110,15 @@ the demo needs. `OnDemoExit(core)` runs before the scene unloads.
 `SixDof = Off` turns passthrough off too. The 360 video demo runs in 3DoF with no hands, and pinch
 still works there through a lighter camera detector.
 
-**Cleaning up.** While a demo runs, its scene is the active one, so whatever it creates is unloaded
-with it. Two things aren't:
+**Cleaning up.** During `OnDemoEnter` a demo's scene is the active one, so whatever it creates is unloaded
+with it. Later the lobby's is, unless the demo has the whole view, so parent what it creates to something of its own. Two
+more things aren't unloaded:
 
 - Anything parented into Core. Paint and Rush put their content under `core.Boundary.transform` so it
   stays put in the room, and destroy it in `OnDemoExit`.
 - Events the demo subscribed to on Core objects. Unsubscribe in `OnDemoExit`.
 
-DemoManager handles the rest when the demo closes: placed objects, the placer's prefab, the pinch
-handler, and the 6DoF, passthrough and hands state.
+DemoManager handles the rest when the demo closes: placed objects and the 6DoF, passthrough and hands state.
 
 ## Input
 
@@ -120,7 +127,7 @@ the screen) to click it. Every pinch goes through one order, in `PinchRouter`:
 
 1. The palm's settings gear, if it's showing.
 2. A button under the gaze, so a demo's panels always work.
-3. **The demo**, if it set `PinchRouter.Handler` (an `IPinchHandler`) in `OnDemoEnter` and the
+3. **The demo** in use, or whose window the gaze is on, if it's an `IPinchHandler` and the
    settings panel isn't open. `TryBeginPinch(gazeTarget, source)` returns true to take the pinch,
    and `EndPinch()` is called when the fingers open or the hand is lost. A `PinchSource.Camera`
    pinch (3DoF) has no hand position, so a handler that needs one turns it down.
@@ -131,9 +138,9 @@ the screen) to click it. Every pinch goes through one order, in `PinchRouter`:
 A click within 0.35 s of the last click is ignored, since a pinch is sometimes seen twice.
 
 **Panels** are built at runtime with the Material kit: `WorldUi.Panel(...)` makes a panel the gaze
-can use, `M3.Text`, `M3.Button`, `M3.IconButton` and `M3.Slider` fill it, and
-`WorldUi.PlaceInFront(panel, core.Head, distance, pitch)` places it. Sizes are in dp. The lobby
-button is on the settings panel, so a demo doesn't need its own.
+can use, `M3.Text`, `M3.Button`, `M3.IconButton` and `M3.Slider` fill it. The first
+one that shows is the demo's window, which DemoManager puts beside the others. Sizes are in dp. Every panel has a
+circle that closes the demo, so it doesn't need its own way out.
 
 ## Design rules
 
@@ -178,8 +185,9 @@ zsh Tools/ios_build_and_run.sh --ei demo 6    # iOS
 
 Check:
 
-- It opens from the app library and from the launch option, and the lobby comes back as it was
-  when you leave.
+- It opens from the app library and from the launch option, and the lobby is as it was
+  when you close it.
+- It works beside another open app, in use and not.
 - Every control works with a pinch and with a screen tap.
 - Hands going out of view and coming back doesn't break anything.
 - The settings panel opens over it, and the demo behaves while it's open.

@@ -25,6 +25,22 @@ namespace CardboardXR.UI
         float m_Value;
         bool m_Hiding;
         float m_ShownAt;
+        float m_Strength = 1f;
+
+        // How strongly it shows once it has faded in: less than 1 for a window that isn't in use, and at 0 it's not there for
+        // the gaze either (WindowBadge).
+        public float Strength
+        {
+            get => m_Strength;
+            set
+            {
+                if (value == m_Strength)
+                    return;
+                m_Strength = value;
+                if (m_Group != null)
+                    Apply();
+            }
+        }
 
         void Awake()
         {
@@ -65,7 +81,7 @@ namespace CardboardXR.UI
 
         void Update()
         {
-            var clickable = !m_Hiding && Time.unscaledTime - m_ShownAt >= k_ClickGuardSeconds;
+            var clickable = !m_Hiding && m_Strength > 0f && Time.unscaledTime - m_ShownAt >= k_ClickGuardSeconds;
             if (m_Group.interactable != clickable)
                 m_Group.interactable = clickable;
             var target = m_Hiding ? 0f : 1f;
@@ -87,8 +103,8 @@ namespace CardboardXR.UI
         {
             // Decelerating: quick at first, settling into place.
             var eased = 1f - (1f - m_Value) * (1f - m_Value);
-            m_Group.alpha = eased;
-            m_Group.blocksRaycasts = !m_Hiding;
+            m_Group.alpha = eased * m_Strength;
+            m_Group.blocksRaycasts = !m_Hiding && m_Strength > 0f;
             transform.localScale = m_BaseScale * Mathf.Lerp(k_StartScale, 1f, eased);
         }
 

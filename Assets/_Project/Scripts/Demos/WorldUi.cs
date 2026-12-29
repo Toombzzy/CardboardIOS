@@ -7,9 +7,11 @@ namespace CardboardXR.Demos
 {
     // Helpers for demos that build their panels at runtime with the Material kit (CardboardXR.UI.M3):
     // a panel the gaze pointer works (look, then pinch or tap the screen), laid out in dp, that a pinch
-    // can carry (PanelGrab), and where to put it.
+    // can carry (PanelGrab) and its corner's circle closes (WindowBadge), and where to put it.
     public static class WorldUi
     {
+        const int k_SortingOrder = -1;
+
         // A Material panel the gaze works, laid out in dp at its distance (see M3Canvas): a rounded surface
         // that stops the gaze, the surface container by default. Seen from the front, as GazeCanvas expects.
         public static RectTransform Panel(string name, Transform parent, Vector2 sizeDp, float distance, Color? color = null,
@@ -17,7 +19,10 @@ namespace CardboardXR.Demos
         {
             var panel = M3.Canvas(name, parent, sizeDp, distance, color ?? M3Theme.SurfaceContainer, radius);
             panel.gameObject.AddComponent<GazeCanvas>();
+            // Drawn before the settings panel, the pointer and the hand, which would otherwise show through it.
+            panel.GetComponent<Canvas>().sortingOrder = k_SortingOrder;
             panel.gameObject.AddComponent<PanelGrab>();
+            WindowBadge.Add(panel);
             return panel;
         }
 

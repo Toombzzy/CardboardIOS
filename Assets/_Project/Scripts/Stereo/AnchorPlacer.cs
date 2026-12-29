@@ -49,6 +49,27 @@ namespace CardboardXR.Stereo
             set => m_ObjectPrefab = value;
         }
 
+        // Whose the next objects are: the app in use. And the only one whose objects show, or null for everyone's.
+        public object Owner { get; set; }
+        object m_ShownOwner;
+        readonly Dictionary<GameObject, object> m_Owners = new();
+
+        public void ShowOnly(object owner)
+        {
+            if (owner == m_ShownOwner)
+                return;
+            m_ShownOwner = owner;
+            foreach (var (_, placed, _, _) in m_Placed)
+            {
+                if (placed != null)
+                    placed.SetActive(m_Anchors.enabled && IsShown(placed));
+            }
+        }
+
+        bool IsShown(GameObject placed) => m_ShownOwner == null || OwnerOf(placed) == m_ShownOwner;
+
+        object OwnerOf(GameObject placed) => placed != null && m_Owners.TryGetValue(placed, out var owner) ? owner : null;
+
         // Each newly placed object, once it's anchored.
         public event System.Action<GameObject> Placed;
 
@@ -61,7 +82,7 @@ namespace CardboardXR.Stereo
                 foreach (var (_, placed, _, _) in m_Placed)
                 {
                     if (placed != null)
-                        placed.SetActive(sixDof);
+                        placed.SetActive(sixDof && IsShown(placed));
                 }
             }
 
@@ -116,6 +137,7 @@ namespace CardboardXR.Stereo
             var pose = PlacementPose(point, plane.normal, head);
             var alignment = plane.alignment;
             var placedAt = InSession(pose.position);
+            var owner = Owner;
             var result = await m_Anchors.TryAddAnchorAsync(pose);
             if (this == null)
                 return;
@@ -126,8 +148,8 @@ namespace CardboardXR.Stereo
             }
 
             var anchor = result.value;
-            // The prefab may have been cleared while ARCore added the anchor.
-            if (m_ObjectPrefab == null)
+            // The prefab may have been cleared, or another app come into use, while ARCore added the anchor.
+            if (m_ObjectPrefab == null || Owner != owner)
             {
                 m_Anchors.TryRemoveAnchor(anchor);
                 return;
@@ -136,11 +158,13 @@ namespace CardboardXR.Stereo
             placed.name = $"Placed {++m_PlacedCount}";
             placed.transform.SetLocalPositionAndRotation(Vector3.up * (placed.transform.localScale.y / 2f), Quaternion.identity);
             m_Placed.Add((anchor, placed, placedAt, new RoomHold()));
+            m_Owners[placed] = owner;
             Debug.Log($"[Anchor] {placed.name} on a {alignment} plane {Vector3.Distance(head, point):F2} m away; " +
                       $"{m_Placed.Count} placed");
             Placed?.Invoke(placed);
-            if (m_Placed.Count > m_MaxObjects)
-                Remove(m_Placed[0].anchor);
+            var own = m_Placed.FindAll(entry => OwnerOf(entry.placed) == owner);
+            if (own.Count > m_MaxObjects)
+                Remove(own[0].anchor);
         }
 
         // The placed object whose middle is nearest a world point, if one is within k_KeepApart.
@@ -199,21 +223,25 @@ namespace CardboardXR.Stereo
             // Hidden now; the manager destroys the anchor, and the object with it, once ARCore reports
             // the anchor removed.
             if (placed != null)
+            {
+                m_Owners.Remove(placed);
                 placed.SetActive(false);
+            }
             if (m_Anchors.enabled && m_Anchors.TryRemoveAnchor(anchor))
                 Debug.Log($"[Anchor] Removed one; {m_Placed.Count} placed");
             else
                 Debug.LogWarning($"[Anchor] ARCore didn't remove an anchor, so it stays hidden; {m_Placed.Count} placed");
         }
 
-        // Removes every placed object, when leaving a demo.
-        public void RemoveAll()
+        // Removes every object an app placed, when it's closed.
+        public void RemoveAll(object owner)
         {
-            if (m_Placed.Count == 0)
+            var own = m_Placed.FindAll(entry => OwnerOf(entry.placed) == owner);
+            if (own.Count == 0)
                 return;
-            Debug.Log($"[Anchor] Removing all {m_Placed.Count}");
-            for (var i = m_Placed.Count - 1; i >= 0; i--)
-                Remove(m_Placed[i].anchor);
+            Debug.Log($"[Anchor] Removing {own.Count} of {m_Placed.Count}");
+            foreach (var entry in own)
+                Remove(entry.anchor);
         }
 
         // How many anchors ARCore is tracking, and how far it has moved them in session space since

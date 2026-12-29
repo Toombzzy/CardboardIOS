@@ -26,6 +26,9 @@ namespace CardboardXR.Demos.Video
         Mesh m_Full;
         Mesh m_Half;
         GameObject m_ClickSurface;
+        Texture m_Picture;
+        Mesh m_Mesh;
+        UnityEngine.Rendering.CommandBuffer m_Commands;
 
         // A tap or pinch with the gaze on the video, rather than on a panel.
         public event Action Clicked;
@@ -60,6 +63,7 @@ namespace CardboardXR.Demos.Video
         {
             foreach (var material in m_Materials)
                 Destroy(material);
+            m_Commands?.Release();
             Destroy(m_Full);
             Destroy(m_Half);
         }
@@ -71,9 +75,17 @@ namespace CardboardXR.Demos.Video
                 transform.SetPositionAndRotation(core.Head.position, Quaternion.identity);
         }
 
-        // Shows the texture in the format, or hides the sphere for null.
-        public void Show(Texture texture, VideoFormat format)
+        // Shows the texture in the format, or hides the sphere for null. Not around the user, it's only there for DrawView.
+        public void Show(Texture texture, VideoFormat format, bool around)
         {
+            var picture = texture;
+            m_Picture = picture;
+            m_Mesh = format.Projection == Projection.Full360 ? m_Full : m_Half;
+            if (!around)
+            {
+                texture = null;
+                SetPicture(0, picture, format);
+            }
             m_ClickSurface.SetActive(texture != null);
             for (var eye = 0; eye < 2; eye++)
             {
@@ -85,11 +97,49 @@ namespace CardboardXR.Demos.Video
                 m_Eyes[eye].gameObject.layer = !format.IsStereo ? 0
                     : eye == 0 ? Stereo.StereoRig.LeftEyeOnlyLayer : Stereo.StereoRig.RightEyeOnlyLayer;
                 m_Eyes[eye].GetComponent<MeshFilter>().sharedMesh = format.Projection == Projection.Full360 ? m_Full : m_Half;
-                var rect = format.EyeRect(eye);
-                m_Materials[eye].mainTexture = texture;
-                m_Materials[eye].mainTextureScale = rect.size;
-                m_Materials[eye].mainTextureOffset = rect.position;
+                SetPicture(eye, texture, format);
             }
+        }
+
+        void SetPicture(int eye, Texture texture, VideoFormat format)
+        {
+            var rect = format.EyeRect(eye);
+            m_Materials[eye].mainTexture = texture;
+            m_Materials[eye].mainTextureScale = rect.size;
+            m_Materials[eye].mainTextureOffset = rect.position;
+        }
+
+        // How much of the video a window shows, from its bottom to its top, in degrees.
+        public const float k_ViewHeight = 55f;
+
+        // Where a window looks in the video: further the way the head is turned from the window's middle than it's turned, so all
+        // that's around can be reached without looking away from the window. Public, for testing.
+        public static Quaternion ViewFrom(Vector3 headForward, Quaternion window, Projection projection)
+        {
+            var from = Quaternion.Inverse(window) * headForward;
+            var yaw = Mathf.Atan2(from.x, from.z) * Mathf.Rad2Deg * k_Turn;
+            var pitch = Mathf.Asin(Mathf.Clamp(from.y, -1f, 1f)) * Mathf.Rad2Deg * k_Turn;
+            if (projection == Projection.Half180)
+                yaw = Mathf.Clamp(yaw, -45f, 45f);
+            return Quaternion.Euler(-Mathf.Clamp(pitch, -60f, 60f), yaw, 0f);
+        }
+
+        const float k_Turn = 3f;
+
+        // Draws what's seen that way into a flat picture. The left eye's, for a 3D video.
+        public void DrawView(RenderTexture target, Quaternion view)
+        {
+            m_Commands ??= new UnityEngine.Rendering.CommandBuffer { name = "Video Window" };
+            m_Commands.Clear();
+            m_Commands.SetRenderTarget(target);
+            m_Commands.ClearRenderTarget(true, true, Color.black);
+            if (m_Picture != null)
+            {
+                m_Commands.SetViewProjectionMatrices(Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Rotate(Quaternion.Inverse(view)),
+                    Matrix4x4.Perspective(k_ViewHeight, target.width / (float)target.height, 0.1f, m_Radius * 2f));
+                m_Commands.DrawMesh(m_Mesh, Matrix4x4.identity, m_Materials[0], 0, 0);
+            }
+            Graphics.ExecuteCommandBuffer(m_Commands);
         }
 
         // The texture coordinate for a direction given as longitude (0 ahead, positive to the right)

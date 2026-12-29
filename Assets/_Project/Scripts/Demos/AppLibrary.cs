@@ -10,9 +10,8 @@ namespace CardboardXR.Demos
 {
     // The app library, like visionOS's or Quest's: a grid of app icons and names above the settings
     // panel, which its Apps button shows and hides. The lobby comes first, then each demo in the
-    // catalog; pick one and the panel closes and that app opens, from wherever you are, so there's no
-    // need to go back to the lobby between demos (DemoManager restores what one demo switched on
-    // before applying the next's needs). The app running now is marked with a dot under its name.
+    // catalog; pick one and the panel closes and that app's window opens beside those already open, or
+    // comes back into use if it's one of them. Picking the lobby closes them all. Apps that are open are marked with a dot under their names.
     // Looking at an app shows its one-line tagline under the grid. Entering the lobby opens the
     // settings panel with the library showing (Open, from LobbyFlow), since the lobby is only a room
     // to start from. Part of the settings panel, so it follows the panel and
@@ -207,11 +206,6 @@ namespace CardboardXR.Demos
             }
             if (m_Settings != null)
                 m_Settings.Close();
-            if (entry == m_Demos.Current)
-            {
-                Debug.Log($"[Demos] Picked {title} in the app library: already running");
-                return;
-            }
             Debug.Log($"[Demos] Picked {title} in the app library");
             if (entry == null)
                 m_Demos.ExitToLobby();
@@ -222,7 +216,7 @@ namespace CardboardXR.Demos
         void MarkRunning()
         {
             foreach (var (entry, running) in m_Tiles)
-                running.SetActive(entry == m_Demos.Current);
+                running.SetActive(entry != null ? m_Demos.IsOpen(entry) : m_Demos.OpenCount == 0);
         }
 
         // The running app's place in the library: 0 for the lobby, then the demos in catalog order.

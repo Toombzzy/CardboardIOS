@@ -25,7 +25,7 @@ namespace CardboardXR.Demos.Portal
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
-            core.Placer.ObjectPrefab = m_PortalPrefab;
+            ObjectPrefab = m_PortalPrefab;
             core.Placer.Placed += OnPlaced;
             m_Audio = gameObject.AddComponent<AudioSource>();
             m_Audio.playOnAwake = false;
@@ -50,7 +50,7 @@ namespace CardboardXR.Demos.Portal
             placed.transform.localPosition = Vector3.zero;
             m_Portal = portal;
             m_Portal.Crossed += OnCrossed;
-            m_Core.Placer.ObjectPrefab = null;
+            ObjectPrefab = null;
             var distance = Vector3.Distance(m_Core.Head.position, placed.transform.position);
             Debug.Log($"[Portal] Opened {distance:F1} m away");
             // Softly, as it rises out of the floor.
@@ -78,8 +78,8 @@ namespace CardboardXR.Demos.Portal
             {
                 if (m_Core == null)
                     return;
-                m_Core.Placer.RemoveAll();
-                m_Core.Placer.ObjectPrefab = m_PortalPrefab;
+                m_Core.Demos.RemoveObjects(this);
+                ObjectPrefab = m_PortalPrefab;
                 Debug.Log("[Portal] Taken down to move it");
                 UpdateHint();
             });
@@ -96,7 +96,7 @@ namespace CardboardXR.Demos.Portal
                 m_Hint.text = "You're through. Look back: your room is behind the door.\nWalk back through to return.";
         }
 
-        // A small Material panel ahead and a little above, clear of the floor where the portal goes:
+        // A small Material panel:
         // what to do next, and Move portal. The lobby is on the settings panel.
         void BuildPanel()
         {
@@ -104,7 +104,6 @@ namespace CardboardXR.Demos.Portal
             m_Panel = WorldUi.Panel("Portal Panel", transform, new Vector2(440f, 192f), distance);
             m_Hint = M3.Text("Hint", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 36f), new Vector2(392f, 72f));
             M3.Button("Move portal", m_Panel, "Move portal", M3Button.Variant.Tonal, new Vector2(0f, -44f), Move, "open_with");
-            WorldUi.PlaceInFront(m_Panel, m_Core.Head, distance, 8f, -25f);
         }
 
         // A soft rush of noise that swells and fades, made in code.

@@ -20,6 +20,7 @@ namespace CardboardXR.Demos
         [SerializeField] RectTransform m_Menu;
 
         PanelGrab m_Grab;
+        WindowBadge m_PanelBadge;
         bool m_IsPlaced;
         Vector3 m_LeftAt;
         int m_LeftFrame;
@@ -29,6 +30,10 @@ namespace CardboardXR.Demos
         {
             m_Grab = m_Panel.gameObject.AddComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
+            // The panel's own is only there while nothing's above it.
+            m_PanelBadge = WindowBadge.Add(m_Panel, m_Core.Settings.Close);
+            foreach (var above in new[] { m_Library, m_Menu })
+                WindowBadge.Add(above, m_Core.Settings.Close);
         }
 
         void OnEnable() => Application.onBeforeRender += PutPanel;
@@ -46,6 +51,9 @@ namespace CardboardXR.Demos
                 m_IsPlaced = false;
                 return;
             }
+            var bare = !m_Library.gameObject.activeSelf && !m_Menu.gameObject.activeSelf;
+            if (m_PanelBadge.gameObject.activeSelf != bare)
+                m_PanelBadge.gameObject.SetActive(bare);
             var head = m_Core.Head;
             var recentered = m_Core.Fusion.RecenteredFrame;
             // If the last frame wasn't drawn, the panel is where SettingsSummoner had it, which says nothing.

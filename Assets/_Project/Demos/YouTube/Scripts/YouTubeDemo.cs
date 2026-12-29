@@ -16,7 +16,8 @@ namespace CardboardXR.Demos.YouTube
     // The site and the player are web views (CardboardXRYouTube.mm), since YouTube only plays in its own
     // player. The site stays out of sight and its picture is shown on the panel (SiteScreen); it can also
     // be used by touch, with the phone in the hand. The player covers Unity, which keeps running under it
-    // for the hand but draws nothing: this sends the page the hand's joints and the pinches. Both are
+    // for the hand but draws nothing: this sends the page the hand's joints and the pinches. Only with the camera's view
+    // behind the video, which leaves the page clear around it, do other apps' windows show under it. Both are
     // loaded on entering, and whichever of 3DoF and 6DoF is on stays on, so that starting is quick.
     // iOS only. Logs [YouTube].
     public class YouTubeDemo : Demo, IPinchHandler, IControllerHandler
@@ -129,7 +130,6 @@ namespace CardboardXR.Demos.YouTube
             core.HandTracker.enabled = true;
             BuildPanel();
             ShowRecents();
-            PinchRouter.Handler = this;
             YouTubeNative.Prepare(Text(m_Page), Text(m_Eyes), Text(m_Site), Settings());
             Debug.Log($"[YouTube] Ready, {m_Recents.Videos.Count} recent videos");
         }
@@ -146,8 +146,26 @@ namespace CardboardXR.Demos.YouTube
         static string Text(TextAsset asset) => asset != null ? asset.text : "";
 
         // As they are now: they may have been changed since the last video.
-        string Settings() =>
-            JsonUtility.ToJson(YouTubeSettings.For(m_Core.Rig.Viewer, ScreenMetrics.GetScreenSizeMeters(out _), m_Core.Rig.IsMono));
+        string Settings()
+        {
+            var settings = YouTubeSettings.For(m_Core.Rig.Viewer, ScreenMetrics.GetScreenSizeMeters(out _), m_Core.Rig.IsMono);
+            settings.room = m_Core.State.Passthrough;
+            return JsonUtility.ToJson(settings);
+        }
+
+        // Whether the room shows around the video, with the other windows in it.
+        bool ShowsRoom => m_State == State.Watching && m_CameraWanted && m_CameraTold && m_Core.Passthrough.IsLive;
+
+        public override AppView View => m_State == State.Menu || ShowsRoom ? AppView.Window : AppView.Alone;
+
+        // A video needs to know where the head and the hand are all the time.
+        public override float BackgroundSeconds => m_State == State.Menu ? 1f : 0f;
+
+        public override bool IsOnTop => m_State == State.Watching;
+
+        public override bool HasGaze => YouTubeNative.HasGaze();
+
+        public override void OnUseChanged(bool inUse) => m_SiteScreen.IsInUse = inUse;
 
         void Update()
         {
@@ -289,7 +307,6 @@ namespace CardboardXR.Demos.YouTube
             {
                 RestoreCore();
                 m_Core.Apply(m_Before);
-                PinchRouter.Handler = this;
                 var problem = YouTubeNative.TakeProblem();
                 m_Panel.gameObject.SetActive(true);
                 ShowRecents();
@@ -299,7 +316,7 @@ namespace CardboardXR.Demos.YouTube
                     Debug.LogWarning($"[YouTube] {problem}");
                     ShowPage(Page.Recent);
                 }
-                Place();
+                m_Core.Demos.BringBack(this);
                 return;
             }
 
@@ -348,6 +365,9 @@ namespace CardboardXR.Demos.YouTube
                 }
             }
             var elapsed = now - m_CameraSince;
+            var alone = !ShowsRoom || m_Core.Demos.OpenCount < 2;
+            if (wanted && m_Core.Rig.OnlyPassthrough != alone)
+                m_Core.Rig.OnlyPassthrough = alone;
             if (wanted)
             {
                 if (m_CameraTold)
@@ -394,7 +414,7 @@ namespace CardboardXR.Demos.YouTube
 
         void RestoreCore()
         {
-            PinchRouter.Clear();
+            PinchRouter.End();
             m_CameraWanted = false;
             m_Core.Rig.OnlyPassthrough = false;
             m_Core.Rig.enabled = true;
@@ -673,7 +693,6 @@ namespace CardboardXR.Demos.YouTube
                     m_Tabs[page.Value] = tab;
             }
             ShowPage(Page.Recent);
-            Place();
         }
 
         void ShowPage(Page page)
@@ -686,8 +705,6 @@ namespace CardboardXR.Demos.YouTube
             foreach (var (each, tab) in m_Tabs)
                 tab.Selected = each == page;
         }
-
-        void Place() => WorldUi.PlaceInFront(m_Panel, m_Core.Head, M3Theme.k_PanelDistance, M3Theme.k_PanelPitch);
 
         void ShowRecents()
         {

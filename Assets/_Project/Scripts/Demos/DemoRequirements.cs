@@ -24,6 +24,20 @@ namespace CardboardXR.Demos
         public bool ScanSurfaces;
         // Leave objects the demo placed on surfaces when leaving it, instead of removing them.
         public bool KeepPlacedObjects;
+
+        // What it needs while it's only a window among others: nothing off, since that's for having all of the view.
+        public DemoRequirements InWindow
+        {
+            get
+            {
+                static Need On(Need need) => need == Need.On ? Need.On : Need.Any;
+                var needs = this;
+                needs.SixDof = On(SixDof);
+                needs.Passthrough = On(Passthrough);
+                needs.Hands = On(Hands);
+                return needs;
+            }
+        }
     }
 
     // The Core capabilities a demo can switch.

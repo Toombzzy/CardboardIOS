@@ -6,6 +6,8 @@ using UnityEngine;
 namespace CardboardXR.Demos.__NAME__
 {
     // __TITLE__: __DESCRIPTION__ Logs [__NAME__].
+    //   Takes the pinches that no button does while it's in use (TryBeginPinch). Remove that, and the interface, if it only uses
+    // buttons. Set ObjectPrefab to have pinches on real surfaces place something (see PortalDemo).
     public class __NAME__Demo : Demo, IPinchHandler
     {
         CoreServices m_Core;
@@ -15,22 +17,15 @@ namespace CardboardXR.Demos.__NAME__
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
-            // Nothing is placed on surfaces unless the demo sets a prefab here (see PortalDemo).
-            core.Placer.ObjectPrefab = null;
-            // Pinches that no button takes come here first (TryBeginPinch). Remove this, and the
-            // interface, if the demo only uses buttons.
-            PinchRouter.Handler = this;
             BuildPanel();
             Debug.Log("[__NAME__] Ready");
         }
 
-        // DemoManager puts back Core's state, placed objects and the pinch handler. Anything the demo
+        // DemoManager puts back Core's state and placed objects. Anything the demo
         // parented into Core (such as under core.Boundary.transform) or subscribed to there is the
         // demo's to undo here.
         public override void OnDemoExit(CoreServices core)
         {
-            if (ReferenceEquals(PinchRouter.Handler, this))
-                PinchRouter.Clear();
             Debug.Log("[__NAME__] Leaving");
         }
 
@@ -47,14 +42,11 @@ namespace CardboardXR.Demos.__NAME__
         {
         }
 
-        // A small Material panel ahead and a little below the eyes, with what to do. The lobby is on
-        // the settings panel, so it isn't needed here.
+        // The demo's window, with what to do. DemoManager puts it beside the other apps', and its circle closes the demo.
         void BuildPanel()
         {
-            const float distance = 1.5f;
-            m_Panel = WorldUi.Panel("__NAME__ Panel", transform, new Vector2(440f, 120f), distance);
+            m_Panel = WorldUi.Panel("__NAME__ Panel", transform, new Vector2(440f, 120f), M3Theme.k_PanelDistance);
             m_Hint = M3.Text("Hint", m_Panel, "__TAGLINE__", M3Theme.Type.BodyLarge, Vector2.zero, new Vector2(392f, 72f));
-            WorldUi.PlaceInFront(m_Panel, m_Core.Head, distance, -15f);
         }
     }
 }

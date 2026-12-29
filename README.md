@@ -150,13 +150,16 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   full-screen phone view; *Open settings* opens the settings panel; *Reset settings* puts every
   setting in its menu back to normal.
 - **The app library**, above the settings panel, has an icon for the lobby and each demo: look at
-  one to see what it is, and pinch or tap to open it, from anywhere, so you can go straight from one
-  demo to another. It shows six apps a page; with more, arrows on either side turn the page. *Apps*
+  one to see what it is, and pinch or tap to open it as a window in the room. It shows six apps a page; with more, arrows on either side turn the page. *Apps*
   on the settings panel shows and hides it. The lobby is a checkerboard room
   to start from, and opens with the library showing. As the app starts, the lobby is in 6DoF
   passthrough and first scans your room: look around at the floor and any tables until it says it's
   done (or tap *Skip*), so the demos start with tracking running and surfaces found. Each demo switches on what it needs (6DoF,
-  passthrough, hands) and leaving puts back what you had.
+  passthrough, hands) and closing the last puts back what you had.
+- **Windows**: any number of apps can be open, side by side and all facing the same way. One is in use; the others are
+  fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
+  on it, to move on to it. The grey circle above a window's top right corner closes it. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
+  a room scan take the whole view, and hide the windows until they end. So does a YouTube video, unless the camera's view is behind it.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
@@ -165,7 +168,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   the gaze, then the demo's own use (painting, hitting orbs), then picking up, then a plain click.
   If you rest your gaze on a button with no hand in the camera's view, a hint under the reticle says
   to raise it.
-- **360 Video** plays 360 and VR180 videos, 2D or 3D, in 3DoF or 6DoF, whichever is on. Pinch on the video for the controls. Two
+- **360 Video** plays 360 and VR180 videos, 2D or 3D, in 3DoF or 6DoF, whichever is on. A video plays in its window, where turning your head looks around in it; *Surround* puts it
+  all around you, and there a pinch on the video brings up the controls. Two
   small test clips are bundled. To bundle your own in local builds, put them in a `360` folder
   beside the project (or set `CARDBOARDXR_VIDEOS`): the build scripts copy them into
   `Assets/StreamingAssets`, which git ignores apart from the test clips. Or add your own to the app's `Videos` folder on the phone: on
@@ -174,7 +178,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   format (`_360`, `_180`, `_sbs`, `_tb`, `_mono`). For Google Drive, put share links in
   `videos.txt` in that folder, one per line; each downloads on first play.
 - **Air Paint** paints strokes in the air with your hand, like Tilt Brush, starting in passthrough
-  so you paint in your own room: pinch to paint, and look at the tool panel on your left and pinch
+  so you paint in your own room: pinch to paint, and look at the tool window and pinch
   to pick a color, brush (Ink, Tube, Glow) and size, or to undo, reset (press twice), or switch
   between passthrough and VR.
 - **Orb Rush** is a one-handed game: orbs fly toward you and you hit them with your
@@ -193,7 +197,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   With LiDAR it also saves the room's shape, which is only measured during the scan. Once the room is recognized, things
   collide with the real walls and furniture, and passthrough can hide what's behind them (*Hide behind furniture*, off by default).
 - **My Room** (iPhone with LiDAR): your scanned room in VR, at its real size and, once it's recognized, lined up with
-  the real one, so you can walk around in it. It opens by itself after a scan, and is in the app library. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
+  the real one, so you can walk around in it: press *Walk in*. Its window opens by itself after a scan, and is in the app library. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
   anything moved since, and for people and pets.
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
@@ -238,7 +242,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   link on the site, X searches and Y listens. Joy-Cons can't point by being moved: iOS
   doesn't give apps their motion.
 - **Surfaces** are found by the lobby's scan at launch, which runs until it finds nothing new. When
-  6DoF starts again later (after the 360 Video, say) a shorter scan runs until the floor is found,
+  6DoF starts again later (after switching to 3DoF, say) a shorter scan runs until the floor is found,
   to save CPU for the hand models; the Cube Sandbox scans the whole room if the lobby's didn't.
 - **Placing and moving objects**: in 6DoF, look at a surface and tap or pinch to place a cube,
   which is anchored there. Your head aims and a pinch clicks; your hand, or its ray, picks cubes
@@ -317,8 +321,8 @@ Code is in `Assets/_Project/Scripts`, one assembly per area:
 
 **The app is one Core scene with the lobby and demos loaded on top.** Core holds everything that
 has to keep running across demos: the rig, head tracking, AR, hands, gaze and the settings panel. The lobby
-and each demo are scenes loaded additively and unloaded on leaving; `DemoManager` switches between
-them and demo scripts reach Core through `CoreServices`. Everything a demo has lives in
+and each demo are scenes loaded additively, several at once, and unloaded on closing; `DemoManager` opens their windows and says which is
+in use, and demo scripts reach Core through `CoreServices`. Everything a demo has lives in
 `Assets/_Project/Demos/<Name>/`: its scene, assets, scripts and tests, and a `DemoSetup` that
 gives its entry in `DemoCatalog.asset` (its scene and what it needs) and makes its starter scene.
 [ADDING_A_DEMO.md](ADDING_A_DEMO.md) explains how to make one for your own build, either by hand or

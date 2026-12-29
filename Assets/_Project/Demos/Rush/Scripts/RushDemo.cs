@@ -94,8 +94,6 @@ namespace CardboardXR.Demos.Rush
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
-            core.Placer.ObjectPrefab = null;
-            PinchRouter.Handler = this;
             if (core.Settings != null)
                 core.Settings.OpenChanged += OnSettingsOpenChanged;
             m_Best = PlayerPrefs.GetInt(k_BestKey, 0);
@@ -114,8 +112,6 @@ namespace CardboardXR.Demos.Rush
 
         public override void OnDemoExit(CoreServices core)
         {
-            if (ReferenceEquals(PinchRouter.Handler, this))
-                PinchRouter.Clear();
             if (core.Settings != null)
                 core.Settings.OpenChanged -= OnSettingsOpenChanged;
             // Out of the round first: the settings panel's Lobby can leave mid-round, and Update would
@@ -127,6 +123,9 @@ namespace CardboardXR.Demos.Rush
             if (m_RingMaterial != null)
                 Destroy(m_RingMaterial);
         }
+
+        // A window between rounds.
+        public override AppView View => m_State is State.Playing or State.Paused ? AppView.Immersive : AppView.Window;
 
         // During a round, pinches are part of hitting and click nothing, except on the Pause button.
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source) =>
@@ -409,6 +408,7 @@ namespace CardboardXR.Demos.Rush
                 ("Restart", M3Button.Variant.Tonal, "restart_alt", Restart),
                 ("Resume", M3Button.Variant.Filled, "play_arrow", Resume));
             m_PauseMenu.gameObject.SetActive(false);
+            m_PauseMenu.GetComponentInChildren<WindowBadge>(true).Closing = QuitRound;
         }
 
         // A Material dialog k_MenuDistance away: the surface container high, 28 dp corners, a headline
@@ -541,7 +541,11 @@ namespace CardboardXR.Demos.Rush
             m_CalloutUntil = Time.time + 0.5f;
         }
 
-        void PlaceMenu() => PlaceInFront(m_Menu);
+        void PlaceMenu()
+        {
+            M3Fade.Show(m_Menu.gameObject);
+            m_Core.Demos.PlaceWindow(m_Menu);
+        }
 
         // Ahead of the head, a little below the eyes, turned to face it.
         void PlaceInFront(RectTransform panel)

@@ -8,7 +8,7 @@ namespace CardboardXR.Demos.MyRoom
 {
     // The user's own room in VR, from the shape saved when they scanned it, at its real size. Once the room is recognized
     // the virtual walls and furniture stand on the real ones, so it can be walked around in. Elsewhere it's only to
-    // look at, and says so, since the real walls are then somewhere else. Every scan is listed, to look at, rename or delete. Logs [MyRoom].
+    // look at, and says so, since the real walls are then somewhere else. It's a window until Walk in is pressed, which shows the room all around. Every scan is listed, to look at, rename or delete. Logs [MyRoom].
     public class MyRoomDemo : Demo
     {
         const float k_Distance = 1.5f;
@@ -23,6 +23,8 @@ namespace CardboardXR.Demos.MyRoom
         }
 
         CoreServices m_Core;
+        bool m_IsInside;
+        M3Button m_Walk;
         RectTransform m_Panel;
         TMP_Text m_Status;
         M3Button m_Scan;
@@ -34,10 +36,23 @@ namespace CardboardXR.Demos.MyRoom
         string m_Deleting;
         float m_DeleteUntil;
 
+        public override AppView View => m_IsInside ? AppView.Immersive : AppView.Window;
+
+        // Into the room, or back to the windows.
+        void Walk(bool inside)
+        {
+            if (m_IsInside == inside)
+                return;
+            SetCompare(false);
+            m_IsInside = inside;
+            m_Core.RoomMesh.ShowRoom = inside;
+            m_Walk.Text = inside ? "Back to my windows" : "Walk in";
+            Debug.Log($"[MyRoom] {(inside ? "Walked in" : "Back to the windows")}");
+        }
+
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
-            core.RoomMesh.ShowRoom = true;
             BuildPanel();
             UpdatePanel();
             Debug.Log($"[MyRoom] Ready, {(core.Room.MeshId != null ? "with" : "without")} a scanned shape");
@@ -47,6 +62,7 @@ namespace CardboardXR.Demos.MyRoom
         {
             core.RoomScan.Cancel();
             SetCompare(false);
+            m_IsInside = false;
             core.RoomMesh.ShowRoom = false;
             core.RoomMesh.Viewed = null;
         }
@@ -71,7 +87,8 @@ namespace CardboardXR.Demos.MyRoom
             // Only where the user is can be lined up, or compared once it has been.
             var linedUp = m_Core.RoomMesh.IsLinedUp;
             m_LineUp.Interactable = room.MeshId != null && room.State != RoomState.Looking;
-            m_Compare.Interactable = linedUp;
+            m_Compare.Interactable = linedUp && m_IsInside;
+            m_Walk.Interactable = m_IsInside || m_Core.RoomMesh.Viewed != null || room.MeshId != null;
             if (!linedUp)
                 SetCompare(false);
             var label = !room.HasRoom ? "Scan my room" : room.State == RoomState.Recognized ? "Scan again" : "Scan another room";
@@ -164,30 +181,34 @@ namespace CardboardXR.Demos.MyRoom
 
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("My Room Panel", transform, new Vector2(480f, 424f), k_Distance);
-            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 156f), new Vector2(432f, 88f));
+            m_Panel = WorldUi.Panel("My Room Panel", transform, new Vector2(480f, 486f), k_Distance);
+            // The rows are laid out around this far above the middle.
+            const float up = 31f;
+            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 156f + up), new Vector2(432f, 88f));
             for (var i = 0; i < k_Rows; i++)
             {
                 var row = new Row();
                 var group = WorldUi.CreateGroup($"Room {i + 1}", m_Panel);
-                var y = 80f - 56f * i;
+                var y = 80f + up - 56f * i;
                 row.Group = group.gameObject;
                 row.Show = M3.Button("Show", group, "", M3Button.Variant.Tonal, new Vector2(-60f, y), () => Show(row), "home", 312f);
                 M3.IconButton("Rename", group, "edit", M3Button.Variant.Tonal, new Vector2(132f, y), () => m_Core.Room.Rename(row.Id));
                 M3.IconButton("Delete", group, "delete", M3Button.Variant.Tonal, new Vector2(192f, y), () => Delete(row));
                 m_Rows[i] = row;
             }
-            m_LineUp = M3.Button("Line up", m_Panel, "Line up", M3Button.Variant.Tonal, new Vector2(-116f, -98f), m_Core.Room.LookAgain, "my_location", 200f);
-            m_Compare = M3.Button("Compare", m_Panel, "Compare", M3Button.Variant.Tonal, new Vector2(116f, -98f),
+            m_LineUp = M3.Button("Line up", m_Panel, "Line up", M3Button.Variant.Tonal, new Vector2(-116f, -98f + up), m_Core.Room.LookAgain, "my_location", 200f);
+            m_Compare = M3.Button("Compare", m_Panel, "Compare", M3Button.Variant.Tonal, new Vector2(116f, -98f + up),
                 () => SetCompare(!m_Core.RoomMesh.Compare), "visibility", 200f);
-            m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Filled, new Vector2(-88f, -160f), OpenScan, "radar", 256f);
-            m_More = M3.Button("More", m_Panel, "More", M3Button.Variant.Tonal, new Vector2(140f, -160f), () => m_Page++, "chevron_right", 152f);
-            WorldUi.PlaceInFront(m_Panel, m_Core.Head, k_Distance, -12f);
+            m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Tonal, new Vector2(-88f, -160f + up), OpenScan, "radar", 256f);
+            m_More = M3.Button("More", m_Panel, "More", M3Button.Variant.Tonal, new Vector2(140f, -160f + up), () => m_Page++, "chevron_right", 152f);
+            m_Walk = M3.Button("Walk in", m_Panel, "Walk in", M3Button.Variant.Filled, new Vector2(0f, -222f + up), () => Walk(!m_IsInside), "home", 432f);
         }
 
         void OpenScan()
         {
-            SetCompare(false);
+            Walk(false);
+            // The scan switches passthrough for itself, from what's on once the windows are back.
+            m_Core.Demos.UpdateView();
             m_Core.RoomScan.Open(inViewer: true);
         }
     }

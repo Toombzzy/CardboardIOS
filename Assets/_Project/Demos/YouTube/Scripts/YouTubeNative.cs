@@ -30,6 +30,8 @@ namespace CardboardXR.Demos.YouTube
         public float sharpness;
         // In milliseconds.
         public float prediction;
+        // Whether the room is showing now, to start with it around the video too.
+        public bool room;
 
         // viewer is as adjusted by the user (StereoRig.Viewer).
         public static YouTubeSettings For(ViewerParams viewer, Vector2 screen, bool mono)
@@ -90,6 +92,8 @@ namespace CardboardXR.Demos.YouTube
         public static void Button(string name) => CardboardXR_YouTubeButton(name);
         public static bool WantsCamera() => CardboardXR_YouTubeWantsCamera() != 0;
         public static void Camera(int state) => CardboardXR_YouTubeCamera(state);
+        // Whether what the player draws is where the head points, rather than the room around it.
+        public static bool HasGaze() => CardboardXR_YouTubeHasGaze() != 0;
         public static string TakeProblem() => CardboardXR_YouTubeTakeProblem() ?? "";
         public static string TakePlaying() => CardboardXR_YouTubeTakePlaying() ?? "";
         public static string TakeNote() => CardboardXR_YouTubeTakeNote() ?? "";
@@ -122,6 +126,7 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeButton(string name);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeWantsCamera();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeCamera(int state);
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeHasGaze();
         [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeProblem();
         [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakePlaying();
         [DllImport("__Internal")] static extern string CardboardXR_YouTubeTakeNote();
@@ -148,6 +153,7 @@ namespace CardboardXR.Demos.YouTube
         public static int State() => 0;
         public static void Hand(float[] fingers, bool pinching) { }
         public static void Place(float[] place, int era, double seconds) { }
+        public static bool HasGaze() => false;
         public static void Screen(float[] at) { }
         public static void Pinch() { }
         public static void Button(string name) { }

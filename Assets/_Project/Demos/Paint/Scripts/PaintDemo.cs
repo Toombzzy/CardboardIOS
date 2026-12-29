@@ -8,7 +8,7 @@ namespace CardboardXR.Demos.Paint
 {
     // Paint in the air with your hand, like Tilt Brush. Pinch anywhere to paint: the stroke follows
     // the point between your thumb and index fingertip for as long as the pinch lasts. A small ball
-    // there shows the brush's color and size before you start. The tool panel, floating to your left,
+    // there shows the brush's color and size before you start. The tool panel, a window among the others,
     // picks the color, brush (Ink, Tube, Glow) and size, and has Undo, Reset (press twice), the room
     // (VR or passthrough); look at it and pinch. The lobby is on the settings panel. A pinch looking at the
     // panel clicks rather than paints, so Core's own panel is hidden: a stroke drawn in front of it
@@ -33,11 +33,6 @@ namespace CardboardXR.Demos.Paint
         static readonly int k_BaseColor = Shader.PropertyToID("_BaseColor");
         // Glow strokes are drawn a little wider, since their edges fade.
         const float k_GlowWidthScale = 1.6f;
-        // The panel comes back to the left of the head after it's been more than this far from the
-        // way the head faces, in degrees, for k_ReturnSeconds.
-        const float k_PanelYaw = -40f;
-        const float k_PanelAwayDegrees = 100f;
-        const float k_ReturnSeconds = 1.5f;
         const float k_PanelDistance = 1.1f;
         const float k_ResetConfirmSeconds = 3f;
         // The brush tip moving farther than this in one frame is the tracker's estimate jumping (most
@@ -82,7 +77,6 @@ namespace CardboardXR.Demos.Paint
         readonly List<M3Button> m_Swatches = new();
         M3Button[] m_BrushButtons;
         M3Button[] m_SizeButtons;
-        float m_AwayFor;
         float m_ResetArmedUntil = float.NegativeInfinity;
 
         // In a scanned room, the scan holds them in place.
@@ -99,26 +93,37 @@ namespace CardboardXR.Demos.Paint
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
-            core.Placer.ObjectPrefab = null;
-            PinchRouter.Handler = this;
             m_StrokesRoot = new GameObject("Paint Strokes").transform;
             // In the room's space, which the XR Origin is.
             m_StrokesRoot.SetParent(core.Boundary.transform, false);
             m_Hold.Release();
             BuildCursor();
             BuildPanel();
-            PlacePanel();
             UpdatePanel();
             Debug.Log("[Paint] Ready: pinch in the air to paint");
         }
 
         public override void OnDemoExit(CoreServices core)
         {
-            if (ReferenceEquals(PinchRouter.Handler, this))
-                PinchRouter.Clear();
+            FinishStroke("");
             Debug.Log($"[Paint] Leaving with {m_Strokes.Count} strokes");
             if (m_StrokesRoot != null)
                 Destroy(m_StrokesRoot.gameObject);
+        }
+
+        // The room holds the strokes every frame, in use or not.
+        public override float BackgroundSeconds => 0f;
+
+        public override void OnUseChanged(bool inUse)
+        {
+            if (!inUse)
+                FinishStroke(", ended by another app");
+        }
+
+        public override void OnHidden(bool hidden)
+        {
+            if (m_StrokesRoot != null)
+                m_StrokesRoot.gameObject.SetActive(!hidden);
         }
 
         // A pinch looking at a panel clicks; any other pinch paints.
@@ -172,7 +177,7 @@ namespace CardboardXR.Demos.Paint
             if (m_Core == null)
                 return;
             var tracker = m_Core.HandTracker;
-            var tracking = tracker != null && tracker.isActiveAndEnabled && tracker.IsTracking;
+            var tracking = IsInUse && tracker != null && tracker.isActiveAndEnabled && tracker.IsTracking;
             if (tracking && !m_WasTracking)
                 m_Smoothing.Reset();
             m_WasTracking = tracking;
@@ -199,7 +204,6 @@ namespace CardboardXR.Demos.Paint
                 m_Cursor.localScale = Vector3.one * Mathf.Max(Width, 0.008f);
             }
 
-            UpdatePanelPlacement();
             if (m_Reset != null && Time.unscaledTime > m_ResetArmedUntil && m_Reset.Text != "Reset")
                 m_Reset.Text = "Reset";
         }
@@ -318,29 +322,5 @@ namespace CardboardXR.Demos.Paint
             m_CursorRenderer.SetPropertyBlock(m_CursorBlock);
         }
 
-
-        // To the left of where the head faces, a little below the eyes, turned to face it.
-        void PlacePanel()
-        {
-            var head = m_Core.Head;
-            var flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
-            var yaw = flat.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(flat.normalized) : Quaternion.identity;
-            var position = head.position + yaw * Quaternion.Euler(8f, k_PanelYaw, 0f) * Vector3.forward * k_PanelDistance;
-            m_Panel.SetPositionAndRotation(position, Quaternion.LookRotation(position - head.position, Vector3.up));
-            m_AwayFor = 0f;
-        }
-
-        // Brings the panel back beside the head once the user has turned well away from it for a while.
-        void UpdatePanelPlacement()
-        {
-            var head = m_Core.Head;
-            var toPanel = Vector3.ProjectOnPlane(m_Panel.position - head.position, Vector3.up);
-            var facing = Vector3.ProjectOnPlane(head.forward, Vector3.up);
-            if (toPanel.sqrMagnitude < 1e-4f || facing.sqrMagnitude < 1e-4f)
-                return;
-            m_AwayFor = Vector3.Angle(toPanel, facing) > k_PanelAwayDegrees ? m_AwayFor + Time.unscaledDeltaTime : 0f;
-            if (m_AwayFor >= k_ReturnSeconds && m_Current == null)
-                PlacePanel();
-        }
     }
 }

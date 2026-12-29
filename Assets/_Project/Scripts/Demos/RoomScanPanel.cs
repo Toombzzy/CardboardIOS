@@ -66,10 +66,11 @@ namespace CardboardXR.Demos
         void Build()
         {
             var scan = m_Core.RoomScan;
-            m_Panel = WorldUi.Panel("Room Scan Panel", null, k_Size, k_Distance);
+            m_Panel = WorldUi.Panel("Room Scan Panel", transform, k_Size, k_Distance);
             m_Panel.gameObject.SetActive(false);
             m_Grab = m_Panel.GetComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
+            m_Panel.GetComponentInChildren<WindowBadge>().Closing = scan.Cancel;
             m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 36f), new Vector2(432f, 80f));
             var choose = WorldUi.CreateGroup("Choose", m_Panel);
             M3.Button("Close", choose, "Close", M3Button.Variant.Tonal, new Vector2(-160f, -48f), scan.Cancel, "close", 124f);

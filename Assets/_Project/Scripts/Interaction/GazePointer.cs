@@ -87,6 +87,9 @@ namespace CardboardXR.Interaction
 
         public GazeReticle Reticle => m_Reticle;
 
+        // Whether something drawn over Unity's picture is where the head points, so nothing here is.
+        public System.Func<bool> IsCovered { get; set; }
+
         // A ray to point with instead of the head's forward line.
         public Ray? RayOverride { get; set; }
 
@@ -110,7 +113,8 @@ namespace CardboardXR.Interaction
         public void UpdateGaze()
         {
             var ray = RayOverride ?? new Ray(transform.position, transform.forward);
-            var found = Raycast(ray, out var result);
+            RaycastResult result = default;
+            var found = !(IsCovered != null && IsCovered()) && Raycast(ray, out result);
             SetTarget(found ? result.gameObject : null, result);
             TargetDistance = found ? result.distance : m_MaxDistance;
             if (m_Reticle == null)

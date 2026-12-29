@@ -1,15 +1,61 @@
+using CardboardXR.UI;
 using UnityEngine;
 
 namespace CardboardXR.Demos
 {
+    // How much of the view an app takes.
+    public enum AppView
+    {
+        // Its window, among the other apps'.
+        Window,
+        // All of it, drawing or switching what it needs itself. The other windows are hidden.
+        Alone,
+        // All of it, with its DemoRequirements in full, such as passthrough off. The other windows are hidden.
+        Immersive,
+    }
+
     // The root of a demo scene. DemoManager calls OnDemoEnter once the scene has loaded and Core has
     // switched to what the demo needs, and OnDemoExit before unloading it, while Core is still as
     // the demo left it. Subclass it for each demo; anything a demo changed in Core that DemoManager
     // doesn't put back (see DemoRequirements) is the demo's to put back in OnDemoExit.
+    //   Several can be open, each with a window (WorldUi.Panel). One is in use, and gets the pinches if it's an IPinchHandler; the
+    // others' Update only runs every BackgroundSeconds. A demo without a class of its own gets a window with its name and
+    // description, and places cubes.
     public class Demo : MonoBehaviour
     {
-        public virtual void OnDemoEnter(CoreServices core) { }
+        // Set by DemoManager.
+        public bool IsInUse { get; internal set; }
+
+        // What a pinch on a real surface places while this is in use, or null.
+        public GameObject ObjectPrefab { get; protected set; }
+
+        public virtual AppView View => AppView.Window;
+
+        // How often it updates while another app is in use, in seconds; 0 for every frame.
+        public virtual float BackgroundSeconds => 1f;
+
+        // Whether it draws over everything Unity does, so what isn't on another window is for it, and whether the gaze is
+        // on something it draws there.
+        public virtual bool IsOnTop => false;
+        public virtual bool HasGaze => false;
+
+        public virtual void OnDemoEnter(CoreServices core)
+        {
+            ObjectPrefab = core.Demos.DefaultObject;
+            var entry = core.Demos.Opening;
+            var panel = WorldUi.Panel($"{entry.Title} Window", transform, new Vector2(400f, 176f), M3Theme.k_PanelDistance);
+            M3.Text("Title", panel, entry.Title, M3Theme.Type.TitleLarge, new Vector2(0f, 54f), new Vector2(352f, 30f));
+            M3.Text("Body", panel, "Look at the floor or a table and pinch to put a cube there.", M3Theme.Type.BodyMedium, new Vector2(0f, 12f),
+                new Vector2(352f, 44f), M3Theme.OnSurfaceVariant);
+            M3.Button("Clear", panel, "Clear", M3Button.Variant.Tonal, new Vector2(0f, -48f), () => core.Demos.RemoveObjects(this), "delete");
+        }
 
         public virtual void OnDemoExit(CoreServices core) { }
+
+        // It came into use, or another app did.
+        public virtual void OnUseChanged(bool inUse) { }
+
+        // Another app took all of the view, or gave it back: windows hide by themselves, anything else is the demo's to hide.
+        public virtual void OnHidden(bool hidden) { }
     }
 }
