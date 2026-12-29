@@ -263,6 +263,9 @@ namespace CardboardXR.Stereo
             "How long your hand is ignored when 6DoF or a room scan starts, to find surfaces sooner", 0f, 6f, 0.5f, () => 0f,
             v => v < 0.25f ? "None" : Number(v, "0.#") + " s");
 
+        public static readonly VisionSetting HandJoints = Toggle(VisionPage.Controls, "handJoints", "Show hand joints",
+            "Draws your tracked hand's joints and bones, with 6DoF on", true);
+
         // Room, with how steady the view has been below them (VisionPanel).
         public static readonly VisionSetting SteadyStill = Toggle(VisionPage.Room, "steadyStill", "Steady when still",
             "With 6DoF on, holds the view while your head is still. Moving always shows in full", true);

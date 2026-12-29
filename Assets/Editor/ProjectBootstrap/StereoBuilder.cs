@@ -640,6 +640,13 @@ namespace ProjectBootstrap
             serializedRay.FindProperty("m_Material").objectReferenceValue = CreateMaterial("Hand Ray", unlit, Color.white, null);
             serializedRay.ApplyModifiedPropertiesWithoutUndo();
 
+            // The tracked hand's joints and bones.
+            var joints = new SerializedObject(new GameObject("Hand Joints").AddComponent<HandJointsView>());
+            joints.FindProperty("m_Tracker").objectReferenceValue = tracker;
+            joints.FindProperty("m_Feed").objectReferenceValue = feed;
+            joints.FindProperty("m_Material").objectReferenceValue = CreateMaterial("Hand Joint", unlit, Color.white, null);
+            joints.ApplyModifiedPropertiesWithoutUndo();
+
             // The "pinchStudy" launch option's prompted run for tuning pinch detection.
             var study = origin.AddComponent<PinchStudy>();
             var serializedStudy = new SerializedObject(study);
