@@ -58,6 +58,10 @@ namespace CardboardXR.Hands
         int m_LastSighting;
         int m_AgreedPinches;
         readonly HandTurnGate m_Turn = new();
+        // The hand's pose by all of its fingers, whether a pinch was held back by it, to log it once, and how many it started sooner.
+        readonly HandPose m_Pose = new();
+        bool m_LoggedPose;
+        int m_PosePinches;
         // A pinch only ends on k_OpenResults tracker results in a row that read the fingers open, with
         // the hand at least k_EdgeMargin of the image from its edge: telling letting go from the hand
         // leaving the camera's view, where most losses happen (0-10% from the edge in the logs; false
@@ -180,6 +184,7 @@ namespace CardboardXR.Hands
                 }
                 m_Vote.Reset();
                 m_Turn.Reset();
+                m_Pose.Reset();
                 return;
             }
             m_LostSince = -1f;
@@ -189,6 +194,7 @@ namespace CardboardXR.Hands
                 m_LastResult = m_Tracker.ResultCount;
                 UpdateSide();
                 m_Side = HandTurnGate.Side(m_Tracker.ImageLandmarks);
+                m_Pose.Read(m_Tracker.ImageLandmarks);
                 m_Turn.Update(m_Side, Time.unscaledTime);
             }
             if (m_Tracker.SightingCount != m_LastSighting)
@@ -220,6 +226,9 @@ namespace CardboardXR.Hands
         //
         // On iOS, Apple's hand model has a say as well (PinchVote): the two agreeing starts or ends a pinch
         // on the first image, and while MediaPipe's has lost the hand it can only end one.
+        //
+        // So does the hand's whole pose (HandPose): it agrees to a pinch as Apple's does, and one the shape alone reads in a
+        // thumbs up or an open palm isn't one.
         void UpdatePinch()
         {
             var now = Time.unscaledTime;
@@ -237,6 +246,7 @@ namespace CardboardXR.Hands
             }
             var newResult = m_Tracker.ResultCount != m_PinchResult;
             m_PinchResult = m_Tracker.ResultCount;
+            var looksPinched = m_Pose.Pinch > HandPose.k_Sure;
             if (!m_Pinch.IsPinched)
             {
                 m_OpenResults = 0;
@@ -246,7 +256,7 @@ namespace CardboardXR.Hands
                         return;
                     var closes = m_Tracker.PinchRatio < PinchGap.CloseRatio && !m_Turn.IsTurning && Mathf.Abs(m_Side) > k_MinSide;
                     m_CloseResults = closes ? m_CloseResults + 1 : 0;
-                    if (m_CloseResults < k_CloseResults && !(closes && m_Vote.Closed(now, closeRatio)))
+                    if (m_CloseResults < k_CloseResults && !(closes && (looksPinched || m_Vote.Closed(now, closeRatio))))
                         return;
                     m_CloseResults = 0;
                     Debug.Log($"[Hands] Pinched by the image, {m_Tracker.PinchRatio:F2} of the palm's width; the 3D shape had collapsed");
@@ -261,6 +271,14 @@ namespace CardboardXR.Hands
                     if (!m_LoggedTurn)
                         Debug.Log($"[Hands] Fingertips {m_Tracker.PinchDistance * 100f:F1} cm apart while the hand turned over; not a pinch");
                     m_LoggedTurn = true;
+                }
+                else if (wouldClose && m_Pose.Denies(m_Tracker.PinchRatio, closeRatio))
+                {
+                    if (!m_LoggedPose)
+                        Debug.Log($"[Hands] Not a pinch but {(m_Pose.Thumb > m_Pose.OpenPalm ? "a thumbs up" : "an open palm")}, though the 3D shape " +
+                                  $"has the fingertips {m_Tracker.PinchDistance * 100f:F1} cm apart");
+                    m_LoggedPose = true;
+                    return;
                 }
                 else if (wouldClose && m_Vote.HoldsOff(now))
                 {
@@ -279,10 +297,12 @@ namespace CardboardXR.Hands
                         m_Vote.Settle();
                     }
                     else if (canStart && m_Tracker.PinchRatio < closeRatio && m_Tracker.PinchDistance < m_OpenDistance &&
-                             m_Vote.Closed(now, closeRatio))
+                             (looksPinched || m_Vote.Closed(now, closeRatio)))
                     {
-                        // Both models' images show a pinch.
+                        // Two models' images show a pinch, or one's does and the whole hand looks it.
                         m_AgreedPinches++;
+                        if (looksPinched)
+                            m_PosePinches++;
                         m_ImagePinch.Start();
                         m_Pinch.Update(0f);
                     }
@@ -296,6 +316,8 @@ namespace CardboardXR.Hands
                 }
                 if (!m_Turn.IsTurning)
                     m_LoggedTurn = false;
+                if (!wouldClose)
+                    m_LoggedPose = false;
                 return;
             }
 
@@ -329,14 +351,14 @@ namespace CardboardXR.Hands
                 m_OpenResults = 0;
                 return;
             }
-            // Nor while Apple's model still plainly sees it.
-            if (m_Vote.HoldsOn(now, closeRatio))
+            // Nor while Apple's model still plainly sees it, or the hand looks it with the fingertips together in the image.
+            if (looksPinched && m_Tracker.PinchRatio < closeRatio || m_Vote.HoldsOn(now, closeRatio))
             {
                 m_OpenResults = 0;
                 return;
             }
             // And only once it lasts, since a single result can be a glitch, or both models agree.
-            if (++m_OpenResults < k_OpenResults && !m_Vote.Open(now, m_OpenRatio))
+            if (++m_OpenResults < k_OpenResults && !(m_Pose.OpenPalm > HandPose.k_Sure) && !m_Vote.Open(now, m_OpenRatio))
                 return;
             if (!m_Tracker.ShapeFits)
                 Debug.Log($"[Hands] Fingers opened to {m_Tracker.PinchRatio:F2} of the palm's width; ending the pinch, " +
@@ -446,8 +468,9 @@ namespace CardboardXR.Hands
             else
                 status += "; no XRHandDevice";
             status += $"; {m_IgnoredOpens} frames the image read open fingers while the 3D shape held the pinch; " +
-                      $"{m_AgreedPinches} pinches started by both models' images";
-            m_AgreedPinches = 0;
+                      $"{m_AgreedPinches} pinches started by two witnesses to the image, {m_PosePinches} of them by the hand's pose; " +
+                      $"pose: open {m_Pose.OpenPalm:F2}, pinch {m_Pose.Pinch:F2}, thumb {m_Pose.Thumb:F2}";
+            m_AgreedPinches = m_PosePinches = 0;
             Debug.Log(status);
             m_EarlyUpdates = m_BeforeRenderUpdates = m_IgnoredOpens = 0;
         }

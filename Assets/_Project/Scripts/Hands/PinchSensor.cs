@@ -87,6 +87,7 @@ namespace CardboardXR.Hands
         float m_LastFrameTime;
 
         readonly PinchRule m_Rule = new();
+        readonly HandPose m_Pose = new();
         readonly HandTurnGate m_Turn = new();
         readonly HandGrace m_Grace = new();
         HandRegion? m_Region;
@@ -364,6 +365,12 @@ namespace CardboardXR.Hands
                 Debug.Log($"[Pinch] Fingertips {ratio:F2} palm widths apart while the hand turned over; not a pinch");
                 ratio = closeRatio;
             }
+            // Nor from a thumbs up or an open palm, whose fingertips only the 3D shape has together (HandPose).
+            m_Pose.Read(m_ImageLandmarks);
+            var inImage = Vector2.Distance(m_ImageLandmarks[HandGeometry.ThumbTip], m_ImageLandmarks[HandGeometry.IndexTip]) /
+                          Mathf.Max(1f, HandGeometry.PalmSpan(m_ImageLandmarks));
+            if (!m_Rule.IsPinched && ratio < closeRatio && m_Pose.Denies(inImage, closeRatio))
+                ratio = closeRatio;
             var change = m_Rule.Update(true, ratio, closeRatio);
             if (change == PinchRule.Change.Closed)
             {

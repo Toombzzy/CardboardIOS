@@ -76,6 +76,9 @@ cooled phone, the Cube Sandbox reached iOS's "fair" thermal state in about 3½ m
 already warm from testing reached "serious" in about 70 s. The `[Thermal]` log lines time each
 change, and say when a run didn't start cold.
 
+These numbers are from before the landmark model moved to the Neural Engine, which hasn't been measured on the phone
+yet: compare the `[Hands] Landmarker on the Neural Engine` and `[Frames]` log lines with a run with `handCpu 1`.
+
 ## Pixel 9 Pro
 
 ### The display drops to 60 Hz while the camera runs

@@ -31,7 +31,9 @@ namespace CardboardXR.Hands
     // model setting is off. MediaPipe's still places the hand and gives its shape. Apple's finds it
     // without the palm detector, says where to look when MediaPipe's loses it, keeps it meanwhile, and,
     // since its answers come sooner, moves the hand on from MediaPipe's image to its own newer one
-    // (RefreshMotion), which leaves less to predict. StepEasing then spreads out each correction. The
+    // (RefreshMotion), which leaves less to predict. StepEasing then spreads out each correction. While
+    // only Apple's still sees the hand, its fingers follow Apple's joints too (FollowFingers). On iOS the
+    // landmarker itself runs on the Neural Engine (HandLandmarkerCoreMl), and on the CPU only if that fails. The
     // "handAxes" launch option (1 to 8) overrides how the camera image's axes lie on the screen.
     [DefaultExecutionOrder(-120)]
     public class HandTracker : MonoBehaviour
@@ -119,6 +121,10 @@ namespace CardboardXR.Hands
         // core busy, which held up the view and everything else, and heated the phone.
         const float k_SightedTrackInterval = 0.025f;
         const float k_NearPinch = 1f;
+        // How much of each of Apple's images goes into the fingers while only its model sees the hand, and how far
+        // from the palm's middle a joint can be, in meters.
+        const float k_FingerRate = 0.5f;
+        const float k_MaxFingerReach = 0.2f;
         // A failure of the models is tried again this many times, a second apart.
         const int k_MaxRestarts = 5;
         // How old a sighting can be, in seconds, and still say where the hand is.
@@ -261,6 +267,12 @@ namespace CardboardXR.Hands
         readonly HandRecovery m_Recovery = new();
         // Apple's model, what it has seen of the followed hand, and when it last saw it.
         readonly HandVision m_Vision = new();
+        // MediaPipe's landmarker on the Neural Engine, and how many images it took and for how long.
+        readonly HandLandmarkerCoreMl m_CoreMl = new();
+        int m_CoreMlRuns;
+        double m_CoreMlMs;
+        readonly Vector3[] m_SeenJoints = new Vector3[HandGeometry.JointCount];
+        readonly bool[] m_IsSeen = new bool[HandGeometry.JointCount];
         readonly HandSightings m_Sightings = new();
         readonly List<HandSighting> m_Seen = new();
         readonly Vector2[] m_SightedPoints = new Vector2[HandGeometry.JointCount];
@@ -541,7 +553,43 @@ namespace CardboardXR.Hands
             if (!IsTracking)
                 return;
             RefreshMotion();
+            if (OnlySighted)
+                FollowFingers();
             EaseCorrection();
+        }
+
+        // Bends the fingers as Apple's model sees them, while MediaPipe's has lost the hand: they once kept the shape
+        // they last had. Its joints are only in the image, so each keeps the depth it had.
+        void FollowFingers()
+        {
+            var latest = m_Sightings.Latest;
+            if (!latest.HasPalm || !TryFindPose(latest.TimeNs, out var pose))
+                return;
+            latest.ToPixels(m_ImageWidth, m_ImageHeight, m_SightedPoints);
+            for (var i = 0; i < HandGeometry.JointCount; i++)
+            {
+                m_IsSeen[i] = latest.Joints[i].z >= HandSighting.k_MinConfidence;
+                if (!m_IsSeen[i])
+                    continue;
+                var depth = DepthOf(transform.InverseTransformPoint(m_ResultJoints[i] + m_Moved), pose);
+                m_SeenJoints[i] = transform.TransformPoint(InSession(m_SightedPoints[i], depth, pose));
+            }
+            BendFingers(m_ResultJoints, m_SeenJoints, m_IsSeen, k_FingerRate, k_MaxFingerReach);
+        }
+
+        // Moves each joint seen toward where it was seen, both from their own palm's middle, since the two models
+        // put the palm in slightly different places. The palm itself stays. Public, for testing.
+        public static void BendFingers(Vector3[] joints, Vector3[] seen, bool[] isSeen, float rate, float maxReach)
+        {
+            var palm = PalmCentre(joints);
+            var seenPalm = PalmCentre(seen);
+            for (var i = 0; i < joints.Length; i++)
+            {
+                var place = seen[i] - seenPalm;
+                if (!isSeen[i] || Array.IndexOf(HandGeometry.Palm, i) >= 0 || !(place.magnitude <= maxReach))
+                    continue;
+                joints[i] = palm + Vector3.Lerp(joints[i] - palm, place, rate);
+            }
         }
 
         void ForgetSightings()
@@ -875,6 +923,7 @@ namespace CardboardXR.Hands
                       $"detector at most {1f / m_SearchInterval:F0}/s while no hand");
             m_DetectorWorker = new Worker(detector, BackendType.CPU);
             m_LandmarkerWorker = new Worker(landmarker, BackendType.CPU);
+            m_CoreMl.Load();
             m_DetectorInput = new Tensor<float>(new TensorShape(1, PalmDecoder.InputSize, PalmDecoder.InputSize, 3));
             m_LandmarkerInput = new Tensor<float>(new TensorShape(1, k_LandmarkerSize, k_LandmarkerSize, 3));
             m_DetectorPixels = new float[PalmDecoder.InputSize * PalmDecoder.InputSize * 3];
@@ -979,23 +1028,37 @@ namespace CardboardXR.Hands
             var region = MoveRegion(m_Region.Value, imageNs);
             if (m_Grace.Following)
                 m_Tries++;
-            var rest = IsSighted && !m_Missed && PinchRatio > k_NearPinch ? k_SightedTrackInterval : 0f;
+            // On the Neural Engine it leaves the cores alone, so it needn't rest until the phone is hot.
+            var rest = IsSighted && !m_Missed && PinchRatio > k_NearPinch && (m_Hot || !m_CoreMl.IsReady) ? k_SightedTrackInterval : 0f;
             m_NextTrack = Time.unscaledTime + Mathf.Max(m_TrackInterval, rest);
             stopwatch.Restart();
             ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
             m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
             stopwatch.Restart();
-            m_LandmarkerInput.Upload(m_LandmarkerPixels);
-            m_LandmarkerWorker.Schedule(m_LandmarkerInput);
-            using (var landmarks = await (m_LandmarkerWorker.PeekOutput(m_LandmarksIndex) as Tensor<float>).ReadbackAndCloneAsync())
-                CopyTo(landmarks, m_LandmarkValues);
             float presence, handedness;
-            using (var output = (m_LandmarkerWorker.PeekOutput(m_PresenceIndex) as Tensor<float>).ReadbackAndClone())
-                presence = output[0];
-            using (var output = (m_LandmarkerWorker.PeekOutput(m_HandednessIndex) as Tensor<float>).ReadbackAndClone())
-                handedness = output[0];
-            using (var metric = (m_LandmarkerWorker.PeekOutput(m_MetricIndex) as Tensor<float>).ReadbackAndClone())
-                CopyTo(metric, m_MetricValues);
+            if (m_CoreMl.IsReady && await m_CoreMl.Look(m_LandmarkerPixels, m_LandmarkValues, m_MetricValues))
+            {
+                presence = m_CoreMl.Presence;
+                handedness = m_CoreMl.Handedness;
+                m_CoreMlRuns++;
+                m_CoreMlMs += m_CoreMl.Milliseconds;
+            }
+            else
+            {
+                // Disabled while it waited.
+                if (!m_Running)
+                    return true;
+                m_LandmarkerInput.Upload(m_LandmarkerPixels);
+                m_LandmarkerWorker.Schedule(m_LandmarkerInput);
+                using (var landmarks = await (m_LandmarkerWorker.PeekOutput(m_LandmarksIndex) as Tensor<float>).ReadbackAndCloneAsync())
+                    CopyTo(landmarks, m_LandmarkValues);
+                using (var output = (m_LandmarkerWorker.PeekOutput(m_PresenceIndex) as Tensor<float>).ReadbackAndClone())
+                    presence = output[0];
+                using (var output = (m_LandmarkerWorker.PeekOutput(m_HandednessIndex) as Tensor<float>).ReadbackAndClone())
+                    handedness = output[0];
+                using (var metric = (m_LandmarkerWorker.PeekOutput(m_MetricIndex) as Tensor<float>).ReadbackAndClone())
+                    CopyTo(metric, m_MetricValues);
+            }
             m_LandmarkMs += stopwatch.Elapsed.TotalMilliseconds;
             if (!m_Running)
                 return true;
@@ -1414,6 +1477,8 @@ namespace CardboardXR.Hands
                           $"{HandVision.Failures} failed; {m_Seeds} regions from it; found the followed hand in " +
                           $"{m_Looks - m_LooksWithout} of {m_Looks}, MediaPipe's in {m_Tries - m_Misses} of {m_Tries}; the shown hand's " +
                           $"image was {m_BehindSum * 1000 / Math.Max(1, m_Leads):F0} ms old{(m_Hot ? "; slowed, the phone is hot" : "")}");
+            if (m_CoreMlRuns > 0)
+                Debug.Log($"[Hands] Landmarker on the Neural Engine: {m_CoreMlRuns / seconds:F1} images/s, {m_CoreMlMs / m_CoreMlRuns:F1} ms each");
             if (m_Images > 0)
             {
                 var landmarkerRuns = Mathf.Max(1, m_Images - (m_Detections - (m_Images - m_Results - m_WithoutPose)));
@@ -1444,6 +1509,8 @@ namespace CardboardXR.Hands
             m_ResultAgeSum = m_LeadSum = 0;
             m_ResultAges = m_Leads = 0;
             m_SampleMs = m_DetectMs = m_LandmarkMs = m_LookMs = m_BehindSum = 0;
+            m_CoreMlRuns = 0;
+            m_CoreMlMs = 0;
             m_Tries = m_Misses = m_Looks = m_LooksWithout = m_Seeds = m_Answers = 0;
             m_PresenceSum = 0f;
             m_NearestHand = float.PositiveInfinity;

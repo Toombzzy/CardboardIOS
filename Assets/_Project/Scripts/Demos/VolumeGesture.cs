@@ -30,6 +30,8 @@ namespace CardboardXR.Demos
         static readonly Color k_Empty = new(0.3f, 0.32f, 0.34f, 0.9f);
 
         readonly ThumbVolume m_Thumb = new();
+        readonly HandPose m_Pose = new();
+        int m_PoseResult = -1;
         CoreServices m_Core;
         RectTransform m_Wheel;
         Image m_Ring;
@@ -52,7 +54,7 @@ namespace CardboardXR.Demos
             float? shown = null;
             if (PhoneVolume.Supported && VisionSettings.VolumeByThumb.On && tracker != null && tracker.isActiveAndEnabled && tracker.IsTracking &&
                 (m_Thumb.IsOn || !m_Core.HandRig.IsPinching))
-                shown = ThumbVolume.Read(tracker.Joints, eyes, m_Thumb.IsOn);
+                shown = ThumbVolume.Read(tracker.Joints, eyes, m_Thumb.IsOn || LooksLikeOne(tracker));
             var wasOn = m_Thumb.IsOn;
             if (m_Thumb.Update(shown, wasOn ? 0f : PhoneVolume.Level, Time.unscaledDeltaTime))
             {
@@ -80,6 +82,17 @@ namespace CardboardXR.Demos
             if (shown.HasValue && IsShown)
                 Place = Beside(tracker.Joints[9], eyes, m_Core.Head.rotation);
             Show();
+        }
+
+        // Whether the hand's whole pose is a thumbs up (HandPose), which then needn't be as exact.
+        bool LooksLikeOne(HandTracker tracker)
+        {
+            if (tracker.ResultCount != m_PoseResult)
+            {
+                m_PoseResult = tracker.ResultCount;
+                m_Pose.Read(tracker.ImageLandmarks);
+            }
+            return m_Pose.Thumb > HandPose.k_Sure;
         }
 
         // Beside a hand, as the user sees it. Public, for testing.

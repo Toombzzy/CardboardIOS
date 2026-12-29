@@ -77,6 +77,35 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void FingersFollowTheOtherModelAroundTheirOwnPalm()
+        {
+            var joints = new Vector3[HandGeometry.JointCount];
+            var seen = new Vector3[HandGeometry.JointCount];
+            var isSeen = new bool[HandGeometry.JointCount];
+            for (var i = 0; i < joints.Length; i++)
+            {
+                joints[i] = new Vector3(0f, 0.01f * i, 0.4f);
+                // The other model's hand sits elsewhere, which mustn't move this one.
+                seen[i] = joints[i] + new Vector3(0.05f, 0f, 0f);
+                isSeen[i] = true;
+            }
+            var before = (Vector3[])joints.Clone();
+            HandTracker.BendFingers(joints, seen, isSeen, 0.5f, 0.5f);
+            for (var i = 0; i < joints.Length; i++)
+                Assert.That((joints[i] - before[i]).magnitude, Is.LessThan(1e-5f), $"joint {i}, bent alike");
+
+            seen[HandGeometry.IndexTip].x += 0.04f;
+            seen[HandGeometry.ThumbTip].x += 0.04f;
+            isSeen[HandGeometry.ThumbTip] = false;
+            seen[20].x += 3f;
+            HandTracker.BendFingers(joints, seen, isSeen, 0.5f, 0.5f);
+            Assert.AreEqual(0.02f, joints[HandGeometry.IndexTip].x - before[HandGeometry.IndexTip].x, 1e-5f, "halfway there");
+            Assert.AreEqual(0f, joints[HandGeometry.ThumbTip].x, 1e-5f, "not seen");
+            Assert.AreEqual(0f, joints[20].x, 1e-5f, "too far to be a finger");
+            Assert.AreEqual(0f, joints[0].x, 1e-5f, "the palm stays");
+        }
+
+        [Test]
         public void SpeedIsTheLineThroughThePlaces()
         {
             var speed = new PalmSpeed();

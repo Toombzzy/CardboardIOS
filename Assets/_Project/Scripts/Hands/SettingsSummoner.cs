@@ -67,6 +67,9 @@ namespace CardboardXR.Hands
         static SettingsSummoner s_Instance;
 
         readonly PalmFacingState m_Palm = new();
+        readonly HandPose m_Pose = new();
+        // An open hand counts as facing the user this much more squarely: it's plainly held up to look at.
+        const float k_OpenHandHelps = 1.4f;
         readonly OneEuroFilter m_ButtonFilter = new(2f, 2f);
         bool m_ButtonShown;
 
@@ -88,6 +91,13 @@ namespace CardboardXR.Hands
 
         // Whether the panel is open, for PinchRouter: demos don't take pinches meanwhile.
         public static bool IsPanelOpen => s_Instance != null && s_Instance.IsOpen;
+
+        // What shows above the open panel, the app library or the settings menu, or null.
+        public RectTransform MenuShown => !IsOpen ? null
+            : m_AboveInstead != null && M3Fade.IsShown(m_AboveInstead.gameObject) ? m_AboveInstead
+            : m_Above != null && M3Fade.IsShown(m_Above.gameObject) ? m_Above : null;
+
+        public RectTransform Panel => m_Panel;
 
         // The panel opened (true) or closed (false). A demo can pause while it's open, as Orb Rush does.
         public event System.Action<bool> OpenChanged;
@@ -277,13 +287,16 @@ namespace CardboardXR.Hands
             }
         }
 
-        static bool TryFacing(System.Collections.Generic.IReadOnlyList<Vector2> landmarks, float rightScore, out float facing)
+        bool TryFacing(System.Collections.Generic.IReadOnlyList<Vector2> landmarks, float rightScore, out float facing)
         {
             facing = 0f;
             if (landmarks == null || landmarks.Count < 21)
                 return false;
             facing = PalmGesture.Facing(landmarks[PalmGesture.k_Wrist], landmarks[PalmGesture.k_IndexKnuckle],
                 landmarks[PalmGesture.k_PinkyKnuckle], rightScore >= 0.5f);
+            m_Pose.Read(landmarks);
+            if (m_Pose.OpenHand > HandPose.k_Sure)
+                facing = Mathf.Clamp(facing * k_OpenHandHelps, -1f, 1f);
             return true;
         }
 

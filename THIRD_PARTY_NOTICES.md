@@ -42,7 +42,8 @@ decode viewer QR codes. Licensed under the Apache License 2.0.
 
 `Assets/_Project/Hands/Models/hand_detector.onnx` and `hand_landmarks_detector.onnx` come from
 https://huggingface.co/unity/inference-engine-blaze-hand, which converts Google's MediaPipe hand
-models to ONNX. Licensed under the Apache License 2.0.
+models to ONNX. Licensed under the Apache License 2.0. `hand_landmarks_detector.mlmodel` is the latter's weights as
+16-bit floats in Core ML's format, made by `Tools/make_coreml_hand_model.py`.
 
 ## Headset photos
 
@@ -69,3 +70,11 @@ https://github.com/googlefonts/roboto (`src/hinted/`), and `MaterialIconsRound-R
 `.codepoints` list from https://github.com/google/material-design-icons (`font/`), unmodified. The
 SDF font assets beside them are generated from these. Copyright Google LLC. Licensed under the
 Apache License 2.0.
+
+## HaGRIDv2 (hand pose recogniser)
+
+`Assets/_Project/Scripts/Hands/HandPoseWeights.cs` holds a small network trained by `Tools/train_hand_pose.py` on the hand landmarks and
+labels of HaGRIDv2 (https://github.com/hukenovs/hagrid), by Anton Nuzhdin, Alexander Nagaev, Alexander Sautin, Alexander Kapitanov and Karina Kvanchiani. No
+photos are included. The dataset is under a variant of the Creative Commons Attribution-ShareAlike 4.0 licence
+(https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf), provided as is and without warranties. The numbers in that file are
+an adaptation of it, changed by training, and are offered under the same licence. The rest of the app isn't.
