@@ -30,9 +30,17 @@ namespace CardboardXR.Demos
         bool m_WasPutInFront;
         int m_RecenteredFrame;
 
-        // Whether it has been put back where it was left in the saved room (SavedRoom): once, and never after the user
-        // has moved it.
+        // Whether it has been put back where it was left in the saved room (SavedRoom): once, as it opens, and never after the
+        // user has moved it. A room that's recognized later leaves it where it is, or it would jump while it's being used.
         bool m_IsInRoom;
+        float m_OpenedAt = float.NaN;
+        const float k_ReturnSeconds = 1f;
+        // How far off facing the user, and from where they look, the place it was left in may be, in degrees: from elsewhere in the
+        // room it would open crooked, or out of sight.
+        const float k_MostCrooked = 20f;
+        const float k_MostAside = 50f;
+        const float k_Nearest = 0.6f;
+        const float k_Farthest = 3.5f;
 
         // Whether it's where the user put it, now or in the saved room, so nothing else should move it (DemoManager.Arrange).
         public bool IsKept { get; private set; }
@@ -47,6 +55,8 @@ namespace CardboardXR.Demos
         {
             m_InFront = FromHead(new Pose(transform.position, transform.rotation), head.position, PanelPlace.HeadYaw(head, 0f));
             m_WasPutInFront = true;
+            if (float.IsNaN(m_OpenedAt))
+                m_OpenedAt = Time.unscaledTime;
             IsKept = false;
             m_RecenteredFrame = CoreServices.Instance != null ? CoreServices.Instance.Fusion.RecenteredFrame : 0;
         }
@@ -90,14 +100,32 @@ namespace CardboardXR.Demos
 
         void ReturnToRoom(CoreServices core)
         {
-            if (m_IsInRoom || PlacedByOwner || core.Room == null || !core.Room.IsKnown)
+            if (m_IsInRoom || PlacedByOwner || core.Room == null || float.IsNaN(m_OpenedAt))
+                return;
+            if (Time.unscaledTime - m_OpenedAt > k_ReturnSeconds)
+            {
+                m_IsInRoom = true;
+                return;
+            }
+            if (!core.Room.IsKnown)
                 return;
             m_IsInRoom = true;
-            if (!core.Room.TryGetScreen(name, out var pose, out _))
+            if (!core.Room.TryGetScreen(name, out var pose, out _) || !FacesUser(pose, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f)))
                 return;
             IsKept = true;
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put back in the saved room");
             transform.SetPositionAndRotation(pose.position, pose.rotation);
+        }
+
+        // Whether a panel there would face someone at head who looks along yaw, and be in front of them. Public, for testing.
+        public static bool FacesUser(Pose panel, Vector3 head, float yaw)
+        {
+            var to = panel.position - head;
+            to.y = 0f;
+            var way = panel.rotation * Vector3.forward;
+            way.y = 0f;
+            return to.magnitude is > k_Nearest and < k_Farthest && Vector3.Angle(way, to) < k_MostCrooked &&
+                   Vector3.Angle(Quaternion.Euler(0f, yaw, 0f) * Vector3.forward, to) < k_MostAside;
         }
 
         // A pinch already under way when it's shown isn't for it.

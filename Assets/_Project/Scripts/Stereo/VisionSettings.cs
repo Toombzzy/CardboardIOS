@@ -236,11 +236,11 @@ namespace CardboardXR.Stereo
             "How far around you games reach full screen. Lower it to see their corners more easily", 70f, 120f, 5f, () => 110f, Degrees);
 
         public static readonly VisionSetting WindowShadows = Toggle(VisionPage.Picture, "windowShadows", "Window shadows",
-            "A soft shadow under each window, on the floor or the furniture below it", true);
+            "A soft shadow straight under each window and menu, on whatever is below it", true);
 
         // Here and not with the other controls, whose page is full.
         public static readonly VisionSetting RecenterByHand = Toggle(VisionPage.Comfort, "recenterByHand", "Recenter with an O",
-            "Roll your hand into an O you can see through and hold it, to bring your windows in front", true);
+            "Roll your hand into an O you can see through and hold it, to bring everything back in front of you", true);
 
         // Speed: what costs heat and battery.
         public static readonly VisionSetting Sharpness = Percent(VisionPage.Speed, "sharpness", "Sharpness",

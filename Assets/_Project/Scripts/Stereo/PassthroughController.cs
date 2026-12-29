@@ -51,6 +51,7 @@ namespace CardboardXR.Stereo
         static readonly int k_SmallSizeId = Shader.PropertyToID("_SmallSize");
         static readonly int k_UnknownId = Shader.PropertyToID("_Unknown");
         static readonly int k_FillMapId = Shader.PropertyToID("_FillMap");
+        static readonly int k_RoomMapId = Shader.PropertyToID("_RoomMap");
         static readonly int k_IsFillId = Shader.PropertyToID("_IsFill");
         static readonly int k_MemoryId = Shader.PropertyToID("_Memory");
         static readonly int k_HasMemoryId = Shader.PropertyToID("_HasMemory");
@@ -127,6 +128,7 @@ namespace CardboardXR.Stereo
         MeshRenderer m_Behind;
         Material m_BehindMaterial;
         DepthSteady m_Steady;
+        RoomDepth m_RoomDepth;
         // This image's depth, until the camera has its place.
         Texture m_NewDepth;
         Matrix4x4 m_ImageToDepth;
@@ -137,9 +139,8 @@ namespace CardboardXR.Stereo
 
         public bool IsOn => m_On;
 
-        // What the camera has seen so far, by direction in session space (RoomMemory), or null; and how that's turned in the world.
-        public Texture RoomSeen => m_Memory != null ? m_Memory.Map : null;
-        public Quaternion SessionRotation => m_ArCamera.transform.parent != null ? m_ArCamera.transform.parent.rotation : Quaternion.identity;
+        // Whether the room shows at its measured depth, on which shadows can then be drawn wherever they fall (FloorShadow).
+        public bool ShowsDepth => m_On && m_RealDepth;
 
         // Whether it's on and showing what the camera sees now, which takes a moment, or longer from 3DoF.
         public bool IsLive => m_On && m_IsLive && Time.unscaledTime - m_LastImage < k_LiveSeconds;
@@ -213,6 +214,7 @@ namespace CardboardXR.Stereo
             }
             m_Commands?.Release();
             m_Steady?.Dispose();
+            m_RoomDepth?.Dispose();
         }
 
         public void Toggle() => Choose(!m_On);
@@ -248,6 +250,7 @@ namespace CardboardXR.Stereo
             m_LastDepth = float.NegativeInfinity;
             m_NewDepth = null;
             m_Steady?.Reset();
+            m_RoomDepth?.Reset();
             SetRealDepth(false);
             if (m_Rig != null)
                 m_Rig.MonoEyes = on;
@@ -329,8 +332,17 @@ namespace CardboardXR.Stereo
             m_LastDepth = Time.unscaledTime;
             if (!m_RealDepth)
                 SetRealDepth(true);
+            if (m_FillMaterial != null)
+            {
+                m_RoomDepth ??= new RoomDepth(m_FillMaterial);
+                var camera = m_ArCamera.transform;
+                material.SetTexture(k_RoomMapId, m_RoomDepth.Add(depth, imageToDepth, Frustum,
+                    Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one), 1f / Distance, Time.unscaledTime));
+            }
             FillBehind(depth, imageToDepth, material.mainTexture);
         }
+
+        Vector4 Frustum => new(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y);
 
         // The colors and depth of the room behind near things, from this image and its depth.
         void FillBehind(Texture depth, Matrix4x4 imageToDepth, Texture image)
@@ -391,6 +403,7 @@ namespace CardboardXR.Stereo
                 return;
             PlaceImage(m_BehindMaterial, center, size, distance, spread);
             m_BehindMaterial.SetTexture(k_FillMapId, m_Fill);
+            m_BehindMaterial.SetTexture(k_RoomMapId, m_RoomDepth?.Map);
             var memory = m_Memory != null ? m_Memory.Map : null;
             m_BehindMaterial.SetFloat(k_HasMemoryId, memory != null ? 1f : 0f);
             m_BehindMaterial.SetTexture(k_MemoryId, memory);
@@ -670,7 +683,7 @@ namespace CardboardXR.Stereo
                 {
                     m_Steady ??= new DepthSteady(m_FillMaterial);
                     var camera = m_ArCamera.transform;
-                    ShowDepth(m_Steady.Add(m_NewDepth, m_ImageToDepth, new Vector4(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y),
+                    ShowDepth(m_Steady.Add(m_NewDepth, m_ImageToDepth, Frustum,
                         Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one)), Matrix4x4.identity);
                 }
             }

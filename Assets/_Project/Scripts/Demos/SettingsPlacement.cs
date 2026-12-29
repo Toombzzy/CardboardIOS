@@ -30,6 +30,8 @@ namespace CardboardXR.Demos
         {
             m_Grab = m_Panel.gameObject.AddComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
+            // One shadow for the menu and the toolbar together.
+            m_Panel.gameObject.AddComponent<FloorShadow>().Over = () => m_Core.Settings.MenuShown;
             // The panel's own is only there while nothing's above it.
             m_PanelBadge = WindowBadge.Add(m_Panel, m_Core.Settings.Close);
             foreach (var above in new[] { m_Library, m_Menu })

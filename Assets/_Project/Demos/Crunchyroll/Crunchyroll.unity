@@ -145,10 +145,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 2066746214}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: cd6d65bd564b103448c5662787670f6a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: CardboardXR.Demos.Crunchyroll::CardboardXR.Demos.Crunchyroll.CrunchyrollDemo
-  m_Script: {fileID: 0}
+  m_PageScript: {fileID: 4900000, guid: 6999c89bd81cdb04bacc2cbb2c2b4c56, type: 3}
 --- !u!4 &2066746216
 Transform:
   m_ObjectHideFlags: 0

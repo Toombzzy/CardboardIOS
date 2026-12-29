@@ -358,9 +358,6 @@ namespace ProjectBootstrap
             var roomMaterial = SaveAsset(new Material(AssetDatabase.LoadAssetAtPath<Shader>(RoomMeshShaderPath)) { name = "Room Mesh" },
                 $"{GeneratedFolder}/Room Mesh.mat");
             var scanner = origin.AddComponent<RoomMeshScanner>();
-            var serializedScanner = new SerializedObject(scanner);
-            serializedScanner.FindProperty("m_Material").objectReferenceValue = roomMaterial;
-            serializedScanner.ApplyModifiedPropertiesWithoutUndo();
             var view = new SerializedObject(origin.AddComponent<RoomMeshView>());
             view.FindProperty("m_Room").objectReferenceValue = room;
             view.FindProperty("m_Fusion").objectReferenceValue = fusion;

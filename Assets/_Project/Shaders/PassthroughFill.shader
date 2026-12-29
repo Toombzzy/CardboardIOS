@@ -5,6 +5,7 @@
 //   Shrink makes a small copy of the picture with, in alpha, one over the depth (0 without any). Spread then gives each
 // place the average of those around it, by far the most of it from the farthest, in color and in depth.
 //   Before both, Steady averages the depth itself with that of the images before (DepthSteady).
+//   Gather and Smooth make the smooth depth of the whole room, without what's within reach (RoomDepth).
 Shader "CardboardXR/PassthroughFill"
 {
     SubShader
@@ -211,6 +212,100 @@ Shader "CardboardXR/PassthroughFill"
                 past += here.z - there.z;
                 images *= saturate(weight);
                 return float4(lerp(past, depth, 1.0 / (images + 1.0)), min(images + 1.0, MOST), 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Gather"
+            HLSLPROGRAM
+            #pragma fragment Frag
+
+            TEXTURE2D_FLOAT(_DepthMap);
+            float4x4 _DepthTransform;
+            float _Unknown;
+            float _Aspect;
+
+            #define PLACES 48
+            // How far around a place counts, as a share of the image's width.
+            #define REACH 0.16
+            // The same as in Passthrough.
+            #define WITHIN_REACH 1.3
+            #define OUT_OF_REACH 0.9
+            // A window's glass, a mirror or a dark corner reads as anything at all. Beyond 5 m a wrong depth no longer shows.
+            #define FARTHEST 0.2
+
+            // The room's nearness around here in red, and how much was there to tell it by in green.
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float sum = 0.0, count = 0.0;
+                for (int i = 0; i < PLACES; i++)
+                {
+                    float r = sqrt((i + 0.5) / PLACES);
+                    float2 way;
+                    sincos(i * 2.399963, way.y, way.x);
+                    float2 at = input.uv + way * r * REACH * float2(1.0, _Aspect);
+                    if (any(at < 0.0) || any(at > 1.0))
+                        continue;
+                    float depth = SAMPLE_TEXTURE2D_LOD(_DepthMap, sampler_PointClamp, mul(float4(at, 1.0, 0.0), _DepthTransform).xy, 0).r;
+                    if (!(depth > 0.05 && depth < 100.0))
+                        continue;
+                    float near = max(1.0 / depth, FARTHEST);
+                    float weight = exp(-2.0 * r * r) * (1.0 - smoothstep(OUT_OF_REACH, WITHIN_REACH, near));
+                    sum += near * weight;
+                    count += weight;
+                }
+                return float4(count > 0.0 ? sum / count : _Unknown, count / PLACES, 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Smooth"
+            HLSLPROGRAM
+            #pragma fragment Frag
+
+            TEXTURE2D(_Gathered);
+            float4 _GatheredSize;
+            TEXTURE2D(_PastRoom);
+            float _HasPast;
+            float4x4 _NowToPast;
+            float4 _Frustum;
+            float4 _PastFrustum;
+            float _Unknown;
+            // How much of this image goes in.
+            float _Share;
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                // Next to nothing of a guess, for where there's nothing around to go by.
+                float sum = 0.002 * _Unknown, count = 0.002;
+                for (int y = -4; y <= 4; y++)
+                    for (int x = -4; x <= 4; x++)
+                    {
+                        float2 seen = SAMPLE_TEXTURE2D_LOD(_Gathered, sampler_PointClamp, saturate(input.uv + float2(x, y) * _GatheredSize.xy), 0).rg;
+                        float weight = exp(-(x * x + y * y) / 10.0) * seen.g;
+                        sum += seen.r * weight;
+                        count += weight;
+                    }
+                float room = sum / count;
+                if (_HasPast < 0.5)
+                    return float4(room, 0.0, 0.0, 0.0);
+                // The same place in the room, where it was before.
+                float3 there = mul(_NowToPast, float4(float3(_Frustum.xy + (input.uv - 0.5) * _Frustum.zw, 1.0) / room, 1.0)).xyz;
+                if (there.z < 0.05)
+                    return float4(room, 0.0, 0.0, 0.0);
+                float2 at = (there.xy / there.z - _PastFrustum.xy) / _PastFrustum.zw + 0.5;
+                if (any(at < 0.0) || any(at > 1.0))
+                    return float4(room, 0.0, 0.0, 0.0);
+                float past = SAMPLE_TEXTURE2D_LOD(_PastRoom, sampler_LinearClamp, at, 0).r;
+                past = 1.0 / max(1.0 / max(past, 0.05) + 1.0 / room - there.z, 0.3);
+                // Bit by bit out of it at the edges, or what just came into view would show as a line.
+                float2 inside = min(at, 1.0 - at);
+                float known = smoothstep(0.0, 0.12, min(inside.x, inside.y));
+                return float4(lerp(room, past, (1.0 - _Share) * known), 0.0, 0.0, 0.0);
             }
             ENDHLSL
         }

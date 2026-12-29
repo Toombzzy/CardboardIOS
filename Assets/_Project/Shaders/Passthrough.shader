@@ -5,7 +5,9 @@
 // the surface type. It has only a forward pass: a depth-only pass would put the quad in URP's depth
 // prepass and cut through virtual things behind it.
 // It's flat, _FlatDistance away. With _RealDepth on (PassthroughController.ShowDepth) each point is pushed out along
-// its line of sight to the depth measured there, with near things kept whole (DepthAt). Near parts then have to hide far ones, so it does test
+// its line of sight to the depth measured there, with near things kept whole (DepthAt). That's for what's within reach. Everything
+// farther goes to a smooth depth of the whole room instead (RoomDepth): the sensor is off at every fold and edge there, and straight
+// lines, such as a curtain's, bent wherever it was, while the eyes are too near the camera to miss the real steps. Near parts then have to hide far ones, so it does test
 // and write depth, but squeezed into a sliver at the far end, behind everything virtual.
 //   The grid would stretch the image across every step from near to far. It's cut there instead (Frag), and a second copy
 // of it, with _IsFill on, shows the room behind through the cut: at the depth of what's around the near thing (PassthroughFill),
@@ -23,6 +25,7 @@ Shader "CardboardXR/Passthrough"
         [HideInInspector] _DepthWrite ("Depth Write", Float) = 0
         [HideInInspector] _DepthTest ("Depth Test", Float) = 8
         [HideInInspector] _FillMap ("Fill", 2D) = "black" {}
+        [HideInInspector] _RoomMap ("Room", 2D) = "black" {}
         [HideInInspector] _IsFill ("Is Fill", Float) = 0
         [HideInInspector] _Memory ("Memory", 2D) = "black" {}
         [HideInInspector] _HasMemory ("Has Memory", Float) = 0
@@ -75,6 +78,8 @@ Shader "CardboardXR/Passthrough"
 
             // The room behind: its color, and one over its depth (PassthroughFill).
             TEXTURE2D(_FillMap);
+            // One over the smooth depth of the room (RoomDepth), or 0 without it.
+            TEXTURE2D(_RoomMap);
             // What the camera has seen in each direction (RoomMemory).
             TEXTURE2D(_Memory);
             SAMPLER(sampler_Memory);
@@ -92,6 +97,10 @@ Shader "CardboardXR/Passthrough"
             #define STEP 0.07
             // The image is only cut where it's stretched to more than this many times its size.
             #define STRETCH 2.0
+            // Things nearer than the first of these, in one over the depth, keep their own depth, and beyond the second they're part of the
+            // room: 0.77 and 1.1 m. The same as in PassthroughFill.
+            #define WITHIN_REACH 1.3
+            #define OUT_OF_REACH 0.9
 
             // One over the depth at a place in the map, or 0 without any.
             float Nearness(float2 uv)
@@ -118,6 +127,48 @@ Shader "CardboardXR/Passthrough"
                 return nearest > 0.0 ? 1.0 / nearest : _FlatDistance;
             }
 
+            // One over the depth of what's behind near things at a place in the image: the room, or something else within reach, such as a desk.
+            float BehindNearness(float2 imageUv)
+            {
+                float behind = max(SAMPLE_TEXTURE2D_LOD(_FillMap, sampler_LinearClamp, imageUv, 0).a, 0.1);
+                float room = SAMPLE_TEXTURE2D_LOD(_RoomMap, sampler_LinearClamp, imageUv, 0).r;
+                return room > 0.0 ? lerp(room, behind, smoothstep(OUT_OF_REACH, WITHIN_REACH, behind)) : behind;
+            }
+
+            // With near things at their own depth and the rest in the smooth room.
+            float ShownDepth(float2 imageUv)
+            {
+                float room = SAMPLE_TEXTURE2D_LOD(_RoomMap, sampler_LinearClamp, imageUv, 0).r;
+                float own = 1.0 / DepthAt(imageUv);
+                return 1.0 / (room > 0.0 ? lerp(room, own, smoothstep(OUT_OF_REACH, WITHIN_REACH, own)) : own);
+            }
+
+            // What hangs over the room (FloorShadow): its middle and its right along the floor, then half its width, half its thickness, how
+            // high its lower edge is, and how much it shows.
+            #define SHADOWS 8
+            float4 _ShadowPlaces[SHADOWS];
+            float4 _ShadowShapes[SHADOWS];
+            float _ShadowCount;
+
+            // How much light is left at a place in the room, straight under those. The same as in FloorShadow.cs.
+            float LightAt(float3 at)
+            {
+                float light = 1.0;
+                for (int i = 0; i < SHADOWS; i++)
+                {
+                    if (i >= _ShadowCount)
+                        break;
+                    float4 place = _ShadowPlaces[i], shape = _ShadowShapes[i];
+                    float2 from = at.xz - place.xy;
+                    float2 aside = abs(float2(dot(from, place.zw), dot(from, float2(-place.w, place.z))));
+                    float below = max(shape.z - at.y, 0.0);
+                    float blur = 0.05 + 0.07 * below;
+                    float2 shade = smoothstep(-blur, blur, shape.xy - aside);
+                    light *= 1.0 - shade.x * shade.y * smoothstep(0.02, 0.1, below) * 0.55 / (1.0 + 0.3 * below) * shape.w;
+                }
+                return light;
+            }
+
             struct Attributes
             {
                 float3 positionOS : POSITION;
@@ -129,6 +180,7 @@ Shader "CardboardXR/Passthrough"
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float near : TEXCOORD1;
+                float light : TEXCOORD2;
             };
 
             Varyings Vert(Attributes input)
@@ -138,7 +190,7 @@ Shader "CardboardXR/Passthrough"
                 float2 squared = fromMiddle * fromMiddle;
                 float2 ray = _DepthFrustum.xy + 0.5 * fromMiddle * _DepthFrustum.zw * (1.0 + _Spread * length(squared));
                 float depth = _RealDepth < 0.5 ? _FlatDistance
-                    : _IsFill > 0.5 ? 1.0 / max(SAMPLE_TEXTURE2D_LOD(_FillMap, sampler_LinearClamp, input.uv, 0).a, 0.1) : DepthAt(input.uv);
+                    : _IsFill > 0.5 ? 1.0 / BehindNearness(input.uv) : ShownDepth(input.uv);
                 float3 position = float3(ray, 1.0) * depth;
                 output.near = 1.0 / depth;
                 output.positionCS = TransformObjectToHClip(position);
@@ -151,6 +203,15 @@ Shader "CardboardXR/Passthrough"
                     #endif
                 }
                 output.uv = input.uv;
+                output.light = 1.0;
+                if (_RealDepth > 0.5 && _IsFill < 0.5 && _ShadowCount > 0.5)
+                {
+                    // Where this really is, not where it's drawn.
+                    float measured = Nearness(mul(float4(input.uv, 1.0, 0.0), _DepthTransform).xy);
+                    float2 seen = _DepthFrustum.xy + 0.5 * fromMiddle * _DepthFrustum.zw;
+                    if (measured > 0.0)
+                        output.light = LightAt(TransformObjectToWorld(float3(seen, 1.0) / measured));
+                }
                 return output;
             }
 
@@ -199,7 +260,7 @@ Shader "CardboardXR/Passthrough"
                     if (isStep && shown * STRETCH < whole)
                         discard;
                 }
-                return half4(image, alpha);
+                return half4(image * input.light, alpha);
             }
             ENDHLSL
         }

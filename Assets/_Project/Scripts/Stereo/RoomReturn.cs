@@ -17,8 +17,10 @@ namespace CardboardXR.Stereo
         const float k_AnchorTurned = 1f;
         // Too little to be worth putting right, in meters and degrees: AR adjusts its anchors by about this all the
         // time. Once started, it goes on to a third of that.
-        const float k_Near = 0.015f;
-        const float k_NearDegrees = 0.4f;
+        public const float k_Near = 0.015f;
+        public const float k_NearDegrees = 0.4f;
+        readonly float m_Near;
+        readonly float m_NearDegrees;
 
         bool m_HasReference;
         Pose m_World;
@@ -36,6 +38,12 @@ namespace CardboardXR.Stereo
         // Where the spot belongs in the world.
         public bool HasPlace => m_HasReference;
         public Pose Place => m_World;
+
+        public RoomReturn(float near = k_Near, float nearDegrees = k_NearDegrees)
+        {
+            m_Near = near;
+            m_NearDegrees = nearDegrees;
+        }
 
         public void Forget()
         {
@@ -90,7 +98,7 @@ namespace CardboardXR.Stereo
             Way = m_World.position + Quaternion.Euler(0f, Turn, 0f) * fromSpot - (now.position + fromSpot);
 
             var near = IsReturning ? 1f / 3f : 1f;
-            IsReturning = IsSettled && (Way.magnitude > k_Near * near || Mathf.Abs(Turn) > k_NearDegrees * near);
+            IsReturning = IsSettled && (Way.magnitude > m_Near * near || Mathf.Abs(Turn) > m_NearDegrees * near);
         }
 
         // The turn around the vertical in a rotation, in degrees, leaving out any tilt.

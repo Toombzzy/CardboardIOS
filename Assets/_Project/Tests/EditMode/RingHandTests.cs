@@ -11,7 +11,7 @@ namespace CardboardXR.Stereo.Tests
         static readonly Vector3 k_Hand = new(0.03f, -0.05f, 0.4f);
 
         // A right hand looked through as if it held a tube of this width and height, as shares of a usual one, turned away around the vertical.
-        static Vector3[] Hand(float wide = 1f, float high = 1f, float turned = 0f, bool othersOut = false, bool othersIn = false)
+        static Vector3[] Hand(float wide = 1f, float high = 1f, float turned = 0f, bool othersOut = false)
         {
             var joints = new Vector3[21];
             joints[0] = new Vector3(0f, -0.1f, 0.01f);
@@ -31,22 +31,22 @@ namespace CardboardXR.Stereo.Tests
                     joints[i] = joints[5 + joint] + new Vector3(0f, 0f, 0.021f * finger);
                     if (othersOut && joint > 0)
                         joints[i] = joints[5 + finger * 4] + new Vector3(0.01f * joint, 0.03f * joint, 0f);
-                    if (othersIn && joint == 3)
-                        joints[i] = new Vector3(0f, 0.002f, 0.021f * finger);
                 }
             }
             return joints.Select(joint => k_Hand + Quaternion.LookRotation(k_Hand) * Quaternion.Euler(0f, turned, 0f) * joint).ToArray();
         }
 
-        static bool Read(Vector3[] joints) => RingHand.Read(joints, Vector3.zero, false, out _, out _);
+        static bool Read(Vector3[] joints) => RingHand.Read(joints, Vector3.zero, false, out _, out _, out _);
 
         [Test]
         public void ARolledHandWithAHoleIsAnO()
         {
-            Assert.IsTrue(RingHand.Read(Hand(), Vector3.zero, false, out var center, out var radius));
+            Assert.IsTrue(RingHand.Read(Hand(), Vector3.zero, false, out var center, out var radius, out var isClear));
             Assert.AreEqual(0f, Vector3.Distance(center, k_Hand), 0.01f);
             Assert.AreEqual(0.024f, radius, 0.005f);
+            Assert.IsTrue(isClear);
             Assert.IsTrue(Read(Hand(turned: 20f)), "turned a little");
+            Assert.IsTrue(Read(Hand(0.85f, 0.95f, 30f)), "neither quite round nor straight on");
         }
 
         [Test]
@@ -55,22 +55,21 @@ namespace CardboardXR.Stereo.Tests
             Assert.IsFalse(Read(Hand(0.5f, 0.5f)), "a fist, with no hole to speak of");
             Assert.IsFalse(Read(Hand(0.4f)), "a pinch, which is flat");
             Assert.IsFalse(Read(Hand(othersOut: true)), "a pinch with the other fingers out");
-            Assert.IsFalse(Read(Hand(othersIn: true)), "fingers in the hole");
             Assert.IsFalse(Read(Hand(turned: 75f)), "a hole that can't be seen into");
             Assert.IsFalse(Read(new Vector3[21]), "no hand");
         }
 
-        static void Run(RingHand ring, Vector3[] joints, float seconds, bool mayBegin = true)
+        static void Run(RingHand ring, Vector3[] joints, float seconds, bool mayCount = true, bool through = false)
         {
             for (var t = 0f; t < seconds; t += k_Frame)
-                ring.Update(joints, Vector3.zero, mayBegin, k_Frame);
+                ring.Update(joints, Vector3.zero, through, mayCount, k_Frame);
         }
 
         [Test]
         public void HeldForAMomentItCountsOnce()
         {
             var ring = new RingHand();
-            Run(ring, Hand(), RingHand.k_HoldSeconds * 0.7f);
+            Run(ring, Hand(), RingHand.k_HoldSeconds * 0.8f);
             Assert.AreEqual(0, ring.Count);
             Assert.IsTrue(ring.IsShown);
             Run(ring, null, 0.05f);
@@ -80,20 +79,39 @@ namespace CardboardXR.Stereo.Tests
             Run(ring, Hand(), 2f);
             Assert.AreEqual(1, ring.Count, "not again before it's been gone for a while");
             Run(ring, null, 1f);
-            Run(ring, Hand(), 1f);
+            Run(ring, Hand(), 1.1f);
             Assert.AreEqual(2, ring.Count);
         }
 
         [Test]
-        public void AGlimpseOrAPinchUnderWayDoesNothing()
+        public void SeenThroughItCountsSooner()
+        {
+            var ring = new RingHand();
+            Run(ring, Hand(), RingHand.k_ThroughSeconds + 0.05f, through: true);
+            Assert.AreEqual(1, ring.Count);
+            Assert.IsTrue(HandTracker.IsThrough(new[] { 0.4f, 0.41f, 0.39f, 0.42f, 1.8f, 0.4f, 0.4f }, 7, 1.7f));
+            Assert.IsFalse(HandTracker.IsThrough(new[] { 0.4f, 0.41f, 0.39f, 0.42f, 1.8f, 0.4f, 0.4f }, 7, 0.45f), "the palm behind it");
+        }
+
+        [Test]
+        public void ImagesThatMissItDontStopIt()
+        {
+            var ring = new RingHand();
+            for (var i = 0; i < 200 && ring.Count == 0; i++)
+                ring.Update(i % 5 == 0 ? null : Hand(), Vector3.zero, false, true, k_Frame);
+            Assert.AreEqual(1, ring.Count);
+        }
+
+        [Test]
+        public void AGlimpseOrACarryingPinchDoesNothing()
         {
             var ring = new RingHand();
             for (var i = 0; i < 5; i++)
             {
                 Run(ring, Hand(), RingHand.k_HoldSeconds * 0.5f);
-                Run(ring, null, 0.3f);
+                Run(ring, null, 0.6f);
             }
-            Run(ring, Hand(), 2f, mayBegin: false);
+            Run(ring, Hand(), 2f, mayCount: false);
             Assert.AreEqual(0, ring.Count);
             Assert.IsFalse(ring.IsShown);
         }

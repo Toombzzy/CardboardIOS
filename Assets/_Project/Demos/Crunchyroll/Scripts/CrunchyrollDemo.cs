@@ -28,7 +28,7 @@ namespace CardboardXR.Demos.Crunchyroll
         const string k_Hint = "Sign in with By touch, then look and pinch. Pinch and move to scroll";
 
         [Tooltip("Presses, scrolls and plays on Crunchyroll's site (page.txt).")]
-        [SerializeField] TextAsset m_Script;
+        [SerializeField] TextAsset m_PageScript;
 
         CoreServices m_Core;
         RectTransform m_Panel;
@@ -66,7 +66,7 @@ namespace CardboardXR.Demos.Crunchyroll
             m_Core = core;
             core.HandTracker.enabled = true;
             Build();
-            CrunchyrollNative.Prepare(m_Script != null ? m_Script.text : "");
+            CrunchyrollNative.Prepare(m_PageScript != null ? m_PageScript.text : "");
             CrunchyrollNative.Open(k_Home);
             Application.onBeforeRender += Place;
             Debug.Log("[Crunchyroll] Ready");

@@ -135,5 +135,16 @@ namespace CardboardXR.Stereo.Tests
                 Object.DestroyImmediate(panel);
             }
         }
+
+        [Test]
+        public void AWindowOnlyOpensWhereItWasLeftIfItFacesTheUserThere()
+        {
+            var head = new Vector3(1f, 0f, 1f);
+            Pose At(Vector3 from, float turned) => new(head + from, Quaternion.Euler(0f, turned, 0f));
+            Assert.IsTrue(PanelGrab.FacesUser(At(new Vector3(0f, 0.2f, 1.6f), 0f), head, 10f));
+            Assert.IsFalse(PanelGrab.FacesUser(At(new Vector3(0f, 0f, 1.6f), 40f), head, 0f), "crooked");
+            Assert.IsFalse(PanelGrab.FacesUser(At(new Vector3(0f, 0f, 1.6f), 0f), head, 180f), "behind them");
+            Assert.IsFalse(PanelGrab.FacesUser(At(new Vector3(0f, 0f, 6f), 0f), head, 0f), "across the house");
+        }
     }
 }

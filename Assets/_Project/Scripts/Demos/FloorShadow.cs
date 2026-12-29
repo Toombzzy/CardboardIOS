@@ -7,11 +7,10 @@ using UnityEngine.SceneManagement;
 
 namespace CardboardXR.Demos
 {
-    // A window's soft shadow on whatever is under it, so it looks like it hangs in one place in the room: the floor, or a table or a bed where
-    // there is one, from the surfaces AR has found and the scanned room. It falls away from the room's light, if there's a clear one (RoomLight), and otherwise
-    // straight down. The higher the window, the softer and fainter.
-    //   It isn't a real shadow, which would mean drawing every window again for the light: it's a strip of cells, each lying as high as what's under
-    // it, darkened by a blurred rectangle. What's under it is only looked for as the window moves, and a few times a second.
+    // The soft shadow of a window or a menu, straight down on whatever is under it, so it looks like it hangs in one place in the room.
+    //   Over the camera's picture, where the phone measures depth, it's drawn on the picture itself (CardboardXR/Passthrough): each place in it is
+    // known, so the shadow lies on the desk, the bed or the floor, whichever comes first, without any of them having been scanned. Elsewhere it's a
+    // strip of cells, each lying as high as what's under it: the surfaces AR has found, the scanned room, or else the floor.
     [DefaultExecutionOrder(80)]
     public class FloorShadow : MonoBehaviour
     {
@@ -20,17 +19,27 @@ namespace CardboardXR.Demos
         const int k_Cells = 12;
         const float k_LookSeconds = 0.3f;
         const float k_Farthest = 4f;
-        // How dark it is right under a window that's almost down on it.
-        public const float k_Darkest = 0.42f;
+        // How dark it is right under a window that's almost down on it, and how much fainter for each meter up. These and the next three are the
+        // same as in Passthrough.shader.
+        public const float k_Darkest = 0.55f;
+        const float k_Fainter = 0.3f;
         // Half of a window's thickness, as shadows go, and how much the edges are blurred: at least, and for each meter up.
-        const float k_Half = 0.05f;
+        const float k_Half = 0.14f;
         const float k_Blur = 0.05f;
-        const float k_BlurPerMeter = 0.13f;
+        const float k_BlurPerMeter = 0.07f;
         // Above the surface, in meters.
         const float k_Lift = 0.004f;
         // Steeper than this isn't under a window but beside it: a wall, or a cupboard's side.
         const float k_Flattest = 0.6f;
+        // As many as the camera's picture shows.
+        public const int k_Most = 8;
         static readonly int k_AlphaId = Shader.PropertyToID("_Alpha");
+        static readonly int k_PlacesId = Shader.PropertyToID("_ShadowPlaces");
+        static readonly int k_ShapesId = Shader.PropertyToID("_ShadowShapes");
+        static readonly int k_CountId = Shader.PropertyToID("_ShadowCount");
+        static readonly List<(FloorShadow owner, Vector4 place, Vector4 shape)> s_OnPicture = new();
+        static readonly Vector4[] s_Places = new Vector4[k_Most];
+        static readonly Vector4[] s_Shapes = new Vector4[k_Most];
         static Material s_Material;
 
         // A window in the world: its middle, its right along the floor, half its width, and how high its lower and upper edges are.
@@ -43,6 +52,9 @@ namespace CardboardXR.Demos
             public float High;
         }
 
+        // What's over this and part of it, if anything: the menu over the toolbar, which is wider.
+        public Func<RectTransform> Over { get; set; }
+
         readonly Vector3[] m_Corners = new Vector3[4];
         readonly List<CanvasGroup> m_Groups = new();
         GameObject m_Object;
@@ -50,7 +62,6 @@ namespace CardboardXR.Demos
         Mesh m_Mesh;
         MaterialPropertyBlock m_Block;
         Window m_Last;
-        Vector3 m_LastSlope;
         float m_NextLook;
         float m_Alpha = -1f;
         bool m_IsEmpty = true;
@@ -62,6 +73,12 @@ namespace CardboardXR.Demos
         }
 
         void OnDisable()
+        {
+            OnPicture(this, null, 0f);
+            HideStrip();
+        }
+
+        void HideStrip()
         {
             if (m_Renderer != null)
                 m_Renderer.enabled = false;
@@ -91,19 +108,30 @@ namespace CardboardXR.Demos
                 OnDisable();
                 return;
             }
-            if (m_Object == null)
-                Make();
             ((RectTransform)transform).GetWorldCorners(m_Corners);
             var window = From(m_Corners);
-            var slope = RoomLight.Slope;
-            if (Time.unscaledTime >= m_NextLook || Moved(window, m_Last) || (slope - m_LastSlope).sqrMagnitude > 1e-4f)
+            if (Over?.Invoke() is { } over)
+            {
+                var low = window.Low;
+                over.GetWorldCorners(m_Corners);
+                window = From(m_Corners);
+                window.Low = Mathf.Min(low, window.Low);
+            }
+            if (core.Passthrough.ShowsDepth)
+            {
+                HideStrip();
+                OnPicture(this, window, alpha);
+                return;
+            }
+            OnPicture(this, null, 0f);
+            if (m_Object == null)
+                Make();
+            if (Time.unscaledTime >= m_NextLook || Moved(window, m_Last))
             {
                 m_NextLook = Time.unscaledTime + k_LookSeconds;
                 m_Last = window;
-                m_LastSlope = slope;
-                // A floor that nobody has seen yet is only known to be there in VR, where it's drawn.
-                float? floor = !core.Passthrough.IsOn || core.Fusion.HasFloor ? core.Fusion.VirtualFloorHeight : null;
-                m_IsEmpty = !Build(window, slope, (from, way) => Under(from, way, floor), m_Mesh);
+                // Before AR has found the real floor it's taken to be as far down as usual.
+                m_IsEmpty = !Build(window, from => Under(from, core.Fusion.VirtualFloorHeight), m_Mesh);
             }
             m_Renderer.enabled = !m_IsEmpty;
             if (Mathf.Approximately(alpha, m_Alpha))
@@ -113,12 +141,50 @@ namespace CardboardXR.Demos
             m_Renderer.SetPropertyBlock(m_Block);
         }
 
-        // How high what's under there is, or null.
-        static float? Under(Vector3 from, Vector3 way, float? floor)
+        // Has the camera's picture show the shadow of a window, or not any more.
+        static void OnPicture(FloorShadow owner, Window? window, float alpha)
         {
-            if (Physics.Raycast(from, way, out var hit, k_Farthest, k_Surfaces, QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) > k_Flattest)
+            var at = s_OnPicture.FindIndex(each => each.owner == owner);
+            if (window is { } w)
+            {
+                ForPicture(w, alpha, out var place, out var shape);
+                if (at < 0)
+                    s_OnPicture.Add((owner, place, shape));
+                else if (s_OnPicture[at].place == place && s_OnPicture[at].shape == shape)
+                    return;
+                else
+                    s_OnPicture[at] = (owner, place, shape);
+            }
+            else if (at < 0)
+                return;
+            else
+                s_OnPicture.RemoveAt(at);
+            var count = Mathf.Min(k_Most, s_OnPicture.Count);
+            for (var i = 0; i < count; i++)
+                (_, s_Places[i], s_Shapes[i]) = s_OnPicture[i];
+            SetOnPicture(s_Places, s_Shapes, count);
+        }
+
+        // As Passthrough.shader takes them. Public, for previews.
+        public static void SetOnPicture(Vector4[] places, Vector4[] shapes, int count)
+        {
+            Shader.SetGlobalVectorArray(k_PlacesId, places);
+            Shader.SetGlobalVectorArray(k_ShapesId, shapes);
+            Shader.SetGlobalFloat(k_CountId, count);
+        }
+
+        public static void ForPicture(in Window window, float alpha, out Vector4 place, out Vector4 shape)
+        {
+            place = new Vector4(window.Middle.x, window.Middle.z, window.Right.x, window.Right.z);
+            shape = new Vector4(window.Half, k_Half, window.Low, alpha);
+        }
+
+        // How high what's straight under there is, or null.
+        static float? Under(Vector3 from, float floor)
+        {
+            if (Physics.Raycast(from, Vector3.down, out var hit, k_Farthest, k_Surfaces, QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) > k_Flattest)
                 return hit.point.y;
-            return floor is { } height && height < from.y && from.y - height < k_Farthest ? height : null;
+            return floor < from.y && from.y - floor < k_Farthest ? floor : null;
         }
 
         static bool Moved(in Window a, in Window b) =>
@@ -141,41 +207,37 @@ namespace CardboardXR.Demos
             };
         }
 
-        // The shadow of a window, with light that moves it aside by slope for each meter down, on what under finds from a place in the window along a way.
-        // False if there's nothing under any of it. Public, for testing and previews.
-        public static bool Build(in Window window, Vector3 slope, Func<Vector3, Vector3, float?> under, Mesh mesh)
+        // The shadow of a window on what under finds straight below a place in it. False if there's nothing under any of it. Public, for testing
+        // and previews.
+        public static bool Build(in Window window, Func<Vector3, float?> under, Mesh mesh)
         {
             var vertices = new List<Vector3>();
             var at = new List<Vector2>();
             var shapes = new List<Vector4>();
             var triangles = new List<int>();
             var ahead = Vector3.Cross(window.Right, Vector3.up);
-            var way = (slope + Vector3.down).normalized;
-            var tall = (window.High - window.Low) / 2f;
-            var half = window.Half + Mathf.Abs(Vector3.Dot(slope, window.Right)) * tall;
-            var deep = k_Half + Mathf.Abs(Vector3.Dot(slope, ahead)) * tall;
             // As wide as the blur can get.
-            var reach = half + k_Blur + k_BlurPerMeter * k_Farthest / 2f;
+            var reach = window.Half + k_Blur + k_BlurPerMeter * k_Farthest;
             var cell = 2f * reach / k_Cells;
             for (var i = 0; i < k_Cells; i++)
             {
                 var u = -reach + (i + 0.5f) * cell;
                 // From the window itself, so that nothing over it is found.
                 var from = window.Middle + window.Right * u;
-                if (under(from, way) is not { } height)
+                if (under(from) is not { } height)
                     continue;
                 var above = Mathf.Max(0f, window.Low - height);
-                var blur = Mathf.Min(k_Blur + k_BlurPerMeter * above, reach - half);
-                var dark = k_Darkest / (1f + 0.6f * above);
-                var middle = from + slope * (window.Middle.y - height);
+                var blur = k_Blur + k_BlurPerMeter * above;
+                var dark = k_Darkest / (1f + k_Fainter * above);
+                var middle = from;
                 middle.y = height + k_Lift;
                 var first = vertices.Count;
                 foreach (var (x, z) in new[] { (-1f, -1f), (-1f, 1f), (1f, 1f), (1f, -1f) })
                 {
-                    var v = z * (deep + blur);
+                    var v = z * (k_Half + blur);
                     vertices.Add(middle + window.Right * (x * cell / 2f) + ahead * v);
                     at.Add(new Vector2(u + x * cell / 2f, v));
-                    shapes.Add(new Vector4(half, deep, blur, dark));
+                    shapes.Add(new Vector4(window.Half, k_Half, blur, dark));
                 }
                 triangles.AddRange(new[] { first, first + 1, first + 2, first, first + 2, first + 3 });
             }

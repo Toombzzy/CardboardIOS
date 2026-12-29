@@ -386,6 +386,13 @@ namespace CardboardXR.Demos
             var app = new App { Entry = entry, Scene = scene, Demos = Demos(scene) };
             m_Apps.Add(app);
             Changes++;
+            if (app.Demos.Length == 0)
+            {
+                // Left open it would show nothing, and a second try would only close the menu.
+                Debug.LogError($"[Demos] {entry.Title}'s scene has no working Demo in it");
+                yield return Close(app);
+                yield break;
+            }
             Opening = entry;
             // What the app creates goes into its own scene, so unloading it cleans up.
             SceneManager.SetActiveScene(scene);

@@ -31,8 +31,9 @@ namespace CardboardXR.Demos
             {
                 m_Seen = hand.Count;
                 Debug.Log("[Hands] Recentering, by a hand held as an O");
-                if (SettingsSummoner.IsPanelOpen || !m_Core.Demos.TryControllerAction(ControllerAction.Recenter))
-                    m_Core.Gaze.OnHold.Invoke();
+                // Everything: the view with all windows and the menu, and what an app shows by itself, such as YouTube's big screen.
+                m_Core.Demos.TryControllerAction(ControllerAction.Recenter);
+                m_Core.Gaze.OnHold.Invoke();
             }
             var shown = m_Core.HandRig.isActiveAndEnabled && hand.IsShown && hand.Progress > k_Quiet;
             if (m_Ring == null)

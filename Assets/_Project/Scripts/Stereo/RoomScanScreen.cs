@@ -136,7 +136,7 @@ namespace CardboardXR.Stereo
             if (!m_MeshStarted && Stability.IsTracking)
             {
                 m_MeshStarted = true;
-                m_Scanner.Begin();
+                m_Scanner.Begin(m_Fusion.transform.position);
             }
             var mapping = m_Room.Mapping;
             Say(RoomScanAdvice.Text(Stability.IsTracking, Stability.Reason, mapping, seconds));

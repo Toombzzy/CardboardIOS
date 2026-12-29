@@ -49,6 +49,12 @@ namespace CardboardXR.Hands
         bool m_Pinched;
         // A pinch the open hand stopped doesn't go on: the fingers have to open first.
         bool m_Stopped;
+        // The fingers are together in an O too. A pinch that plainly looks like one waits: it's a click after all if it's let go before it counted.
+        bool m_IsWaiting;
+        // Where a pinch began, from the eyes: one that has moved carries something, and is no O.
+        Vector3 m_PinchedAt;
+        bool m_HasMoved;
+        const float k_Carried = 0.02f;
         // Whether this pinch took hold of something, rather than clicking.
         bool m_Grabbing;
         // Whether a demo claimed this pinch (PinchRouter.Handler), rather than it clicking.
@@ -90,8 +96,10 @@ namespace CardboardXR.Hands
                 tracked ? PalmGesture.Facing(landmarks[PalmGesture.k_Wrist], landmarks[PalmGesture.k_IndexKnuckle],
                     landmarks[PalmGesture.k_PinkyKnuckle], m_Feed.TrackedHandedness == UnityEngine.XR.Hands.Handedness.Right) : 0f,
                 Time.unscaledDeltaTime);
-            Ring.Update(tracked && VisionSettings.RecenterByHand.On ? m_Tracker.Joints : null, m_Gaze.transform.position,
-                !m_Pinched && Guard.MayPinch && !Guard.IsMoving, Time.unscaledDeltaTime);
+            if (m_Pinched && tracked)
+                m_HasMoved |= Vector3.Distance(m_Tracker.PinchPoint - m_Gaze.transform.position, m_PinchedAt) > k_Carried;
+            Ring.Update(tracked && VisionSettings.RecenterByHand.On ? m_Tracker.Joints : null, m_Tracker.CameraPosition, m_Tracker.SeesThrough,
+                (!m_Pinched || !m_HasMoved && !m_Grabbing) && !Guard.IsOpenBack && !Guard.IsMoving, Time.unscaledDeltaTime);
             if (tracked)
             {
                 m_LastSeen = now;
@@ -112,6 +120,7 @@ namespace CardboardXR.Hands
                 m_Interactor.gameObject.SetActive(hasHand);
             if (!hasHand)
             {
+                m_IsWaiting = false;
                 EndPinch();
                 m_Aims.Clear();
                 return;
@@ -123,18 +132,32 @@ namespace CardboardXR.Hands
         void UpdatePinch(float now)
         {
             var pinched = m_Feed.IsPinching;
-            if (!pinched)
-                m_Stopped = false;
+            if (!pinched && m_IsWaiting && !m_Stopped)
+            {
+                // Let go again: only a pinch. It ends with the next frame.
+                m_IsWaiting = false;
+                pinched = true;
+            }
+            else if (!pinched)
+            {
+                m_Stopped = m_IsWaiting = false;
+            }
             else if (m_Pinched && Guard.IsOpenBack)
             {
                 Debug.Log("[Hands] The back of an open hand stopped the pinch");
                 m_Stopped = true;
             }
-            // The fingers are together in an O too. Once it has been held for a while, opening it isn't a pinch either.
-            else if (!m_Pinched && Ring.Progress > 0.5f)
+            else if (Ring.Progress > 0.5f)
+            {
                 m_Stopped = true;
+                m_IsWaiting = false;
+            }
+            else if (!m_Pinched && !m_Stopped)
+            {
+                m_IsWaiting = Ring.IsClear;
+            }
             // One that starts too soon or on the way waits, and does nothing if it's over by then.
-            pinched &= !m_Stopped && (m_Pinched || Guard.MayPinch && !Ring.IsShown);
+            pinched &= !m_Stopped && (m_Pinched || Guard.MayPinch && !m_IsWaiting);
             if (pinched == m_Pinched)
                 return;
             if (!pinched)
@@ -147,6 +170,8 @@ namespace CardboardXR.Hands
             }
 
             m_Pinched = true;
+            m_HasMoved = false;
+            m_PinchedAt = m_Tracker.PinchPoint - m_Gaze.transform.position;
             m_PinchFrame = Time.frameCount;
             // Aim with the ray from before the fingers closed, and keep that turn while it holds.
             if (m_Aims.TryGetAt(now - k_AimLookbackSeconds, out var before))

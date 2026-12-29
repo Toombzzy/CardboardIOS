@@ -800,7 +800,7 @@ namespace CardboardXR.Demos.YouTube
                 if (page.HasValue)
                     m_Tabs[page.Value] = tab;
             }
-            ShowPage(Page.Recent);
+            ShowPage(FirstPage(YouTubeNative.k_Available));
         }
 
         void BuildPlayer(RectTransform page)
@@ -841,6 +841,9 @@ namespace CardboardXR.Demos.YouTube
             m_Big = made[5];
             m_Theatre = made[6];
         }
+
+        // YouTube's own site, as Browse shows it, wherever there is one. Public, for testing.
+        public static Page FirstPage(bool available) => available ? Page.Site : Page.Recent;
 
         void ShowPage(Page page)
         {

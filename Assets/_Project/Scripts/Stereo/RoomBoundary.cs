@@ -23,8 +23,8 @@ namespace CardboardXR.Stereo
     // before it is; ARCore can take minutes to start in a plain room. While scanning, every surface
     // found shows its grid. Planes stay in use between scans; they just stop being refined. The
     // warning is off in passthrough, where the room can be seen. The settings panel's Scan Room
-    // (ToggleScan) starts a room scan or ends one; it only shows in 6DoF, since there's no scanning
-    // without AR.
+    // (ToggleScan) starts a room scan or ends one, and shows the room's shape meanwhile, in waves (RoomMeshScanner);
+    // it only shows in 6DoF, since there's no scanning without AR.
     [DefaultExecutionOrder(-80)]
     public class RoomBoundary : MonoBehaviour
     {
@@ -76,6 +76,10 @@ namespace CardboardXR.Stereo
 
         bool m_WasSixDof;
         bool m_Scanning;
+        // Shows the room's shape during a scan the user asked for, and the number of the one it shows, or 0.
+        RoomMeshScanner m_Shape;
+        int m_ShapeScan;
+        bool m_WantsShape;
         // How much the scan's surfaces show, easing to 1 while scanning and to 0 after, and where the
         // scan's wave started, in world space.
         float m_ScanShown;
@@ -125,6 +129,20 @@ namespace CardboardXR.Stereo
 
         // Whether a room scan (ScanRoom) has run its course since 6DoF began, so another isn't needed.
         public bool HasScannedRoom { get; private set; }
+
+        void Awake() => TryGetComponent(out m_Shape);
+
+        // Once AR tracks, which the shape needs, and not while a room is being saved, which shows it itself.
+        void UpdateShape(bool sixDof)
+        {
+            m_WantsShape &= m_Scanning && sixDof;
+            if (m_WantsShape && m_ShapeScan == 0 && m_Shape != null && !m_Shape.IsRunning && m_Fusion.IsArTracking)
+                m_ShapeScan = m_Shape.Begin(m_Fusion.transform.position);
+            if (m_WantsShape || m_ShapeScan == 0)
+                return;
+            m_Shape.FadeOut(m_ShapeScan);
+            m_ShapeScan = 0;
+        }
 
         void OnEnable()
         {
@@ -180,6 +198,7 @@ namespace CardboardXR.Stereo
                     StartScan(true);
             }
             UpdateScan(sixDof);
+            UpdateShape(sixDof);
             if (m_ScanButton != null)
             {
                 if (m_ScanButton.gameObject.activeSelf != sixDof)
@@ -246,10 +265,14 @@ namespace CardboardXR.Stereo
         // The settings panel's Scan Room: a room scan, or the end of the one running.
         public void ToggleScan()
         {
-            if (m_Scanning)
+            // The short scan for the floor as the app starts isn't one the user asked for, or could see.
+            if (m_Scanning && m_WantsShape)
+            {
                 FinishScan();
-            else
-                ScanRoom();
+                return;
+            }
+            ScanRoom();
+            m_WantsShape = true;
         }
 
         // Ends a scan now, as the lobby's Skip does.

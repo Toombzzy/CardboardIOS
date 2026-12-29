@@ -20,6 +20,10 @@ namespace CardboardXR.Stereo
     // leaves the view off by is put right later, by an anchor in the room, a little at a time while the head
     // moves (RoomReturn). The "dof" launch option (3 or
     // 6) picks the starting mode.
+    //   All of that moves the world over the real room, and on the iPhone it was what made windows slide as the head moved: real movement
+    // held back while "still" was put right later. ARKit doesn't need it. There the world is locked to ARKit's space (IsLocked): nothing moves the one over the other but
+    // recentering, meeting the floor, and an anchor that's plainly off after ARKit changed its mind, which is put right at once. If ARKit
+    // corrects where the head is, the view goes along, with the windows and the room in the camera's picture together.
     [DefaultExecutionOrder(-90)]
     public class HeadPoseFusion : MonoBehaviour
     {
@@ -58,6 +62,17 @@ namespace CardboardXR.Stereo
         // While the head is still, following ARCore's heading may turn the view at most this fast, in degrees
         // a second: enough for the gyroscope's drift.
         const float k_StillTurnDegreesPerSecond = 0.2f;
+        // With the world locked to AR's space: a jump this far, in meters or degrees, is another space altogether, as after a
+        // restart, and the view carries on from where it was after all.
+        const float k_OtherSpace = 1.5f;
+        const float k_OtherSpaceDegrees = 30f;
+        // How far off the room has to be to move the world back, and how fast that then goes, in meters and degrees, and a second.
+        const float k_LockedNear = 0.05f;
+        const float k_LockedNearDegrees = 2f;
+        const float k_LockedReturnSpeed = 0.5f;
+        const float k_LockedTurnSpeed = 20f;
+        // The floor's height gets better by a few centimeters as AR sees more of it. Only this much is worth moving the room for.
+        const float k_FloorWrong = 0.1f;
 
         [SerializeField] GyroHeadTracker m_Tracker;
         [SerializeField] ArPoseSource m_ArPose;
@@ -85,8 +100,10 @@ namespace CardboardXR.Stereo
         long m_ShownCorrectionNs;
         bool m_HasShownCorrection;
         bool m_HasMetFloor;
+        // The heading has been worked out since 6DoF began: the first time only says where AR started.
+        bool m_HasAligned;
         // The way back to the right place, the anchor that shows it, and the height without a floor.
-        readonly RoomReturn m_Return = new();
+        readonly RoomReturn m_Return = IsLocked ? new RoomReturn(k_LockedNear, k_LockedNearDegrees) : new RoomReturn();
         Pose m_RoomAnchor;
         bool m_HasRoomAnchor;
         bool m_IsRoomScan;
@@ -147,6 +164,19 @@ namespace CardboardXR.Stereo
         float m_StatsStart;
 
         public Mode CurrentMode => m_Mode;
+
+        // Whether the world stays where it is in AR's own space, which takes AR as good as ARKit's.
+#if UNITY_IOS && !UNITY_EDITOR
+        public static readonly bool IsLocked = true;
+#else
+        public static readonly bool IsLocked = false;
+#endif
+
+        // Whether AR has got into another space, rather than put its place in the same one right. Public, for testing.
+        public static bool IsOtherSpace(Vector3 jump, float turned) => jump.magnitude > k_OtherSpace || Mathf.Abs(turned) > k_OtherSpaceDegrees;
+
+        // Whether the floor is so far from where it was met that the world has to meet it again. Public, for testing.
+        public static bool IsFloorWrong(float off) => Mathf.Abs(off) > k_FloorWrong;
 
         // Just before switching to a mode, while the old one still runs: what else uses the camera
         // (PinchSensor) must let go of it before the AR session starts.
@@ -258,6 +288,7 @@ namespace CardboardXR.Stereo
             m_LastEyes = Vector3.zero;
             m_Ease = Vector3.zero;
             m_HasAnchored = false;
+            m_HasAligned = false;
             m_Stillness.Reset();
             m_Hold.Reset();
             m_Steady.Reset();
@@ -346,7 +377,7 @@ namespace CardboardXR.Stereo
                 else
                 {
                     var camera = ToVector3(m_Filter.PredictPosition(predictNs)) + m_Ease;
-                    m_Hold.Update(nowNs, ToVector3d(camera), IsStill);
+                    m_Hold.Update(nowNs, ToVector3d(camera), IsStill && !IsLocked);
                     var neck = camera + ToVector3(m_Hold.Offset) + rotation * (TrueCameraToEyes - k_NeckToEyes);
                     if (VisionSettings.SteadyStill.On)
                         neck = ToVector3(m_Steady.Update(nowNs, ToVector3d(neck)));
@@ -416,7 +447,7 @@ namespace CardboardXR.Stereo
         void HoldHeading(long nowNs)
         {
             var correction = Correction;
-            if (m_HasShownCorrection && IsStill)
+            if (m_HasShownCorrection && IsStill && !IsLocked)
             {
                 var turned = Mathf.DeltaAngle(0f, (correction * Quaternion.Inverse(m_ShownCorrection)).eulerAngles.y);
                 var most = k_StillTurnDegreesPerSecond * Mathf.Min((nowNs - m_ShownCorrectionNs) * 1e-9f, 0.1f);
@@ -444,6 +475,12 @@ namespace CardboardXR.Stereo
             var seconds = Mathf.Min(now - m_LastHeightTime, 0.1f);
             m_LastHeightTime = now;
             var target = m_HasFloor ? m_VirtualFloorHeight - (m_FloorHeight + Offset.y) : m_HeightWithoutFloor;
+            if (IsLocked && m_HasMetFloor && m_HasFloor)
+            {
+                if (!IsFloorWrong(target - m_HeightOffset))
+                    return;
+                m_HasMetFloor = false;
+            }
             var speed = k_FloorEaseMetersPerSecond;
             if (m_HasMetFloor || !m_HasFloor)
                 speed = (float)HiddenCorrection.Speed(m_Tracking ? m_Filter.Velocity.Length : 0, m_Turn);
@@ -517,14 +554,14 @@ namespace CardboardXR.Stereo
             if (!m_Return.IsReturning)
                 return;
             var speed = m_Tracking ? m_Filter.Velocity.Length : 0;
-            var turn = (float)HiddenCorrection.TurnSpeed(speed, m_Turn) * Mathf.Rad2Deg * seconds;
+            var turn = (IsLocked ? k_LockedTurnSpeed : (float)HiddenCorrection.TurnSpeed(speed, m_Turn) * Mathf.Rad2Deg) * seconds;
             TurnRecentering(Quaternion.Euler(0f, Mathf.Clamp(m_Return.Turn, -turn, turn), 0f));
             var way = m_Return.Way;
             // The height has its own easing.
             if (!m_HasFloor)
                 m_HeightWithoutFloor = m_HeightOffset + way.y;
             way.y = 0f;
-            var step = Vector3.ClampMagnitude(way, (float)HiddenCorrection.Speed(speed, m_Turn) * seconds);
+            var step = Vector3.ClampMagnitude(way, (IsLocked ? k_LockedReturnSpeed : (float)HiddenCorrection.Speed(speed, m_Turn)) * seconds);
             m_RecenterPivot -= Quaternion.Inverse(m_RecenterRotation) * step;
         }
 
@@ -588,7 +625,10 @@ namespace CardboardXR.Stereo
             m_Hold.Release();
             m_Steady.Reset();
             var before = m_ArOffset;
-            m_ArOffset = m_LastEyes - ToVector3(m_Hold.Offset) - (sample.position + sample.rotation * CameraToEyes);
+            var offset = m_LastEyes - ToVector3(m_Hold.Offset) - (sample.position + sample.rotation * CameraToEyes);
+            // AR lost track or put itself right, but its space is the same, and so the world stays where it is in it.
+            if (!IsLocked || !m_HasAnchored || IsOtherSpace(offset - before, 0f))
+                m_ArOffset = offset;
             if (m_HasAnchored)
                 Stability.Report(StabilityEvent.Reanchor, (m_ArOffset - before).magnitude, "the view held while AR's space moved under it");
             m_HasAnchored = true;
@@ -621,7 +661,10 @@ namespace CardboardXR.Stereo
             {
                 // A fresh alignment would turn the view by the change in correction; turn the
                 // recentering back by the same amount so it doesn't.
-                TurnRecentering(before * Quaternion.Inverse(ToQuaternion(m_Yaw.Correction)));
+                var turned = before * Quaternion.Inverse(ToQuaternion(m_Yaw.Correction));
+                if (!IsLocked || !m_HasAligned || IsOtherSpace(Vector3.zero, Mathf.DeltaAngle(0f, turned.eulerAngles.y)))
+                    TurnRecentering(turned);
+                m_HasAligned = true;
                 // Dealt with, so not HoldHeading's to take out again.
                 m_HasShownCorrection = false;
             }

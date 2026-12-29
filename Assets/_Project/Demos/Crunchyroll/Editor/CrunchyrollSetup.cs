@@ -29,7 +29,7 @@ namespace ProjectBootstrap
             var script = AssetDatabase.LoadAssetAtPath<TextAsset>($"{folder}/page.txt");
             if (script == null)
                 Debug.LogError($"[Crunchyroll] Missing {folder}/page.txt");
-            serialized.FindProperty("m_Script").objectReferenceValue = script;
+            serialized.FindProperty("m_PageScript").objectReferenceValue = script;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
     }

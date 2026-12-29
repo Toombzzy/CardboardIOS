@@ -194,7 +194,7 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
-        // A window over a floor and the end of a table, its shadow straight down, and with a lamp behind it on the left.
+        // A window over a floor and the end of a table, with its shadow; then the same as the camera would see the room, and a scan's waves over it.
         static void RenderFloorShadow(Camera camera, Scene scene, string folder)
         {
             foreach (var root in scene.GetRootGameObjects())
@@ -222,15 +222,107 @@ namespace ProjectBootstrap
             shadow.GetComponent<MeshFilter>().sharedMesh = mesh;
             shadow.GetComponent<MeshRenderer>().sharedMaterial = FloorShadow.Material;
             FloorShadow.Material.SetFloat("_Alpha", 1f);
-            foreach (var (name, slope) in new[] { ("window-shadow", Vector3.zero), ("window-shadow-lamp", new Vector3(0.25f, 0f, -0.3f)) })
+            FloorShadow.Build(FloorShadow.From(corners),
+                from => from.x is > 0.25f and < 1.25f && from.z is > 1.35f and < 2.05f ? -0.775f : -1.3f, mesh);
+            Render(camera, Path.Combine(folder, "window-shadow.png"), -22f, 0f, scene);
+            foreach (var root in scene.GetRootGameObjects())
+                root.SetActive(root == camera.gameObject || root == window.gameObject);
+            RenderCameraRoom(camera, scene, folder, FloorShadow.From(corners));
+        }
+
+        // The camera's picture of a striped room with a sensor's depth, at an eye 9 cm away: the stripes should be straight. The floor is 1.3 m down,
+        // with a table, and the window's shadow on both.
+        static void RenderCameraRoom(Camera camera, Scene scene, string folder, FloorShadow.Window window)
+        {
+            const int w = 256, h = 192, detail = 4;
+            var frustum = new Vector4(0f, 0f, 1.5f, 1.125f);
+            var tilt = Quaternion.Euler(22f, 0f, 0f);
+            Random.InitState(4);
+            // The true distance along a ray, and what's there.
+            float Hit(Vector3 way, out Color color)
             {
-                FloorShadow.Build(FloorShadow.From(corners), slope, (from, way) =>
+                var (nearest, floor) = (1e9f, way.y < 0f ? -1.3f / way.y : 1e9f);
+                color = Color.gray;
+                if (floor < nearest)
                 {
-                    var onTable = from + way * ((from.y + 0.775f) / -way.y);
-                    return onTable.x is > 0.25f and < 1.25f && onTable.z is > 1.35f and < 2.05f ? -0.775f : -1.3f;
-                }, mesh);
-                Render(camera, Path.Combine(folder, $"{name}.png"), -22f, 0f, scene);
+                    var at = way * floor;
+                    (nearest, color) = (floor, (Mathf.FloorToInt(at.x * 4f) + Mathf.FloorToInt(at.z * 4f) & 1) == 0 ? new Color(0.7f, 0.65f, 0.6f) : new Color(0.55f, 0.5f, 0.45f));
+                }
+                if (way.y < 0f && way * (-0.775f / way.y) is var on && on.x is > 0.25f and < 1.25f && on.z is > 1.35f and < 2.05f)
+                    (nearest, color) = (-0.775f / way.y, new Color(0.5f, 0.35f, 0.2f));
+                // A curtain in folds, 2.6 m away.
+                if (way.z > 0f && 2.6f / way.z < nearest)
+                {
+                    var x = way.x * 2.6f / way.z;
+                    (nearest, color) = (2.6f / way.z, Mathf.FloorToInt(x * 10f) % 2 == 0 ? new Color(0.3f, 0.35f, 0.6f) : new Color(0.75f, 0.75f, 0.85f));
+                }
+                return nearest;
             }
+            Vector3 Ray(float x, float y, int width, int height) =>
+                tilt * new Vector3(((x + 0.5f) / width - 0.5f) * frustum.z, ((y + 0.5f) / height - 0.5f) * frustum.w, 1f);
+            var depth = new Texture2D(w, h, TextureFormat.RFloat, false, true) { filterMode = FilterMode.Point };
+            var meters = new float[w * h];
+            for (var i = 0; i < meters.Length; i++)
+            {
+                var way = Ray(i % w, i / w, w, h);
+                meters[i] = Hit(way, out _) * Random.Range(0.99f, 1.01f);
+                // Off at the curtain's folds, and at a stretch of glass.
+                var x = way.x / way.z * 2.6f;
+                if (meters[i] * way.z > 2.5f)
+                    meters[i] *= x is > -1.1f and < -0.6f ? 2.5f : 1f + 0.12f * Mathf.Sin(x * 25f);
+            }
+            depth.SetPixelData(meters, 0);
+            depth.Apply(false);
+            var picture = new Texture2D(w * detail, h * detail, TextureFormat.RGBA32, false);
+            var colors = new Color[picture.width * picture.height];
+            for (var i = 0; i < colors.Length; i++)
+                Hit(Ray(i % picture.width, i / picture.width, picture.width, picture.height), out colors[i]);
+            picture.SetPixels(colors);
+            picture.Apply(false);
+
+            var fill = new Material(Shader.Find("CardboardXR/PassthroughFill"));
+            using var room = new CardboardXR.Stereo.RoomDepth(fill);
+            var material = new Material(Shader.Find("CardboardXR/Passthrough")) { mainTexture = picture };
+            material.SetTexture("_DepthMap", depth);
+            material.SetMatrix("_DepthTransform", Matrix4x4.identity);
+            material.SetVector("_DepthFrustum", frustum);
+            material.SetFloat("_RealDepth", 1f);
+            material.SetFloat("_DepthWrite", 1f);
+            material.SetFloat("_DepthTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
+            material.SetFloat("_FlatDistance", 3f);
+            var screen = new GameObject("Screen", typeof(MeshFilter), typeof(MeshRenderer));
+            SceneManager.MoveGameObjectToScene(screen, scene);
+            screen.transform.rotation = tilt;
+            screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(w, h);
+            screen.GetComponent<MeshRenderer>().sharedMaterial = material;
+            FloorShadow.ForPicture(window, 1f, out var place, out var shape);
+            var (places, shapes) = (new Vector4[FloorShadow.k_Most], new Vector4[FloorShadow.k_Most]);
+            (places[0], shapes[0]) = (place, shape);
+            FloorShadow.SetOnPicture(places, shapes, 1);
+            var from = camera.transform.position;
+            camera.transform.position = new Vector3(0.05f, 0.03f, -0.07f);
+            // As it was, every edge of the depth in it, and now.
+            Render(camera, Path.Combine(folder, "camera-room-own-depth.png"), -22f, 0f, scene);
+            material.SetTexture("_RoomMap", room.Add(depth, Matrix4x4.identity, frustum, Matrix4x4.identity, 1f / 3f, 0f));
+            Render(camera, Path.Combine(folder, "camera-room.png"), -22f, 0f, scene);
+
+            var ripple = new Material(Resources.Load<Shader>("RoomRipple"));
+            ripple.SetVector("_Origin", Vector3.zero);
+            ripple.SetFloat("_Reach", 2.9f);
+            ripple.SetFloat("_Shown", 1f);
+            foreach (var (at, size) in new[] { (new Vector3(0f, -1.3f, 1.3f), new Vector3(6f, 0.01f, 2.6f)), (new Vector3(0f, 0.2f, 2.6f), new Vector3(6f, 3f, 0.01f)), (new Vector3(0.75f, -0.8f, 1.7f), new Vector3(1f, 0.05f, 0.7f)) })
+            {
+                var part = new GameObject("Part", typeof(MeshFilter), typeof(MeshRenderer));
+                SceneManager.MoveGameObjectToScene(part, scene);
+                part.transform.position = at;
+                part.transform.localScale = size;
+                part.GetComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+                part.GetComponent<MeshRenderer>().sharedMaterial = ripple;
+                part.GetComponent<MeshRenderer>().sortingOrder = CardboardXR.Stereo.RoomMeshScanner.k_SortingOrder;
+            }
+            Render(camera, Path.Combine(folder, "scan-ripple.png"), -22f, 0f, scene);
+            camera.transform.position = from;
+            FloorShadow.SetOnPicture(places, shapes, 0);
         }
 
         static void WithSampleGames(System.Action<string> use)

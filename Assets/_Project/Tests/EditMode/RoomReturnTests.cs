@@ -98,6 +98,23 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void LockedToARItOnlyMovesForWhatIsPlainlyOff()
+        {
+            var room = new RoomReturn(0.05f, 2f);
+            Run(room, Pose.identity, k_Anchor, RoomReturn.k_SettleSeconds + 1f);
+            Run(room, new Pose(new Vector3(0.04f, 0f, 0f), Quaternion.identity), k_Anchor, 10f);
+            Assert.IsFalse(room.IsReturning, "as much as a scan's place wavers");
+            Run(room, new Pose(new Vector3(0.2f, 0f, 0f), Quaternion.identity), k_Anchor, 0.1f);
+            Assert.IsTrue(room.IsReturning);
+            // AR putting its place right is the same space; a restart isn't. And the floor is met again only if it was wrong.
+            Assert.IsFalse(HeadPoseFusion.IsOtherSpace(new Vector3(0.4f, 0f, 0.3f), 5f));
+            Assert.IsTrue(HeadPoseFusion.IsOtherSpace(new Vector3(2f, 0f, 0f), 0f));
+            Assert.IsTrue(HeadPoseFusion.IsOtherSpace(Vector3.zero, -90f));
+            Assert.IsFalse(HeadPoseFusion.IsFloorWrong(0.04f));
+            Assert.IsTrue(HeadPoseFusion.IsFloorWrong(-0.5f));
+        }
+
+        [Test]
         public void ALittleIsLeftAlone()
         {
             var room = Settled(Pose.identity);

@@ -160,7 +160,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
   on it, to move on to it. The grey circles above a window's top right corner make it
   full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
-  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. Each has a soft shadow on the floor or furniture below it, away from the brightest light the camera has seen in the room; *Window shadows* on the Picture page turns them off. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
+  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. Each window and menu has a soft shadow straight under it, on whatever is below: with LiDAR anything the camera sees, else the surfaces it has found or the floor; *Window shadows* on the Picture page turns them off. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
   a room scan take the whole view, and hide the windows until they end. So does a YouTube video on the *Big screen* or in *Theatre*, unless the camera's view is behind it.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
@@ -204,12 +204,12 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. Keep still at the volume you want and it's set, and stays while you take your hand away; so it does if you just move off
   or open your hand. A new thumbs up changes it again. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
-- **Recenter by hand** (6DoF): roll your hand into an O, all fingers together against the thumb, so you can see through the hole, and hold it for
-  0.7 seconds. A ring fills up around it, then your windows come back in front of you. *Recenter with an O* on the Comfort page turns it off.
+- **Recenter by hand** (6DoF): roll your hand into an O, an almost closed fist the camera can see through, and hold it for
+  0.6 seconds, or a second if the depth sensor can't make out the hole. A ring fills up around it, then everything comes back in front of you: windows, menu and big screen. *Recenter with an O* on the Comfort page turns it off.
 - **Stop a gesture** (6DoF): open your hand with its back to you. While you hold it so, nothing it does counts.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
-  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It stays
+  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan; with LiDAR the room's shape shows faintly meanwhile, in waves that run out from you), and the toggles *6DoF* and *Passthrough*. It stays
   where it opened when you turn, and comes along when you walk. To move it, or any other panel, look at an
   empty part of it, pinch and drag. The *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
@@ -222,13 +222,13 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, the
   hold to recenter and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
-  view steady while your head is still (*Steady when still*), the wall warning, *Hide behind furniture*, and how steady
+  view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), the wall warning, *Hide behind furniture*, and how steady
   tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
   screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,
   read when a video starts.
-- **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on. *Recent* lists what you watched last;
+- **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on, in a window, with *Browse* first. *Recent* lists what you watched last;
   *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand, or
   by pointing a finger at the lower half of the page and swiping up or down (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
   asks for the microphone the first time. *By touch* shows the site full screen, for signing in. A video plays in the same window, over its buttons, and goes on while you use

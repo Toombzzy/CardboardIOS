@@ -62,8 +62,6 @@ namespace CardboardXR.Demos
                 (Volume = gameObject.AddComponent<VolumeGesture>()).Initialize(this);
                 gameObject.AddComponent<RecenterGesture>().Initialize(this);
             }
-            if (m_Passthrough != null)
-                gameObject.AddComponent<RoomLight>().Initialize(m_Passthrough);
         }
 
         void OnDestroy()
