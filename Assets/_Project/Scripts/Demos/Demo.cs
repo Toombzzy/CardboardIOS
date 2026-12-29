@@ -34,6 +34,10 @@ namespace CardboardXR.Demos
         // How often it updates while another app is in use, in seconds; 0 for every frame.
         public virtual float BackgroundSeconds => 1f;
 
+        // How much of the view its window fills full screen, across, in degrees: by default no more than is easily looked
+        // around in. A game's reaches out of the corners of the eyes.
+        public virtual float FullAcross => DemoManager.k_FullAcross;
+
         // Whether it draws over everything Unity does, so what isn't on another window is for it, and whether the gaze is
         // on something it draws there.
         public virtual bool IsOnTop => false;

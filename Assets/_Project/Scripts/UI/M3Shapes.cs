@@ -12,7 +12,10 @@ namespace CardboardXR.UI
         public const int k_Size = 128;
         public const float k_Radius = k_Size / 2f;
 
+        const float k_RingPixels = 8f;
+
         static Sprite s_Round;
+        static Sprite s_Ring;
 
         public static Sprite Round
         {
@@ -54,6 +57,40 @@ namespace CardboardXR.UI
                 SpriteMeshType.FullRect, new Vector4(k_Radius, k_Radius, k_Radius, k_Radius));
             sprite.name = "M3 Round";
             return sprite;
+        }
+
+        // The same, but hollow: a line around a rounded rectangle, an eighth as thick as its corners' radius. Only for UI
+        // made at runtime.
+        public static Sprite Ring
+        {
+            get
+            {
+                if (s_Ring != null)
+                    return s_Ring;
+                var texture = new Texture2D(k_Size, k_Size, TextureFormat.RGBA32, true)
+                {
+                    name = "M3 Ring",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Trilinear,
+                    hideFlags = HideFlags.DontSave,
+                };
+                var pixels = new Color32[k_Size * k_Size];
+                for (var y = 0; y < k_Size; y++)
+                {
+                    for (var x = 0; x < k_Size; x++)
+                    {
+                        var away = new Vector2(x + 0.5f - k_Radius, y + 0.5f - k_Radius).magnitude;
+                        var coverage = Mathf.Clamp01(k_Radius - away + 0.5f) * Mathf.Clamp01(away - (k_Radius - k_RingPixels) + 0.5f);
+                        pixels[y * k_Size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(coverage * 255f));
+                    }
+                }
+                texture.SetPixels32(pixels);
+                texture.Apply(true);
+                s_Ring = Sprite.Create(texture, new Rect(0, 0, k_Size, k_Size), new Vector2(0.5f, 0.5f), 100f, 0,
+                    SpriteMeshType.FullRect, Vector4.one * (k_Radius - 1f));
+                s_Ring.hideFlags = HideFlags.DontSave;
+                return s_Ring;
+            }
         }
 
         // Gives the image rounded corners of this radius in canvas units (dp), never more than half its

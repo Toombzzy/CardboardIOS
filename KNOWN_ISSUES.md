@@ -85,6 +85,11 @@ yet: compare the `[Hands] Landmarker on the Neural Engine` and `[Frames]` log li
 The game keeps its state for as long as the app is open, so closing its window only pauses it. If it ever
 stops with an error, the whole app has to be closed and opened again. Playing online and rumble are left out.
 
+### Console games haven't been tried on the phone
+
+The loader was run on a computer with the Nintendo DS, Game Boy Advance, Game Boy and NES emulators; the others, DS touch and saves
+weren't. An iPhone doesn't let emulators make code as they run, so Nintendo DS and PlayStation games may be too slow there.
+
 ## Pixel 9 Pro
 
 ### The display drops to 60 Hz while the camera runs

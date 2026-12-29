@@ -20,19 +20,6 @@ MonoBehaviour:
     ScanSurfaces: 0
     KeepPlacedObjects: 0
   m_Demos:
-  - Id: sandbox
-    Title: Cube Sandbox
-    Description: Your own room, through the camera. Look at a table or the floor and tap or pinch to put a cube there, then pick cubes up with your hand and move them.
-    Tagline: Put cubes on your real tables and floor, and move them by hand
-    Icon: view_in_ar
-    Tint: {r: 0.78, g: 0.49, b: 0.12, a: 1}
-    ScenePath: Assets/_Project/Demos/Sandbox/Sandbox.unity
-    Requirements:
-      SixDof: 2
-      Passthrough: 2
-      Hands: 2
-      ScanSurfaces: 1
-      KeepPlacedObjects: 0
   - Id: youtube
     Title: YouTube
     Description: Watch YouTube in a window or on a big screen. Search by typing or speaking, or browse the site, all by looking and pinching.
@@ -40,6 +27,19 @@ MonoBehaviour:
     Icon: play_arrow
     Tint: {r: 0.72, g: 0.16, b: 0.16, a: 1}
     ScenePath: Assets/_Project/Demos/YouTube/YouTube.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+  - Id: games
+    Title: Games
+    Description: 'Play your own console games in a window or all around you, with a Bluetooth controller: Nintendo DS, Game Boy, NES, Super Nintendo, PlayStation and more.'
+    Tagline: Your own console games, from Nintendo DS to PlayStation
+    Icon: apps
+    Tint: {r: 0.45, g: 0.3, b: 0.75, a: 1}
+    ScenePath: Assets/_Project/Demos/Games/Games.unity
     Requirements:
       SixDof: 0
       Passthrough: 0
@@ -58,6 +58,19 @@ MonoBehaviour:
       Passthrough: 0
       Hands: 0
       ScanSurfaces: 0
+      KeepPlacedObjects: 0
+  - Id: sandbox
+    Title: Cube Sandbox
+    Description: Your own room, through the camera. Look at a table or the floor and tap or pinch to put a cube there, then pick cubes up with your hand and move them.
+    Tagline: Put cubes on your real tables and floor, and move them by hand
+    Icon: view_in_ar
+    Tint: {r: 0.78, g: 0.49, b: 0.12, a: 1}
+    ScenePath: Assets/_Project/Demos/Sandbox/Sandbox.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 2
+      Hands: 2
+      ScanSurfaces: 1
       KeepPlacedObjects: 0
   - Id: scan-room
     Title: Scan My Room

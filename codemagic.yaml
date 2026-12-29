@@ -36,6 +36,11 @@ workflows:
           python3 Native/Mario64/build.py --app build/CardboardXR.xcarchive/Products/Applications/*.app > mario.log 2>&1 \
             || echo "MARIO 64 IS NOT IN THIS APP. Why is in mario.log:"
           tail -40 mario.log
+      - name: Add the consoles
+        script: |
+          # Only here, as Mario 64, and the app works without them too.
+          python3 Native/Consoles/build.py --app build/CardboardXR.xcarchive/Products/Applications/*.app \
+            || echo "THE CONSOLES ARE NOT IN THIS APP"
       - name: Package the ipa
         script: |
           set -e

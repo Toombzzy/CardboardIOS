@@ -184,6 +184,8 @@ namespace CardboardXR.Stereo
         // hand models fit in a frame, and the phone stays cooler than at 120.
         public const int k_FrameRate = 60;
 
+        const float k_MaxEyePixels = 3072f;
+
         static void ApplyFrameRate()
         {
             Application.targetFrameRate = k_FrameRate;
@@ -291,8 +293,8 @@ namespace CardboardXR.Stereo
                 return;
             }
 
-            CreateEye(Eye.Left);
-            CreateEye(Eye.Right);
+            CreateEye(Eye.Left, screenSize.y);
+            CreateEye(Eye.Right, screenSize.y);
             PlaceEyes();
             CreateCompositor(screenSize);
         }
@@ -318,12 +320,24 @@ namespace CardboardXR.Stereo
             m_EyeCameras[0] = eyeCamera;
         }
 
-        void CreateEye(Eye eye)
+        // How large to draw an eye's picture, so that scale 1 is one pixel for each of the screen's in the middle of the lens,
+        // where it's looked at the most. It goes by how much the eye sees: with a fixed size, a wider view was a softer one.
+        // view is in radians, as LensDistortion gives it. Pure, for testing.
+        public static Vector2Int EyeTextureSize(Vector4 view, float focalLength, float pixelsPerMeter, float scale)
+        {
+            var perTangent = pixelsPerMeter * focalLength * scale;
+            var size = perTangent * new Vector2(Mathf.Tan(view.x) + Mathf.Tan(view.y), Mathf.Tan(view.z) + Mathf.Tan(view.w));
+            // Smaller as a whole if it's too large, to keep its shape.
+            size *= Mathf.Min(1f, k_MaxEyePixels / Mathf.Max(size.x, size.y));
+            return new Vector2Int(Mathf.Max(16, Mathf.RoundToInt(size.x)), Mathf.Max(16, Mathf.RoundToInt(size.y)));
+        }
+
+        void CreateEye(Eye eye, float screenHeight)
         {
             var index = (int)eye;
-            var width = Mathf.Max(16, Mathf.RoundToInt(Screen.width * 0.5f * m_RenderScale));
-            var height = Mathf.Max(16, Mathf.RoundToInt(Screen.height * m_RenderScale));
-            m_EyeTextures[index] = new RenderTexture(width, height, 24)
+            var size = EyeTextureSize(m_Lens.GetFieldOfView(eye), m_Adjusted.screenToLensDistance, Screen.height / screenHeight, m_RenderScale);
+            Debug.Log($"[Stereo] {eye} eye drawn at {size.x}x{size.y}");
+            m_EyeTextures[index] = new RenderTexture(size.x, size.y, 24)
             {
                 name = $"{eye} Eye",
                 antiAliasing = m_Msaa,

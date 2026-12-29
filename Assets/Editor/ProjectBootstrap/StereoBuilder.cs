@@ -294,7 +294,7 @@ namespace ProjectBootstrap
             BuildFade(head, demos);
             var boundary = BuildRoomBoundary(origin, fusion, boundaryShader);
             // Shown in 6DoF only (RoomBoundary), where there's AR to scan with.
-            var scanButton = ToolbarItem(panel, "Scan", "radar", "Scan Room", boundary.ToggleScan);
+            var scanButton = ToolbarItem(panel, "Scan", "radar", "Scan Room", new Color(0.98f, 0.45f, 0.5f), boundary.ToggleScan);
             toolbar[4] = scanButton;
             var serializedBoundary = new SerializedObject(boundary);
             serializedBoundary.FindProperty("m_ScanButton").objectReferenceValue = scanButton;
@@ -888,7 +888,7 @@ namespace ProjectBootstrap
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        // Soft main-light shadows over k_ShadowDistance, received by transparent objects too, in every
+        // The whole screen's detail, and soft main-light shadows over k_ShadowDistance, received by transparent objects too, in every
         // URP asset and renderer the project uses.
         static void ConfigureShadows()
         {
@@ -906,6 +906,14 @@ namespace ProjectBootstrap
                 var changed = false;
                 changed |= Set(serialized.FindProperty("m_MainLightShadowsSupported"), true);
                 changed |= Set(serialized.FindProperty("m_SoftShadowsSupported"), true);
+                // Unity's template has phones draw at 0.8 and stretch that to the screen. The eyes' pictures have a size of
+                // their own (StereoRig.EyeTextureSize), so it only softened the last step, and cost a copy of the whole screen.
+                var scale = serialized.FindProperty("m_RenderScale");
+                if (!Mathf.Approximately(scale.floatValue, 1f))
+                {
+                    scale.floatValue = 1f;
+                    changed = true;
+                }
                 var distance = serialized.FindProperty("m_ShadowDistance");
                 if (!Mathf.Approximately(distance.floatValue, k_ShadowDistance))
                 {
@@ -982,7 +990,7 @@ namespace ProjectBootstrap
             UnityEventTools.AddPersistentListener(pointer.OnHold, fusion.Recenter);
         }
 
-        // Core's controls, as a Material floating toolbar: icon-and-label items on a pill-shaped surface,
+        // Core's controls, as a game console's dock: round buttons over their labels on a pill-shaped surface,
         // in three groups split by dividers: Apps and Settings, which show the app library and the
         // settings menu above it; the actions,
         // Recenter and Scan Room (6DoF only); and the toggles, 6DoF and Passthrough, shown selected
@@ -1007,13 +1015,13 @@ namespace ProjectBootstrap
             // Apps shows the app library above the panel (BuildLibrary), the way to the lobby and
             // between demos.
             var library = demos.gameObject.AddComponent<AppLibrary>();
-            items[0] = ToolbarItem(panel, "Apps", "apps", "Apps", library.Toggle);
-            items[1] = ToolbarItem(panel, "Recenter", "my_location", "Recenter", fusion.Recenter);
-            items[2] = ToolbarItem(panel, "Tracking Mode", "view_in_ar", "6DoF", fusion.ToggleMode);
-            items[3] = ToolbarItem(panel, "Passthrough", "visibility", "Passthrough", passthrough.Toggle);
+            items[0] = ToolbarItem(panel, "Apps", "apps", "Apps", new Color(0.82f, 0.74f, 1f), library.Toggle);
+            items[1] = ToolbarItem(panel, "Recenter", "my_location", "Recenter", new Color(0.36f, 0.78f, 0.98f), fusion.Recenter);
+            items[2] = ToolbarItem(panel, "Tracking Mode", "view_in_ar", "6DoF", new Color(0.98f, 0.72f, 0.28f), fusion.ToggleMode);
+            items[3] = ToolbarItem(panel, "Passthrough", "visibility", "Passthrough", new Color(0.42f, 0.86f, 0.56f), passthrough.Toggle);
             // Settings shows the settings menu in the library's place (BuildVisionMenu).
             var menu = demos.gameObject.AddComponent<VisionPanel>();
-            items[5] = ToolbarItem(panel, "Settings", "tune", "Settings", menu.Toggle);
+            items[5] = ToolbarItem(panel, "Settings", "tune", "Settings", new Color(0.72f, 0.72f, 0.72f), menu.Toggle);
             return (items, panel);
         }
 
@@ -1023,8 +1031,8 @@ namespace ProjectBootstrap
         // The items' 76 dp and the padding around them.
         const float k_ToolbarHeight = 76f + 2f * k_ToolbarPadding;
 
-        static M3Button ToolbarItem(RectTransform panel, string name, string icon, string label, UnityAction onClick) =>
-            M3.ToolbarItem(name, panel, icon, label, new Vector2(0f, k_ToolbarItemY), k_ToolbarItemWidth, onClick);
+        static M3Button ToolbarItem(RectTransform panel, string name, string icon, string label, Color ring, UnityAction onClick) =>
+            M3.DockItem(name, panel, icon, label, ring, new Vector2(0f, k_ToolbarItemY), k_ToolbarItemWidth, onClick);
 
         // The toolbar as the app's settings panel, summoned anywhere (SettingsSummoner): a round gear
         // button that appears between thumb and index finger while a palm faces the user, and a round
@@ -1053,21 +1061,20 @@ namespace ProjectBootstrap
         // The app library: a surface above the settings panel, part of it, so it follows and closes
         // with it, hidden until Apps shows it. AppLibrary puts the tiles in at runtime, from the catalog.
         // How opaque the library's surface is: enough to keep the names readable over a busy room.
-        const float k_LibraryOpacity = 0.6f;
+        const float k_LibraryOpacity = 0.92f;
 
         static void BuildLibrary(RectTransform panel, DemoManager demos, SettingsSummoner settings, M3Button appsButton,
             DemoCatalog catalog)
         {
-            var size = AppLibrary.Size(catalog.Demos.Count + 1);
-            // Translucent, like visionOS's glass: the room (or scene) shows through behind the icons. Part
-            // of the panel, but placed by SettingsSummoner at eye level, upright, with the panel below.
+            var size = AppLibrary.Size(catalog.Demos.Count + 1);// Nearly solid, like a console's home menu. Part
+        // of the panel, but placed by SettingsSummoner at eye level, upright, with the panel below.
             var root = M3.Surface("App Library", panel, Vector2.zero, size, M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_LibraryOpacity),
                 M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
             root.gameObject.AddComponent<M3Window>();
             var grid = M3.Group("Grid", root, Vector2.zero, size);
             var tagline = M3.Text("Tagline", root, "", M3Theme.Type.BodyMedium, new Vector2(0f, -size.y / 2f + 16f + 14f),
-                new Vector2(size.x - 32f, 28f), M3Theme.OnSurfaceVariant);
+                new Vector2(size.x - 32f, 28f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
             root.gameObject.SetActive(false);
 
             var serializedSettings = new SerializedObject(settings);
@@ -1106,7 +1113,7 @@ namespace ProjectBootstrap
             serializedCore.ApplyModifiedPropertiesWithoutUndo();
 
             var (toolbar, panel) = BuildToolbar(fusion, passthrough, demos);
-            toolbar[4] = ToolbarItem(panel, "Scan", "radar", "Scan Room", boundary.ToggleScan);
+            toolbar[4] = ToolbarItem(panel, "Scan", "radar", "Scan Room", new Color(0.98f, 0.45f, 0.5f), boundary.ToggleScan);
             ArrangeToolbar(panel, toolbar);
             var settings = BuildSettings(origin, fusion, panel);
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);

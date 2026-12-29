@@ -8,12 +8,12 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Demos
 {
-    // The app library, like visionOS's or Quest's: a grid of app icons and names above the settings
+    // The app library, like a game console's home menu: a row of big app tiles under their names above the settings
     // panel, which its Apps button shows and hides. The lobby comes first, then each demo in the
     // catalog; pick one and that app's window opens beside the library, which stays open for more (the X closes it, and the
     // windows come together: DemoManager.Arrange). Picking one that's open closes the library and brings it
-    // back into use, and picking the lobby closes them all. Apps that are open are marked with a dot under their names.
-    // Looking at an app shows its one-line tagline under the grid. Entering the lobby opens the
+    // back into use, and picking the lobby closes them all. Apps that are open are marked with a dot under their tiles.
+    // Looking at an app rings its tile and shows its one-line tagline at the bottom. The time and battery are at the top. Entering the lobby opens the
     // settings panel with the library showing (Open, from LobbyFlow), since the lobby is only a room
     // to start from. Part of the settings panel, so it follows the panel and
     // closes with it. Tiles are built at runtime from the catalog, so a new demo needs only a catalog
@@ -25,26 +25,34 @@ namespace CardboardXR.Demos
     public class AppLibrary : MonoBehaviour
     {
         // In dp: each app's cell, its icon tile, and the gaps between cells and around the grid.
-        public const float k_CellWidth = 128f;
-        // Kept short, so it sits at eye level with the settings panel close below it.
-        public const float k_CellHeight = 124f;
-        const float k_IconSize = 72f;
-        const float k_IconRadius = 18f;
-        const float k_Gap = 8f;
+        public const float k_CellWidth = k_TileSize;
+        // The name, the tile, and the dot.
+        public const float k_CellHeight = k_NameHeight + k_TileSize + k_DotRoom;
+        const float k_TileSize = 132f;
+        const float k_TileRadius = 18f;
+        const float k_NameHeight = 32f;
+        const float k_DotRoom = 16f;
+        const float k_RingGap = 5f;
+        const float k_Gap = 12f;
+        // The time and battery, above the tiles.
+        const float k_HeaderHeight = 32f;
+        // Around the line between the tiles and the tagline.
+        const float k_LineRoom = 12f;
         const float k_Padding = 16f;
         const float k_TaglineHeight = 28f;
-        public const int k_Columns = 3;
-        // Rows a page: two keep the library short enough to sit at eye level with the settings panel
-        // close below it. A third row would push the panel 5 degrees further down, and each row after
-        // that 5 more.
-        public const int k_Rows = 2;
+        public const int k_Columns = 4;
+        // Rows a page: one, as on a console, which keeps the library short enough to sit at eye level with the
+        // settings panel close below it.
+        public const int k_Rows = 1;
         // When there's more than a page: an arrow either side of the grid, and a row of page dots
         // between the grid and the tagline.
         const float k_ArrowSize = M3Theme.k_Target;
+        const float k_ArrowGap = 8f;
         const float k_DotsHeight = 14f;
         const float k_DotSize = 6f;
         const float k_DotSpacing = 12f;
         const string k_Prompt = "Look at an app to see what it is";
+        const float k_StatusSeconds = 1f;
         // Picks this soon after the library appears are ignored: it opens where the user is looking,
         // and the pinch that opened it (or a flicker of it) landed on a tile 0.6 s later, reopening the
         // demo just left.
@@ -75,6 +83,9 @@ namespace CardboardXR.Demos
         int m_Pages = 1;
         float m_ShownAt = float.NegativeInfinity;
         bool m_Built;
+        TMP_Text m_Status;
+        TMP_Text m_Open;
+        float m_NextStatus;
         DemoCatalog.Entry m_Picked;
         int m_OpenCount = -1;
 
@@ -94,7 +105,7 @@ namespace CardboardXR.Demos
         // The page an app is on, by its place in the library (the lobby is 0).
         public static int PageOf(int index, int rows = k_Rows) => Mathf.Max(0, index) / PerPage(rows);
 
-        // The library's size in dp for this many apps: the grid, as many rows as a page holds at most,
+        // The library's size in dp for this many apps: the time, the grid, as many rows as a page holds at most,
         // and the tagline under it; with more than a page, the arrows beside the grid and the page
         // dots under it too.
         public static Vector2 Size(int apps, int rows = k_Rows)
@@ -102,10 +113,10 @@ namespace CardboardXR.Demos
             var paged = Pages(apps, rows) > 1;
             var shown = paged ? Mathf.Max(1, rows) : Mathf.Max(1, (apps + k_Columns - 1) / k_Columns);
             var width = k_Columns * k_CellWidth + (k_Columns - 1) * k_Gap + 2f * k_Padding;
-            var height = shown * k_CellHeight + (shown - 1) * k_Gap + k_Gap + k_TaglineHeight + 2f * k_Padding;
+            var height = k_HeaderHeight + shown * k_CellHeight + (shown - 1) * k_Gap + k_LineRoom + k_TaglineHeight + 2f * k_Padding;
             if (paged)
             {
-                width += 2f * (k_ArrowSize + k_Gap);
+                width += 2f * (k_ArrowSize + k_ArrowGap);
                 height += k_DotsHeight;
             }
             return new Vector2(width, height);
@@ -119,9 +130,9 @@ namespace CardboardXR.Demos
             var slot = index % PerPage(rows);
             var column = slot % k_Columns;
             var row = slot / k_Columns;
-            var left = -size.x / 2f + k_Padding + (Pages(apps, rows) > 1 ? k_ArrowSize + k_Gap : 0f);
+            var left = -size.x / 2f + k_Padding + (Pages(apps, rows) > 1 ? k_ArrowSize + k_ArrowGap : 0f);
             var x = left + k_CellWidth / 2f + column * (k_CellWidth + k_Gap);
-            var y = size.y / 2f - k_Padding - k_CellHeight / 2f - row * (k_CellHeight + k_Gap);
+            var y = size.y / 2f - k_Padding - k_HeaderHeight - k_CellHeight / 2f - row * (k_CellHeight + k_Gap);
             return new Vector2(x, y);
         }
 
@@ -149,8 +160,12 @@ namespace CardboardXR.Demos
                 m_Grid.sizeDelta = size;
             if (m_Tagline != null)
             {
-                m_Tagline.rectTransform.anchoredPosition = TaglinePosition(size);
-                m_Tagline.rectTransform.sizeDelta = new Vector2(size.x - 2f * k_Padding, k_TaglineHeight);
+                // On the left, leaving room for how to open an app on the right.
+                const float open = 130f;
+                m_Tagline.rectTransform.anchoredPosition = TaglinePosition(size) + new Vector2(4f - open / 2f, 0f);
+                m_Tagline.rectTransform.sizeDelta = new Vector2(size.x - 2f * k_Padding - 8f - open, k_TaglineHeight);
+                m_Tagline.alignment = TextAlignmentOptions.Left;
+                m_Tagline.textWrappingMode = TextWrappingModes.NoWrap;
             }
         }
 
@@ -225,9 +240,31 @@ namespace CardboardXR.Demos
         // Apps open and close while it shows.
         void Update()
         {
-            if (IsShown && m_Demos.OpenCount != m_OpenCount)
+            if (!IsShown)
+                return;
+            if (m_Demos.OpenCount != m_OpenCount)
                 MarkRunning();
+            if (Time.unscaledTime >= m_NextStatus)
+                ShowStatus();
         }
+
+        // The time and battery, and how to open an app with what's in hand.
+        void ShowStatus()
+        {
+            m_NextStatus = Time.unscaledTime + k_StatusSeconds;
+            Set(m_Status, Status(System.DateTime.Now, SystemInfo.batteryLevel));
+            Set(m_Open, Controllers.Pads.Count > 0 ? "<b>A</b>  Open" : "Pinch to open");
+
+            static void Set(TMP_Text text, string words)
+            {
+                if (text != null && text.text != words)
+                    text.text = words;
+            }
+        }
+
+        // The battery is from 0 to 1, or below 0 where there's none. Public, for testing.
+        public static string Status(System.DateTime now, float battery) =>
+            now.ToString("t") + (battery < 0f ? "" : $"    {Mathf.RoundToInt(battery * 100f)}%");
 
         void MarkRunning()
         {
@@ -261,7 +298,28 @@ namespace CardboardXR.Demos
                 BuildPaging(apps);
                 Debug.Log($"[Demos] App library: {apps} apps on {m_Pages} pages of {PerPage(m_Rows)}");
             }
+            BuildFrame(Size(apps, m_Rows));
             ShowPage(0);
+        }
+
+        // What's around the tiles: the menu's name, the time and battery above them, and a line under them with how to
+        // open one beside the tagline.
+        void BuildFrame(Vector2 size)
+        {
+            const float side = 200f;
+            var inner = size.x - 2f * k_Padding;
+            var top = size.y / 2f - k_Padding - 12f;
+            var x = inner / 2f - side / 2f - 8f;
+            M3.Text("Home", m_Grid, "Home", M3Theme.Type.TitleMedium, new Vector2(-x, top), new Vector2(side, 24f),
+                alignment: TextAlignmentOptions.Left);
+            m_Status = M3.Text("Status", m_Grid, "", M3Theme.Type.TitleMedium, new Vector2(x, top), new Vector2(side, 24f),
+                alignment: TextAlignmentOptions.Right);
+            var bottom = TaglinePosition(size).y;
+            M3.Surface("Line", m_Grid, new Vector2(0f, bottom + k_TaglineHeight / 2f + k_LineRoom / 2f), new Vector2(inner, 1.5f),
+                M3Theme.OutlineVariant, 0f);
+            m_Open = M3.Text("Open", m_Grid, "", M3Theme.Type.LabelLarge, new Vector2(x, bottom), new Vector2(side, k_TaglineHeight),
+                alignment: TextAlignmentOptions.Right);
+            ShowStatus();
         }
 
         // The arrows, round and tonal, either side of the grid at its middle height, and a dot per page
@@ -270,11 +328,12 @@ namespace CardboardXR.Demos
         {
             var size = Size(apps, m_Rows);
             var gridHeight = m_Rows * k_CellHeight + (m_Rows - 1) * k_Gap;
-            var y = size.y / 2f - k_Padding - gridHeight / 2f;
+            // Level with the tiles, not with the names over them.
+            var y = size.y / 2f - k_Padding - k_HeaderHeight - gridHeight / 2f - (k_NameHeight - k_DotRoom) / 2f;
             var x = size.x / 2f - k_Padding - k_ArrowSize / 2f;
             m_Previous = M3.IconButton("Previous Apps", m_Grid, "chevron_left", M3Button.Variant.Tonal, new Vector2(-x, y), () => Turn(-1));
             m_Next = M3.IconButton("Next Apps", m_Grid, "chevron_right", M3Button.Variant.Tonal, new Vector2(x, y), () => Turn(1));
-            var dotsY = -size.y / 2f + k_Padding + k_TaglineHeight + k_DotsHeight / 2f;
+            var dotsY = -size.y / 2f + k_Padding + k_TaglineHeight + k_LineRoom + k_DotsHeight / 2f;
             for (var page = 0; page < m_Pages; page++)
             {
                 var dotX = (page - (m_Pages - 1) / 2f) * k_DotSpacing;
@@ -293,7 +352,7 @@ namespace CardboardXR.Demos
             Debug.Log($"[Demos] App library page {m_Page + 1} of {m_Pages}");
         }
 
-        // Shows that page's tiles only, marks its dot, and dims an arrow that has no page to go to.
+        // Shows that page's tiles only, marks its dot, and hides an arrow that has no page to go to.
         void ShowPage(int page)
         {
             m_Page = Mathf.Clamp(page, 0, m_Pages - 1);
@@ -303,36 +362,42 @@ namespace CardboardXR.Demos
             for (var i = 0; i < m_Dots.Count; i++)
                 m_Dots[i].color = i == m_Page ? M3Theme.Primary : M3Theme.Outline;
             if (m_Previous != null)
-                m_Previous.Interactable = m_Page > 0;
+                m_Previous.gameObject.SetActive(m_Page > 0);
             if (m_Next != null)
-                m_Next.Interactable = m_Page < m_Pages - 1;
+                m_Next.gameObject.SetActive(m_Page < m_Pages - 1);
             // A tile on the page just left may have been the one looked at.
             if (m_Tagline != null)
                 m_Tagline.text = k_Prompt;
         }
 
-        // One app: an icon on a colored rounded square over its name, the whole cell the target, with
-        // a state layer behind it for the gaze, and a dot under the name while it's running.
+        // One app: a big colored tile with its icon, the target, under its name, with a ring around it while it's looked
+        // at and a dot under it while it's running.
         void Tile(int index, int apps, DemoCatalog.Entry entry, string title, string tagline, string icon, Color tint)
         {
             var cell = M3.Group($"App {title}", m_Grid, CellPosition(index, apps, m_Rows), new Vector2(k_CellWidth, k_CellHeight));
             m_Cells.Add(cell.gameObject);
-            var state = M3.Surface("State Layer", cell, Vector2.zero, cell.sizeDelta, Color.clear, M3Theme.k_ShapeLarge,
-                raycastTarget: true);
-            var button = cell.gameObject.AddComponent<Button>();
-            button.transition = Selectable.Transition.None;
-            button.targetGraphic = state;
-            button.onClick.AddListener(() => Pick(entry));
-            cell.gameObject.AddComponent<M3StateLayer>().Initialize(state, button, M3Theme.OnSurface);
-
-            var tile = M3.Surface("Icon Tile", cell, new Vector2(0f, 16f), new Vector2(k_IconSize, k_IconSize), tint, k_IconRadius);
-            M3.Icon("Icon", tile.rectTransform, icon, 40f, Vector2.zero, Color.white);
-            var name = M3.Text("Name", cell, title, M3Theme.Type.LabelLarge, new Vector2(0f, -36f), new Vector2(k_CellWidth - 8f, 20f));
+            var name = M3.Text("Name", cell, title, M3Theme.Type.TitleMedium, new Vector2(0f, k_CellHeight / 2f - 10f),
+                new Vector2(k_CellWidth + k_Gap, 22f), M3Theme.OnSurfaceVariant);
             name.textWrappingMode = TextWrappingModes.NoWrap;
-            var running = M3.Surface("Running", cell, new Vector2(0f, -53f), new Vector2(6f, 6f), M3Theme.Primary, M3Theme.k_ShapeFull)
-                .gameObject;
+
+            var middle = new Vector2(0f, k_CellHeight / 2f - k_NameHeight - k_TileSize / 2f);
+            var tile = M3.Surface("Tile", cell, middle, Vector2.one * k_TileSize, tint, k_TileRadius, raycastTarget: true);
+            var state = M3.Surface("State Layer", tile.rectTransform, Vector2.zero, tile.rectTransform.sizeDelta, Color.clear, k_TileRadius);
+            var button = tile.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.targetGraphic = tile;
+            button.onClick.AddListener(() => Pick(entry));
+            tile.gameObject.AddComponent<M3StateLayer>().Initialize(state, button, Color.white);
+            M3.Icon("Icon", tile.rectTransform, icon, 72f, Vector2.zero, Color.white);
+
+            var ring = M3.Surface("Ring", tile.rectTransform, Vector2.zero, Vector2.one * (k_TileSize + 2f * k_RingGap), M3Theme.Primary,
+                k_TileRadius + k_RingGap);
+            ring.sprite = M3Shapes.Ring;
+            var running = M3.Surface("Running", cell, new Vector2(0f, -k_CellHeight / 2f + 4f), new Vector2(8f, 8f), M3Theme.Primary,
+                M3Theme.k_ShapeFull).gameObject;
             running.SetActive(false);
-            cell.gameObject.AddComponent<AppTileGaze>().Initialize(m_Tagline, string.IsNullOrEmpty(tagline) ? title : tagline, k_Prompt);
+            tile.gameObject.AddComponent<AppTileGaze>().Initialize(m_Tagline, string.IsNullOrEmpty(tagline) ? title : tagline, k_Prompt,
+                name, ring.gameObject);
             m_Tiles.Add((entry, running));
         }
     }

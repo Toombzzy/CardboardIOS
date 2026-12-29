@@ -122,6 +122,54 @@ namespace CardboardXR.Stereo.Tests
             return lens.TextureUvToScreenUv(ahead, Eye.Left);
         }
 
+        // The first Cardboard's own numbers stop at 40 degrees each way, where a phone's screen goes on.
+        [Test]
+        public void SeesAsFarAsTheScreenReaches()
+        {
+            foreach (var edge in new[] { VisionSettings.OuterEdge, VisionSettings.InnerEdge, VisionSettings.TopEdge, VisionSettings.BottomEdge })
+                Assert.GreaterOrEqual(edge.Default, 60f, edge.Title);
+            // An iPhone 15 Pro.
+            var view = new LensDistortion(Adjust(ViewerParams.CardboardV1, fov: 60f), 0.1411f, 0.0651f).GetFieldOfView(Eye.Left) * Mathf.Rad2Deg;
+            Debug.Log($"Outer {view.x:F0}, inner {view.y:F0}, lower {view.z:F0}, upper {view.w:F0}");
+            Assert.Greater(view.x, 50f);
+            Assert.Greater(view.y, 40f);
+            Assert.Greater(view.z, 40f);
+            Assert.Greater(view.w, 40f);
+        }
+
+        // A wider view gets a larger picture, not a softer one.
+        [Test]
+        public void AWiderViewIsAsSharp()
+        {
+            const float perMeter = 1179f / 0.0651f;
+            Vector2 Detail(float fov)
+            {
+                var viewer = Adjust(ViewerParams.CardboardV1, fov: fov);
+                var view = new LensDistortion(viewer, 0.1411f, 0.0651f).GetFieldOfView(Eye.Left);
+                var size = StereoRig.EyeTextureSize(view, viewer.screenToLensDistance, perMeter, 1.4f);
+                Debug.Log($"{fov} degrees: {size.x}x{size.y}");
+                Assert.LessOrEqual(Mathf.Max(size.x, size.y), 3072);
+                return new Vector2(size.x / (Mathf.Tan(view.x) + Mathf.Tan(view.y)), size.y / (Mathf.Tan(view.z) + Mathf.Tan(view.w)));
+            }
+            var narrow = Detail(40f);
+            var wide = Detail(60f);
+            Assert.AreEqual(narrow.x, wide.x, 2f);
+            Assert.AreEqual(narrow.y, wide.y, 2f);
+            Assert.AreEqual(wide.x, wide.y, 2f);
+        }
+
+        // Anything less is drawn small and stretched to the screen, which blurs it and costs a copy.
+        [Test]
+        public void EveryQualityLevelDrawsTheWholeScreen()
+        {
+            for (var i = 0; i < QualitySettings.count; i++)
+            {
+                var pipeline = QualitySettings.GetRenderPipelineAssetAt(i);
+                Assert.IsNotNull(pipeline);
+                Assert.AreEqual(1f, new UnityEditor.SerializedObject(pipeline).FindProperty("m_RenderScale").floatValue, pipeline.name);
+            }
+        }
+
         [Test]
         public void LongerFocalLengthMagnifies()
         {

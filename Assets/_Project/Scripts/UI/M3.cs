@@ -190,6 +190,38 @@ namespace CardboardXR.UI
             return m3;
         }
 
+        // A game console's menu button: an icon in a circle with a ring of a color, over a label.
+        public static M3Button DockItem(string name, RectTransform parent, string icon, string label, Color ring, Vector2 position,
+            float width, UnityAction onClick)
+        {
+            const float height = 76f;
+            const float circle = 48f;
+            const float line = 2.5f;
+            var root = NewRect(name, parent);
+            root.anchoredPosition = position;
+            root.sizeDelta = new Vector2(width, height);
+            // The whole item is the target.
+            var hit = root.gameObject.AddComponent<Image>();
+            hit.color = Color.clear;
+            var button = root.gameObject.AddComponent<UnityEngine.UI.Button>();
+            button.transition = Selectable.Transition.None;
+            var middle = new Vector2(0f, (height - circle) / 2f);
+            var outline = Surface("Ring", root, middle, Vector2.one * circle, ring, M3Theme.k_ShapeFull);
+            var inside = Surface("Circle", root, middle, Vector2.one * (circle - 2f * line), Color.clear, M3Theme.k_ShapeFull);
+            var stateImage = Surface("State Layer", root, middle, Vector2.one * circle, Color.clear, M3Theme.k_ShapeFull);
+            var iconText = Icon("Icon", root, icon, 24f, middle, M3Theme.OnSurface);
+            var labelText = Text("Label", root, label, M3Theme.Type.LabelLarge, new Vector2(0f, -height / 2f + 11f), new Vector2(width, 22f));
+            labelText.textWrappingMode = TextWrappingModes.NoWrap;
+            labelText.overflowMode = TextOverflowModes.Overflow;
+            var state = root.gameObject.AddComponent<M3StateLayer>();
+            state.Initialize(stateImage, button, M3Theme.OnSurface);
+            var m3 = root.gameObject.AddComponent<M3Button>();
+            m3.Initialize(M3Button.Variant.Dock, button, inside, outline, labelText, iconText, state, ring);
+            if (onClick != null)
+                AddListener(button.onClick, onClick);
+            return m3;
+        }
+
         // A button group for one choice: a row of filled segments, segmentWidth dp each with a small gap,
         // the chosen one in the primary color. onPick gets the index; the caller sets Selected. Positioned by the row's middle.
         public static M3Button[] Segments(string name, RectTransform parent, string[] labels, Vector2 position, float segmentWidth,

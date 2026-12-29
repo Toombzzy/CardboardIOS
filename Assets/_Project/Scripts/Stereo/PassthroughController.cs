@@ -593,8 +593,11 @@ namespace CardboardXR.Stereo
                 m_Quad = CreateUnitQuad();
             m_Commands ??= new CommandBuffer { name = "Passthrough Camera Image" };
             m_Commands.Clear();
-            m_Commands.SetRenderTarget(m_Texture);
-            m_Commands.ClearRenderTarget(false, true, Color.black);
+            // The depth is only there to be drawn with (EnsureTexture), so it never has to leave the GPU for memory, which
+            // would be some 10 MB both ways for every image.
+            m_Commands.SetRenderTarget(m_Texture, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store,
+                RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+            m_Commands.ClearRenderTarget(true, true, Color.black);
             m_Commands.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.Ortho(0f, 1f, 0f, 1f, -0.1f, 9.9f));
             m_Commands.DrawMesh(m_Quad, Matrix4x4.identity, m_CameraMaterial);
             Graphics.ExecuteCommandBuffer(m_Commands);

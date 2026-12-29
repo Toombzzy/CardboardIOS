@@ -85,3 +85,12 @@ Not included. `Native/Mario64/build.py` downloads https://github.com/LeoManrique
 fixed commit and compiles it into an app built with it. It comes with no license for the game's code, which is Nintendo's
 design, so an app with it in isn't for passing on. The game's pictures, sounds and levels are read on the phone from the
 player's own ROM. `Native/Mario64` itself is this project's.
+
+## Console games
+
+`Assets/Plugins/iOS/libretro.h` is libretro's interface, Copyright (C) 2010-2024 The RetroArch team, under the MIT license at its top.
+
+The emulators are not included. `Native/Consoles/build.py` takes them from RetroArch 1.22.2 for iOS
+(https://buildbot.libretro.com/stable/1.22.2/apple/ios-arm64/) and puts them in an app built with it. They are melonDS DS (GPL 3), mGBA
+(MPL 2.0), Gambatte, Nestopia UE, PCSX ReARMed and Beetle PCE Fast (GPL 2), and Snes9x and Genesis Plus GX (not for commercial use). Their
+licenses don't all allow being passed on together, so an app with them in isn't for passing on. Games are the player's own.

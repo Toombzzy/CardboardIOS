@@ -32,10 +32,14 @@ namespace CardboardXR.Hands
     }
 
     // A game that's played with the controllers, such as Mario 64: while it's being played they're its own, and neither
-    // press nor move anything else. Only - stays the app's: a tap recenters, and holding it opens the settings.
+    // press nor move anything else. Only - stays the app's: a tap recenters, or is the game's if it uses it, and holding it
+    // opens the settings.
     public interface IControllerGame
     {
         bool IsPlaying { get; }
+
+        // Whether it has a use for a tap of -, such as for a console's Select.
+        bool UsesMinus => false;
 
         // Every frame, all controllers as one.
         void Play(PadButtons buttons, Vector2 left, Vector2 right);
@@ -54,6 +58,8 @@ namespace CardboardXR.Hands
     {
         const PadButtons k_Press = PadButtons.A | PadButtons.L | PadButtons.R | PadButtons.ZL | PadButtons.ZR;
 
+        const float k_MinusSeconds = 0.1f;
+
         [SerializeField] GazePointer m_Gaze;
         [Tooltip("The settings panel, which the ring stays in while it's open.")]
         [SerializeField] RectTransform m_Panel;
@@ -63,6 +69,8 @@ namespace CardboardXR.Hands
         ButtonFocus m_Focus;
         PadButtons m_Last;
         readonly HeldButton m_Minus = new();
+        // A tap of - is only known once it's let go, so the game gets it until then.
+        float m_MinusUntil = float.NegativeInfinity;
         bool m_Pressing;
         // Whether a game has them, and those still held from before that changed, which count for neither.
         bool m_Playing;
@@ -128,9 +136,15 @@ namespace CardboardXR.Hands
             if (playing)
             {
                 m_Last = buttons;
-                game.Play(buttons & ~(PadButtons.Minus | PadButtons.Home), left, right);
+                var given = buttons & ~(PadButtons.Minus | PadButtons.Home);
+                if (Time.unscaledTime < m_MinusUntil)
+                    given |= PadButtons.Minus;
+                game.Play(given, left, right);
                 switch (m_Minus.Update((buttons & PadButtons.Minus) != 0, Time.unscaledTime))
                 {
+                    case HeldButton.Press.Tap when game.UsesMinus:
+                        m_MinusUntil = Time.unscaledTime + k_MinusSeconds;
+                        break;
                     case HeldButton.Press.Tap:
                         m_Gaze.OnHold.Invoke();
                         break;

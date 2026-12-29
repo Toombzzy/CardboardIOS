@@ -50,9 +50,10 @@ namespace CardboardXR.Demos
         const float k_InView = 30f;
         // How long windows take to come together or make room for a menu.
         const float k_SlideSeconds = 0.35f;
-        // How much of the view a window fills full screen, across and up, in degrees.
-        const float k_FullAcross = 76f;
-        const float k_FullUp = 56f;
+        // How much of the view a window fills full screen, across, in degrees, unless the app says (Demo.FullAcross), and the
+        // view's height for its width.
+        public const float k_FullAcross = 76f;
+        const float k_FullShape = 0.68f;
 
         // A window on its way to a new place.
         sealed class Slide
@@ -73,6 +74,7 @@ namespace CardboardXR.Demos
         App m_Full;
         RectTransform m_FullWindow;
         Vector2 m_FullSize;
+        float m_FullDegrees;
         Pose m_BeforeFull;
         bool m_KeptBeforeFull;
         App m_InUse;
@@ -626,6 +628,8 @@ namespace CardboardXR.Demos
 
         public bool IsPlaying => Game != null;
 
+        public bool UsesMinus => Game is { UsesMinus: true };
+
         public void Play(PadButtons buttons, Vector2 left, Vector2 right) => Game?.Play(buttons, left, right);
 
         // An app's window: the first of its panels that shows.
@@ -786,25 +790,28 @@ namespace CardboardXR.Demos
         void Fill()
         {
             m_FullSize = m_FullWindow.rect.size;
+            m_FullDegrees = FullAcross(m_Full);
             if (m_FullWindow.TryGetComponent<M3Canvas>(out var canvas))
-                canvas.SetDistance(M3Theme.k_PanelDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance)));
+                canvas.SetDistance(M3Theme.k_PanelDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance), m_FullDegrees));
         }
 
+        static float FullAcross(App app) => app.Demos.Length > 0 ? app.Demos[0].FullAcross : k_FullAcross;
+
         // How many times as big a window of this size, in meters, fills the view, without its ends going out of it. Public, for testing.
-        public static float FullScale(Vector2 size)
+        public static float FullScale(Vector2 size, float across = k_FullAcross)
         {
-            var view = 2f * M3Theme.k_PanelDistance * new Vector2(Mathf.Tan(k_FullAcross / 2f * Mathf.Deg2Rad), Mathf.Tan(k_FullUp / 2f * Mathf.Deg2Rad));
+            var view = 2f * M3Theme.k_PanelDistance * Mathf.Tan(across / 2f * Mathf.Deg2Rad) * new Vector2(1f, k_FullShape);
             return Mathf.Max(1f, Mathf.Min(view.x / size.x, view.y / size.y));
         }
 
-        // An app may show another panel, or change this one's size.
+        // An app may show another panel, or change this one's size, and the user how big games are.
         void FollowFull()
         {
             if (m_Full == null)
                 return;
             if (m_FullWindow == null || !M3Fade.IsShown(m_FullWindow.gameObject))
                 LeaveFull();
-            else if (m_FullWindow.rect.size != m_FullSize)
+            else if (m_FullWindow.rect.size != m_FullSize || FullAcross(m_Full) != m_FullDegrees)
                 Fill();
         }
 

@@ -229,9 +229,12 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting PhoneZoom = Range(VisionPage.Comfort, "phoneZoom", "Phone view width",
             "How wide a view the phone shows without a viewer", 40f, 100f, 5f, () => 60f, Degrees);
 
+        public static readonly VisionSetting GameSize = Range(VisionPage.Comfort, "gameSize", "Game screen",
+            "How far around you games reach full screen. Lower it to see their corners more easily", 70f, 120f, 5f, () => 110f, Degrees);
+
         // Speed: what costs heat and battery.
         public static readonly VisionSetting Sharpness = Percent(VisionPage.Speed, "sharpness", "Sharpness",
-            "The picture's detail. Higher makes the phone hotter", 50f, 150f, 10f, 130f, "renderScale");
+            "The picture's detail, the camera's too. Lower it if the phone gets hot or the picture stutters", 50f, 150f, 10f, 140f, "renderScale");
         public static readonly VisionSetting Smoothing = Choice(VisionPage.Speed, "smoothing", "Smooth edges",
             "Softens jagged edges. Higher makes the phone hotter", new[] { 1f, 2f, 4f, 8f }, 2f,
             v => v < 1.5f ? "Off" : Number(v, "0") + "x", "msaa");
@@ -394,9 +397,13 @@ namespace CardboardXR.Stereo
             float byDefault, string launchOption = null) =>
             Range(page, id, title, hint, min, max, step, () => byDefault, v => Number(v, "0") + "%", launchOption);
 
+        // Viewers say how much of the view is worth drawing, and the first Cardboard's 40 degrees, which many copies give too, is
+        // less than a big phone can show. So at least this much is, as far as the screen reaches (LensDistortion).
+        const float k_LeastEdge = 60f;
+
         // index is the angle's place in ViewerParams.leftEyeFieldOfViewAngles.
         static VisionSetting Edge(string id, string title, string hint, int index) =>
-            Range(VisionPage.Edges, id, title, hint, 20f, 70f, 2f, () => Viewer.leftEyeFieldOfViewAngles[index], Degrees);
+            Range(VisionPage.Edges, id, title, hint, 20f, 70f, 2f, () => Mathf.Max(k_LeastEdge, Viewer.leftEyeFieldOfViewAngles[index]), Degrees);
 
         static VisionSetting Choice(VisionPage page, string id, string title, string hint, float[] choices, float byDefault,
             Func<float, string> format, string launchOption = null) =>

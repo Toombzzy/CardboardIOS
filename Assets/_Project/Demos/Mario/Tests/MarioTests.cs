@@ -45,6 +45,20 @@ namespace CardboardXR.Demos.Mario.Tests
             CollectionAssert.AreEqual(m_Rom, File.ReadAllBytes(Path.Combine(m_Game, "baserom.us.z64")));
         }
 
+        // As in the ROMs folder, which has other games in it too.
+        [Test]
+        public void FindsTheRomAmongOtherGames()
+        {
+            var roms = Path.Combine(m_Root, "ROMs");
+            Directory.CreateDirectory(roms);
+            File.WriteAllBytes(Path.Combine(roms, "another.z64"), new byte[] { 4, 3, 2, 1 });
+            File.WriteAllBytes(Path.Combine(roms, "handheld.nds"), new byte[] { 5 });
+            Assert.AreEqual(MarioRom.Found.Wrong, MarioRom.Find(m_Hash, m_Rom.Length, m_Game, roms, m_Root));
+            File.WriteAllBytes(Path.Combine(roms, "mario.z64"), m_Rom);
+            Assert.AreEqual(MarioRom.Found.Right, MarioRom.Find(m_Hash, m_Rom.Length, m_Game, roms, m_Root));
+            Assert.IsTrue(File.Exists(Path.Combine(m_Game, "baserom.us.z64")));
+        }
+
         [Test]
         public void AnotherVersionIsTurnedDownButDoesntHideTheRightOne()
         {
@@ -65,9 +79,9 @@ namespace CardboardXR.Demos.Mario.Tests
         public void FullScreenFillsTheView()
         {
             var size = new Vector2(MarioDemo.k_Width, MarioDemo.k_Height) * UI.M3Theme.DpToMeters(1f, UI.M3Theme.k_PanelDistance);
-            var full = size * DemoManager.FullScale(size);
-            Assert.AreEqual(76f, Across(full.x), 1f);
-            Assert.AreEqual(56f, Across(full.y), 1f);
+            var full = size * DemoManager.FullScale(size, 110f);
+            Assert.AreEqual(110f, Across(full.x), 1f);
+            Assert.AreEqual(88f, Across(full.y), 1f);
 
             static float Across(float length) => 2f * Mathf.Atan(length / 2f / UI.M3Theme.k_PanelDistance) * Mathf.Rad2Deg;
         }
@@ -84,7 +98,7 @@ namespace CardboardXR.Demos.Mario.Tests
         [Test]
         public void SaysWhereToPutTheRom()
         {
-            StringAssert.Contains("On My iPhone > CardboardXR > Mario64", MarioDemo.Words(MarioRom.Found.None, "CardboardXR"));
+            StringAssert.Contains("On My iPhone > CardboardXR > ROMs", MarioDemo.Words(MarioRom.Found.None, "CardboardXR"));
         }
     }
 }

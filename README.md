@@ -129,7 +129,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 | `mono 1` | One full-screen view with no lens distortion, for use without a viewer |
 | `boundaryCm N` | Turn on the boundary warning: in VR, a grid on real surfaces within N cm |
 | `arView 1` | Debug view: the AR camera full screen with every detected surface drawn (forces 6DoF) |
-| `renderScale N` | Eye texture resolution in percent (default 130) |
+| `renderScale N` | Eye texture resolution in percent of the screen's in the middle of the lens (default 140) |
 | `msaa N` | Anti-aliasing samples: 1, 2, 4 or 8 (default 2) |
 | `handHz N` | Run the hand landmark model at most N times a second (default 0: every camera image) |
 | `predictionMs N` | How far ahead head rotation is predicted, in ms (default 30) |
@@ -141,7 +141,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 | `pinchStudy 1` | A prompted run that logs pinch measurements, for tuning pinch detection |
 | `uiScale N` | Size of the Material UI in percent of Android XR's dp sizes (default 160, for phone viewers' lower resolution) |
 | `brightness N` | Screen brightness while the app is in front, in percent (default 90; 0 leaves it alone) |
-| `libraryRows N` | Rows of apps on each page of the app library, 1 to 4 (default 2). `1` shows paging with only a few demos |
+| `libraryRows N` | Rows of apps on each page of the app library, 1 to 4 (default 1), four apps to a row |
 
 ## Using the app
 
@@ -149,8 +149,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   code; *Phone view* / *Viewer view* switches between the viewer's split-screen view and a single
   full-screen phone view; *Open settings* opens the settings panel; *Reset settings* puts every
   setting in its menu back to normal.
-- **The app library**, above the settings panel, has an icon for the lobby and each demo: look at
-  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows six apps a page; with more, arrows on either side turn the page. *Apps*
+- **The app library**, above the settings panel, has a big tile for the lobby and each demo: look at
+  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows a row of four apps; arrows on either side turn the page. The time and the phone's battery are at the top. *Apps*
   on the settings panel shows and hides it. The lobby is a checkerboard room
   to start from, and opens with the library showing. As the app starts, the lobby is in 6DoF
   passthrough and first scans your room: look around at the floor and any tables until it says it's
@@ -235,12 +235,21 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
 - **Mario 64** (iPhone only) is the whole game in a window, played with a Bluetooth controller; the window's full screen
   circle makes it fill your view. It needs your own copy: in the Files app, put a `.z64` file of the American version in
-  *On My iPhone* > the app > *Mario64*, and it starts by itself. The stick moves Mario, A jumps, B punches, ZL is Z, L is L, R or ZR is R,
+  *On My iPhone* > the app > *ROMs*, and it starts by itself. The stick moves Mario, A jumps, B punches, ZL is Z, L is L, R or ZR is R,
   the right stick is the C buttons and + is Start. Only - stays the app's: tap it to recenter, or hold it for the settings, where
   the controller works the app again. The game waits while another window or the settings are in use, and after you
-  close it. Its saves are in the same folder. It's only in an app built with it: after Unity's build, on a Mac,
+  close it. Its saves are in the *Mario64* folder beside it. It's only in an app built with it: after Unity's build, on a Mac,
   `python3 Native/Mario64/build.py --app <the .app>` downloads and compiles it, as `codemagic.yaml` does. The game isn't in
   this repository and has no license, so don't publish an app with it in.
+- **Games** (iPhone only) plays your own console games in a window, with a Bluetooth controller: Nintendo DS (`.nds`), Game Boy
+  Advance, Color and Game Boy (`.gba`, `.gbc`, `.gb`), NES (`.nes`), Super Nintendo (`.sfc`, `.smc`), Mega Drive, Master System and Game
+  Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`). Put them, unzipped, in
+  *ROMs* as for Mario 64, in folders if you like, and they're listed with their console. The buttons are where they are on a Switch, + is Start and a
+  tap of - is Select. On a DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; pressing the
+  right stick swaps the big and small screens, and ZL hides the small one full screen. What a game saves by itself is kept in the *Saves*
+  folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and are only in an
+  app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
+  the loader on a computer.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every
   menu: the arrows or a stick move a ring from button to button and A presses it, or look at a button and
   press A. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows

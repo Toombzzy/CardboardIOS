@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using CardboardXR.Hands;
 using CardboardXR.Interaction;
+using CardboardXR.Stereo;
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
@@ -36,13 +37,15 @@ namespace CardboardXR.Demos.Mario
         bool m_Closing;
         bool? m_Paused;
 
+        public override float FullAcross => VisionSettings.GameSize.Value;
+
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
             BuildPanel();
             m_Sound = new GameObject("Mario Sound", typeof(AudioSource)).AddComponent<MarioSound>();
             m_Sound.transform.SetParent(transform, false);
-            // There for the player to copy the ROM to.
+            // The game's own folder: its saves, and its copy of the ROM the player put in RomFolder.
             m_Path = Path.Combine(Application.persistentDataPath, k_Folder);
             if (MarioNative.k_Available && MarioNative.IsBuilt)
                 Directory.CreateDirectory(m_Path);
@@ -141,7 +144,7 @@ namespace CardboardXR.Demos.Mario
             MarioRom.Found found;
             try
             {
-                found = MarioRom.Find(m_Path, Application.persistentDataPath);
+                found = MarioRom.Find(m_Path, RomFolder.FullPath, Application.persistentDataPath);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -167,8 +170,8 @@ namespace CardboardXR.Demos.Mario
         {
             MarioRom.Found.Right => "Starting",
             MarioRom.Found.Wrong => "That .z64 file isn't one the game can use. It needs the original American version of Super Mario 64, unchanged.",
-            _ => "Mario 64 needs your own copy of the game: a .z64 file of the American version.\n\n" +
-                 $"Take the phone out, open the Files app, and copy it to On My iPhone > {app} > {k_Folder}. It starts by itself.",
+            _ => "The app can play Mario 64, but the game itself isn't included. It needs your own copy: a .z64 file of the American version.\n\n" +
+                 $"Take the phone out, open the Files app, and copy that file into On My iPhone > {app} > {RomFolder.k_Name}. It starts by itself.",
         };
 
         void Say(string words)

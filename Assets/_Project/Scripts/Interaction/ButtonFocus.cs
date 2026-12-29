@@ -26,8 +26,6 @@ namespace CardboardXR.Interaction
     {
         const float k_RingGap = 3f;
         const float k_DefaultRadius = 20f;
-        const int k_RingSize = 128;
-        const float k_RingPixels = 8f;
         const float k_IdleSeconds = 5f;
         const float k_IdleDegrees = 10f;
         // Going on from where a button went away, as when it opened another page, only counts for so long.
@@ -37,7 +35,6 @@ namespace CardboardXR.Interaction
         const float k_ConeStart = 0.05f;
 
         static readonly Vector3[] s_Corners = new Vector3[4];
-        static Sprite s_RingSprite;
 
         readonly GazePointer m_Gaze;
         readonly List<Component> m_Found = new();
@@ -291,7 +288,7 @@ namespace CardboardXR.Interaction
             if (m_Ring == null)
             {
                 m_Ring = new GameObject("Focus Ring", typeof(RectTransform)).AddComponent<Image>();
-                m_Ring.sprite = RingSprite();
+                m_Ring.sprite = M3Shapes.Ring;
                 m_Ring.type = Image.Type.Sliced;
                 m_Ring.raycastTarget = false;
                 m_Ring.color = M3Theme.Primary;
@@ -318,37 +315,6 @@ namespace CardboardXR.Interaction
             }
             m_Ring.pixelsPerUnitMultiplier = M3Shapes.PixelsPerUnitMultiplier(radius + k_RingGap);
             m_Ring.gameObject.SetActive(true);
-        }
-
-        // As M3Shapes makes its circle, but hollow.
-        static Sprite RingSprite()
-        {
-            if (s_RingSprite != null)
-                return s_RingSprite;
-            const float radius = k_RingSize / 2f;
-            var texture = new Texture2D(k_RingSize, k_RingSize, TextureFormat.RGBA32, true)
-            {
-                name = "Focus Ring",
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Trilinear,
-                hideFlags = HideFlags.DontSave,
-            };
-            var pixels = new Color32[k_RingSize * k_RingSize];
-            for (var y = 0; y < k_RingSize; y++)
-            {
-                for (var x = 0; x < k_RingSize; x++)
-                {
-                    var away = new Vector2(x + 0.5f - radius, y + 0.5f - radius).magnitude;
-                    var coverage = Mathf.Clamp01(radius - away + 0.5f) * Mathf.Clamp01(away - (radius - k_RingPixels) + 0.5f);
-                    pixels[y * k_RingSize + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(coverage * 255f));
-                }
-            }
-            texture.SetPixels32(pixels);
-            texture.Apply(true);
-            s_RingSprite = Sprite.Create(texture, new Rect(0, 0, k_RingSize, k_RingSize), new Vector2(0.5f, 0.5f), 100f, 0,
-                SpriteMeshType.FullRect, Vector4.one * (radius - 1f));
-            s_RingSprite.hideFlags = HideFlags.DontSave;
-            return s_RingSprite;
         }
     }
 }

@@ -14,6 +14,8 @@ namespace CardboardXR.UI
     //     with the highest surface container, and with the primary color when it's the one chosen.
     //   (A swatch shows a check when selected, dark or light for contrast with its color.)
     //   ListItem: a row of a list, clear until hovered, the secondary container when selected.
+    //   Dock: a game console's round menu button, ringed in a color of its own, over a label; filled with the primary
+    //     color when selected.
     // Built by M3.Button and friends. Clicks go through the Button, which the gaze pointer presses.
     public class M3Button : MonoBehaviour
     {
@@ -27,6 +29,7 @@ namespace CardboardXR.UI
             Swatch,
             Segment,
             ListItem,
+            Dock,
         }
 
         [SerializeField] Variant m_Variant;
@@ -145,6 +148,9 @@ namespace CardboardXR.UI
                 Variant.ListItem => selected
                     ? (M3Theme.SecondaryContainer, Color.clear, M3Theme.OnSecondaryContainer)
                     : (Color.clear, Color.clear, M3Theme.OnSurface),
+                Variant.Dock => selected
+                    ? (M3Theme.Primary, M3Theme.Primary, M3Theme.OnPrimary)
+                    : (M3Theme.SurfaceContainerHighest, swatch, M3Theme.OnSurface),
                 _ => (swatch, selected ? M3Theme.Primary : Color.clear, M3Theme.OnSurface),
             };
         }
@@ -164,8 +170,8 @@ namespace CardboardXR.UI
                     : !m_Selected ? Color.clear
                     : M3Theme.Contrast(m_SwatchColor, Color.black) > M3Theme.Contrast(m_SwatchColor, Color.white) ? M3Theme.Surface : Color.white;
             if (m_Label != null)
-                // A toolbar item's label sits under its indicator, on the toolbar itself.
-                m_Label.color = m_Variant == Variant.Toolbar && m_WasInteractable
+                // A toolbar or dock item's label sits under its indicator, on the toolbar itself.
+                m_Label.color = m_Variant is Variant.Toolbar or Variant.Dock && m_WasInteractable
                     ? (m_Selected ? M3Theme.OnSurface : M3Theme.OnSurfaceVariant)
                     : content;
             if (m_StateLayer != null)

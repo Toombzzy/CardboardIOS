@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using CardboardXR.Hands;
+using UnityEngine;
+
+namespace CardboardXR.Demos.Games
+{
+    // A console the app can play the games of: its emulator, and the game files that are for it. To add one, add a line to
+    // All and its emulator to Native/Consoles/build.py.
+    public class ConsoleSystem
+    {
+        public readonly string Name;
+        // The emulator's name, as in Native/Consoles/build.py.
+        public readonly string Core;
+        // The game files' endings.
+        public readonly string[] Endings;
+        // The emulator's own settings that aren't left as they are, "name=value" a line.
+        public readonly string Options;
+        // One picture that's two screens, one above the other, the lower one for touching.
+        public readonly bool HasTouch;
+        // The buttons the emulator doesn't get, since it has uses of its own for them.
+        public readonly PadButtons Kept;
+
+        ConsoleSystem(string name, string core, string[] endings, string options = "", bool hasTouch = false, PadButtons kept = PadButtons.None)
+        {
+            Name = name;
+            Core = core;
+            Endings = endings;
+            Options = options;
+            HasTouch = hasTouch;
+            Kept = kept;
+        }
+
+        public static readonly IReadOnlyList<ConsoleSystem> All = new[]
+        {
+            // Without Nintendo's own system files, and with the touching done here.
+            new ConsoleSystem("Nintendo DS", "melondsds", new[] { ".nds" },
+                "melonds_sysfile_mode=builtin\nmelonds_touch_mode=touch\nmelonds_mic_input=silence\nmelonds_show_cursor=disabled\nmelonds_show_mic_state=disabled",
+                hasTouch: true, kept: PadButtons.ZL | PadButtons.ZR | PadButtons.LeftStick | PadButtons.RightStick),
+            new ConsoleSystem("Game Boy Advance", "mgba", new[] { ".gba" }),
+            new ConsoleSystem("Game Boy Color", "gambatte", new[] { ".gbc" }),
+            new ConsoleSystem("Game Boy", "gambatte", new[] { ".gb" }),
+            new ConsoleSystem("NES", "nestopia", new[] { ".nes" }, "nestopia_blargg_ntsc_filter=disabled"),
+            new ConsoleSystem("Super Nintendo", "snes9x", new[] { ".sfc", ".smc" }),
+            new ConsoleSystem("Mega Drive", "genesis.plus.gx", new[] { ".md", ".gen", ".smd" }),
+            new ConsoleSystem("Master System", "genesis.plus.gx", new[] { ".sms" }),
+            new ConsoleSystem("Game Gear", "genesis.plus.gx", new[] { ".gg" }),
+            new ConsoleSystem("PlayStation", "pcsx.rearmed", new[] { ".cue", ".chd", ".pbp", ".m3u" },
+                // An iPhone doesn't let apps make code as they run.
+                "pcsx_rearmed_drc=disabled"),
+            new ConsoleSystem("PC Engine", "mednafen.pce.fast", new[] { ".pce" }),
+        };
+
+        // The console a game file is for, or null.
+        public static ConsoleSystem For(string file)
+        {
+            var ending = Path.GetExtension(file);
+            foreach (var system in All)
+            {
+                if (Array.Exists(system.Endings, each => each.Equals(ending, StringComparison.OrdinalIgnoreCase)))
+                    return system;
+            }
+            return null;
+        }
+
+        // The emulators are frameworks in the app, beside Unity's Data folder.
+        public string CorePath => Path.GetFullPath(Path.Combine(Application.dataPath, $"../Frameworks/{Core}.libretro.framework/{Core}.libretro"));
+
+        public bool IsBuilt => File.Exists(CorePath);
+    }
+
+    // One of the player's game files.
+    public class GameFile
+    {
+        const int k_Depth = 3;
+
+        public readonly string Path;
+        public readonly ConsoleSystem System;
+
+        GameFile(string path, ConsoleSystem system)
+        {
+            Path = path;
+            System = system;
+        }
+
+        public string Title => Clean(global::System.IO.Path.GetFileNameWithoutExtension(Path));
+
+        // Without what collections add to a name, as in "Name (USA) [!]". Public, for testing.
+        public static string Clean(string name)
+        {
+            var end = name.IndexOfAny(new[] { '(', '[' });
+            var title = (end > 0 ? name.Substring(0, end) : name).Replace('_', ' ').Trim();
+            return title.Length > 0 ? title : name;
+        }
+
+        // Those in a folder and the folders in it, by name.
+        public static List<GameFile> In(string folder)
+        {
+            var games = new List<GameFile>();
+            Add(folder, k_Depth);
+            games.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
+            return games;
+
+            void Add(string from, int depth)
+            {
+                if (!Directory.Exists(from))
+                    return;
+                foreach (var file in Directory.GetFiles(from))
+                {
+                    if (!global::System.IO.Path.GetFileName(file).StartsWith(".") && ConsoleSystem.For(file) is { } system)
+                        games.Add(new GameFile(file, system));
+                }
+                if (depth <= 1)
+                    return;
+                foreach (var inner in Directory.GetDirectories(from))
+                    Add(inner, depth - 1);
+            }
+        }
+    }
+}

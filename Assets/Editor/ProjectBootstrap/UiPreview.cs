@@ -73,6 +73,15 @@ namespace ProjectBootstrap
                     MoveNew();
                     RenderYouTube(camera, preview, folder, youTube);
                 }
+                var games = Demo("CardboardXR.Demos.Games.GamesDemo, CardboardXR.Demos.Games");
+                if (games != null)
+                {
+                    Set(core, "m_Demos", core.GetComponent<DemoManager>());
+                    Set(games, "m_Core", core);
+                    Call(games, "BuildPanel");
+                    MoveNew();
+                    RenderGames(camera, preview, folder, games);
+                }
                 Debug.Log($"[UiPreview] Wrote previews to {folder}");
             }
             finally
@@ -154,6 +163,32 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
+        // The list, empty and with sample games, and a game's two screens in the window and full screen, plain white.
+        static void RenderGames(Camera camera, Scene scene, string folder, Component games)
+        {
+            var type = games.GetType();
+            Show(games, "m_Panel", M3Theme.k_PanelDistance, 0f);
+            ((RectTransform)Get(games, "m_Player")).gameObject.SetActive(false);
+            ((RectTransform)Get(games, "m_Bar")).gameObject.SetActive(false);
+            Call(games, "ShowPage", 0);
+            Render(camera, Path.Combine(folder, "games-empty.png"), 0f, 0f, scene);
+            var samples = Path.Combine(Path.GetTempPath(), "cardboardxr-sample-games");
+            Directory.CreateDirectory(samples);
+            foreach (var name in new[] { "Sample One (USA).nds", "Sample Two.gba", "Third Sample.sfc", "Fourth.gb", "Fifth.cue", "Sixth.nes" })
+                File.WriteAllText(Path.Combine(samples, name), "");
+            Set(games, "m_Games", type.Assembly.GetType("CardboardXR.Demos.Games.GameFile").GetMethod("In").Invoke(null, new object[] { samples }));
+            Directory.Delete(samples, true);
+            Call(games, "ShowPage", 0);
+            Render(camera, Path.Combine(folder, "games.png"), 0f, 0f, scene);
+            Call(games, "Pick", 2);
+            Call(games, "Say", "");
+            Render(camera, Path.Combine(folder, "games-two-screens.png"), 0f, 0f, scene);
+            Set(games, "m_IsFull", true);
+            ((UnityEngine.UI.RawImage)Get(games, "m_Upper")).color = Color.gray;
+            Call(games, "LayOut");
+            Render(camera, Path.Combine(folder, "games-full.png"), 0f, 0f, scene);
+        }
+
         static Camera PreviewCamera()
         {
             var camera = new GameObject("Preview Camera").AddComponent<Camera>();
@@ -181,8 +216,7 @@ namespace ProjectBootstrap
             var library = Object.FindAnyObjectByType<AppLibrary>();
             library.Show(true);
             Render(camera, Path.Combine(folder, "library.png"), -6f, 0f);
-            var tagline = panel.Find("App Library/Tagline").GetComponent<TMP_Text>();
-            tagline.text = "Paint in the air with your hand";
+            panel.GetComponentsInChildren<AppTileGaze>()[1].OnPointerEnter(null);
             Render(camera, Path.Combine(folder, "library-gaze.png"), -6f, 0f);
             panel.gameObject.SetActive(false);
             RenderDemoPanels(camera, folder);

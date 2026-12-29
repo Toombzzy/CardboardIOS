@@ -1,0 +1,754 @@
+// Plays console games, for ConsoleNative.cs: loads an emulator that speaks libretro (libretro.h), the plug-in interface
+// that RetroArch's emulators share, and runs one game in it on a thread of its own. One console is much like another
+// from here: it's given buttons, and gives pictures and sound.
+//   The emulators aren't part of this. They're frameworks put in the app after it's built (Native/Consoles/build.py).
+//   Nothing here is the iPhone's own, so that Native/Consoles/test can run it on a computer.
+#include "libretro.h"
+#include <math.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <atomic>
+#include <map>
+#include <string>
+#include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#define dlopen(path, how) ((void*)LoadLibraryA(path))
+#define dlsym(library, name) ((void*)GetProcAddress((HMODULE)(library), name))
+#define dlclose(library) FreeLibrary((HMODULE)(library))
+#define dlerror() "it can't be loaded"
+#else
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
+namespace
+{
+    enum { Off, Loading, Running, Failed };
+
+    // An emulator expects a main thread's room.
+    const size_t k_StackBytes = 16 * 1024 * 1024;
+    // The rate at which Unity asks for pictures.
+    const double k_AppRate = 60.0;
+    // How much sound is kept ready, in seconds: a few frames, so that a late one isn't heard.
+    const double k_SoundAhead = 0.06;
+    const double k_SaveSeconds = 3.0;
+    // Pictures no wider than this are doubled, so that their pixels stay crisp when Unity smooths them.
+    const unsigned k_Doubled = 400;
+
+    struct Core
+    {
+        void* library;
+        void (*set_environment)(retro_environment_t);
+        void (*set_video_refresh)(retro_video_refresh_t);
+        void (*set_audio_sample)(retro_audio_sample_t);
+        void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+        void (*set_input_poll)(retro_input_poll_t);
+        void (*set_input_state)(retro_input_state_t);
+        void (*init)(void);
+        void (*deinit)(void);
+        void (*get_system_info)(retro_system_info*);
+        void (*get_system_av_info)(retro_system_av_info*);
+        void (*set_controller_port_device)(unsigned, unsigned);
+        void (*run)(void);
+        bool (*load_game)(const retro_game_info*);
+        void (*unload_game)(void);
+        void* (*get_memory_data)(unsigned);
+        size_t (*get_memory_size)(unsigned);
+    };
+
+    Core s_Core;
+    std::atomic<int> s_State{Off};
+    std::string s_CorePath, s_GamePath, s_SaveFolder, s_SystemFolder;
+    std::map<std::string, std::string> s_Options;
+
+    // Guards what follows, up to the pictures.
+    pthread_mutex_t s_Lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_cond_t s_Changed = PTHREAD_COND_INITIALIZER;
+    bool s_Paused, s_Stop;
+    // Pictures Unity has asked for since the last one was made.
+    int s_Asked;
+    std::string s_Problem;
+
+    pthread_mutex_t s_PictureLock = PTHREAD_MUTEX_INITIALIZER;
+    std::vector<uint32_t> s_Picture;
+    unsigned s_Width, s_Height;
+    bool s_IsNew;
+    std::atomic<float> s_Aspect{0};
+    retro_pixel_format s_Format;
+
+    std::atomic<int> s_Buttons{0};
+    std::atomic<float> s_Sticks[4];
+    std::atomic<int> s_TouchX{0}, s_TouchY{0}, s_Touching{0};
+
+    double Now()
+    {
+        timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        return now.tv_sec + now.tv_nsec * 1e-9;
+    }
+
+    void Log(const char* words) { fprintf(stderr, "[Consoles] %s\n", words); }
+
+    void Fail(const std::string& problem)
+    {
+        Log(problem.c_str());
+        pthread_mutex_lock(&s_Lock);
+        s_Problem = problem;
+        pthread_mutex_unlock(&s_Lock);
+    }
+
+    // Waits for something to change, at most this long. With s_Lock held.
+    void Wait(double seconds)
+    {
+        timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        double whole = floor(seconds);
+        until.tv_sec += (time_t)whole;
+        until.tv_nsec += (long)((seconds - whole) * 1e9);
+        if (until.tv_nsec >= 1000000000L)
+        {
+            until.tv_sec++;
+            until.tv_nsec -= 1000000000L;
+        }
+        pthread_cond_timedwait(&s_Changed, &s_Lock, &until);
+    }
+
+    // ---- Sound ----
+
+    // Written by the game's thread and read by Unity's sound thread, left and right in turn.
+    const uint32_t k_Ring = 1 << 15;
+    int16_t s_Ring[k_Ring][2];
+    std::atomic<uint32_t> s_Written{0}, s_Read{0};
+    std::atomic<double> s_Rate{0};
+    // Between two of the game's samples, and what was last heard, to fade from.
+    double s_Between;
+    bool s_Filling = true;
+    float s_Heard[2];
+
+    size_t OnSoundBatch(const int16_t* data, size_t frames)
+    {
+        uint32_t written = s_Written.load(std::memory_order_relaxed);
+        uint32_t room = k_Ring - 1 - (written - s_Read.load(std::memory_order_acquire));
+        // Any more would only be heard late.
+        uint32_t count = frames < room ? (uint32_t)frames : room;
+        for (uint32_t i = 0; i < count; i++)
+        {
+            s_Ring[(written + i) % k_Ring][0] = data[i * 2];
+            s_Ring[(written + i) % k_Ring][1] = data[i * 2 + 1];
+        }
+        s_Written.store(written + count, std::memory_order_release);
+        return frames;
+    }
+
+    void OnSound(int16_t left, int16_t right)
+    {
+        int16_t both[2] = { left, right };
+        OnSoundBatch(both, 1);
+    }
+
+    // ---- Pictures ----
+
+    void OnPicture(const void* data, unsigned width, unsigned height, size_t pitch)
+    {
+        // Nothing new to show.
+        if (data == NULL || data == RETRO_HW_FRAME_BUFFER_VALID || width == 0 || height == 0)
+            return;
+        unsigned scale = width <= k_Doubled ? 2 : 1;
+        pthread_mutex_lock(&s_PictureLock);
+        s_Width = width * scale;
+        s_Height = height * scale;
+        s_Picture.resize((size_t)s_Width * s_Height);
+        for (unsigned y = 0; y < height; y++)
+        {
+            const uint8_t* from = (const uint8_t*)data + y * pitch;
+            // Unity's first row is the bottom one. Its bytes are red, green, blue and alpha.
+            uint32_t* to = &s_Picture[(size_t)(s_Height - scale * (y + 1)) * s_Width];
+            for (unsigned x = 0; x < width; x++)
+            {
+                uint32_t r, g, b;
+                if (s_Format == RETRO_PIXEL_FORMAT_XRGB8888)
+                {
+                    uint32_t c = ((const uint32_t*)from)[x];
+                    r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                }
+                else
+                {
+                    uint32_t c = ((const uint16_t*)from)[x];
+                    bool is565 = s_Format == RETRO_PIXEL_FORMAT_RGB565;
+                    r = is565 ? c >> 11 & 31 : c >> 10 & 31;
+                    g = is565 ? c >> 5 & 63 : c >> 5 & 31;
+                    b = c & 31;
+                    r = r << 3 | r >> 2, b = b << 3 | b >> 2;
+                    g = is565 ? g << 2 | g >> 4 : g << 3 | g >> 2;
+                }
+                uint32_t color = r | g << 8 | b << 16 | 0xFF000000u;
+                for (unsigned i = 0; i < scale; i++)
+                    to[x * scale + i] = color;
+            }
+            for (unsigned i = 1; i < scale; i++)
+                memcpy(to + (size_t)i * s_Width, to, s_Width * sizeof(uint32_t));
+        }
+        s_IsNew = true;
+        pthread_mutex_unlock(&s_PictureLock);
+    }
+
+    void SetShape(const retro_game_geometry& shape)
+    {
+        s_Aspect = shape.aspect_ratio > 0 ? shape.aspect_ratio : shape.base_height > 0 ? (float)shape.base_width / shape.base_height : 0;
+    }
+
+    // ---- Buttons ----
+
+    // By libretro's numbers, the place of each in PadButtons.
+    const int k_Buttons[] = { /*B*/ 1, /*Y*/ 3, /*Select*/ 9, /*Start*/ 8, /*Up*/ 13, /*Down*/ 14, /*Left*/ 15, /*Right*/ 16,
+        /*A*/ 0, /*X*/ 2, /*L*/ 4, /*R*/ 5, /*L2*/ 6, /*R2*/ 7, /*L3*/ 11, /*R3*/ 12 };
+
+    void OnPoll() {}
+
+    int16_t OnButtons(unsigned port, unsigned device, unsigned index, unsigned id)
+    {
+        if (port != 0)
+            return 0;
+        switch (device & RETRO_DEVICE_MASK)
+        {
+            case RETRO_DEVICE_JOYPAD:
+            {
+                int held = 0, buttons = s_Buttons;
+                for (int i = 0; i < 16; i++)
+                    held |= (buttons >> k_Buttons[i] & 1) << i;
+                // The stick steers what only has direction buttons.
+                float x = s_Sticks[0], y = s_Sticks[1];
+                held |= (y > 0.5f) << RETRO_DEVICE_ID_JOYPAD_UP | (y < -0.5f) << RETRO_DEVICE_ID_JOYPAD_DOWN |
+                    (x < -0.5f) << RETRO_DEVICE_ID_JOYPAD_LEFT | (x > 0.5f) << RETRO_DEVICE_ID_JOYPAD_RIGHT;
+                return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (int16_t)held : id < 16 ? held >> id & 1 : 0;
+            }
+            case RETRO_DEVICE_ANALOG:
+            {
+                if (index > RETRO_DEVICE_INDEX_ANALOG_RIGHT || id > RETRO_DEVICE_ID_ANALOG_Y)
+                    return 0;
+                float at = s_Sticks[index * 2 + id];
+                return (int16_t)((id == RETRO_DEVICE_ID_ANALOG_Y ? -at : at) * 32767);
+            }
+            case RETRO_DEVICE_POINTER:
+                if (index != 0)
+                    return 0;
+                return id == RETRO_DEVICE_ID_POINTER_X ? (int16_t)s_TouchX : id == RETRO_DEVICE_ID_POINTER_Y ? (int16_t)s_TouchY :
+                    id == RETRO_DEVICE_ID_POINTER_PRESSED || id == RETRO_DEVICE_ID_POINTER_COUNT ? (int16_t)s_Touching : 0;
+        }
+        return 0;
+    }
+
+    // ---- What the emulator asks for ----
+
+    void OnLog(retro_log_level level, const char* format, ...)
+    {
+        if (level < RETRO_LOG_WARN)
+            return;
+        char words[512];
+        va_list rest;
+        va_start(rest, format);
+        vsnprintf(words, sizeof(words), format, rest);
+        va_end(rest);
+        words[strcspn(words, "\r\n")] = 0;
+        Log(words);
+    }
+
+    // Its settings start at its own defaults, but for those asked for in CardboardXR_ConsoleStart.
+    void AddOption(const char* key, const char* value)
+    {
+        if (key != NULL && value != NULL)
+            s_Options.emplace(key, value);
+    }
+
+    template <typename T> void AddOptions(const T* option)
+    {
+        for (; option != NULL && option->key != NULL; option++)
+            AddOption(option->key, option->default_value != NULL ? option->default_value : option->values[0].value);
+    }
+
+    bool OnAsked(unsigned what, void* data)
+    {
+        switch (what)
+        {
+            case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+                *(bool*)data = true;
+                return true;
+            case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+                *(const char**)data = s_SystemFolder.c_str();
+                return true;
+            case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+                *(const char**)data = s_SaveFolder.c_str();
+                return true;
+            case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+                s_Format = *(const retro_pixel_format*)data;
+                return s_Format <= RETRO_PIXEL_FORMAT_RGB565;
+            case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+                ((retro_log_callback*)data)->log = OnLog;
+                return true;
+            case RETRO_ENVIRONMENT_SET_MESSAGE:
+                Log(((const retro_message*)data)->msg);
+                return true;
+            case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+                SetShape(((const retro_system_av_info*)data)->geometry);
+                s_Rate = ((const retro_system_av_info*)data)->timing.sample_rate;
+                return true;
+            case RETRO_ENVIRONMENT_SET_GEOMETRY:
+                SetShape(*(const retro_game_geometry*)data);
+                return true;
+            case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+            case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+            case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+            case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+                return true;
+            case RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES:
+                *(uint64_t*)data = 1 << RETRO_DEVICE_JOYPAD | 1 << RETRO_DEVICE_ANALOG | 1 << RETRO_DEVICE_POINTER;
+                return true;
+            case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+                *(unsigned*)data = 2;
+                return true;
+            case RETRO_ENVIRONMENT_SET_VARIABLES:
+                for (const retro_variable* each = (const retro_variable*)data; each != NULL && each->key != NULL; each++)
+                {
+                    // "What it's called; default|another|another"
+                    const char* values = each->value != NULL ? strchr(each->value, ';') : NULL;
+                    if (values != NULL)
+                    {
+                        values += 1 + strspn(values + 1, " ");
+                        AddOption(each->key, std::string(values, strcspn(values, "|")).c_str());
+                    }
+                }
+                return true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
+                AddOptions((const retro_core_option_definition*)data);
+                return true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:
+                AddOptions(((const retro_core_options_intl*)data)->us);
+                return true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+                AddOptions(((const retro_core_options_v2*)data)->definitions);
+                return true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+                AddOptions(((const retro_core_options_v2_intl*)data)->us->definitions);
+                return true;
+            case RETRO_ENVIRONMENT_GET_VARIABLE:
+            {
+                retro_variable* asked = (retro_variable*)data;
+                auto found = s_Options.find(asked->key != NULL ? asked->key : "");
+                asked->value = found == s_Options.end() ? NULL : found->second.c_str();
+                return asked->value != NULL;
+            }
+            case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+                *(bool*)data = false;
+                return true;
+            case RETRO_ENVIRONMENT_SHUTDOWN:
+                pthread_mutex_lock(&s_Lock);
+                s_Stop = true;
+                pthread_mutex_unlock(&s_Lock);
+                return true;
+        }
+        return false;
+    }
+
+    // ---- Saves ----
+
+    // What's in the cartridge's battery, as last read from or written to its file.
+    std::vector<uint8_t> s_Saved;
+
+    std::string SavePath()
+    {
+        size_t from = s_GamePath.find_last_of("/\\");
+        std::string name = s_GamePath.substr(from == std::string::npos ? 0 : from + 1);
+        return s_SaveFolder + "/" + name.substr(0, name.find_last_of('.')) + ".srm";
+    }
+
+    void ReadSave()
+    {
+        s_Saved.clear();
+        uint8_t* memory = (uint8_t*)s_Core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+        size_t size = s_Core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+        if (memory == NULL || size == 0)
+            return;
+        if (FILE* file = fopen(SavePath().c_str(), "rb"))
+        {
+            std::vector<uint8_t> saved(size);
+            size_t count = fread(saved.data(), 1, size, file);
+            fclose(file);
+            memcpy(memory, saved.data(), count);
+        }
+        s_Saved.assign(memory, memory + size);
+    }
+
+    // To another file first, so that the phone dying meanwhile can't spoil the last save.
+    void WriteSave()
+    {
+        const uint8_t* memory = (const uint8_t*)s_Core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+        size_t size = s_Core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+        if (memory == NULL || size == 0 || (size == s_Saved.size() && memcmp(memory, s_Saved.data(), size) == 0))
+            return;
+        std::string path = SavePath(), fresh = path + ".new";
+        FILE* file = fopen(fresh.c_str(), "wb");
+        bool written = file != NULL && fwrite(memory, 1, size, file) == size;
+        if (file != NULL)
+            written = fclose(file) == 0 && written;
+#ifdef _WIN32
+        written = written && MoveFileExA(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+        written = written && rename(fresh.c_str(), path.c_str()) == 0;
+#endif
+        // Tried again next time if not.
+        if (written)
+            s_Saved.assign(memory, memory + size);
+        else
+            Log("The game couldn't be saved");
+    }
+
+    // ---- Running ----
+
+    template <typename T> bool Find(const char* name, T& function)
+    {
+        function = (T)dlsym(s_Core.library, (std::string("retro_") + name).c_str());
+        return function != NULL;
+    }
+
+    bool LoadCore()
+    {
+        s_Core = Core();
+        s_Core.library = dlopen(s_CorePath.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (s_Core.library == NULL)
+        {
+            Fail(std::string("This console's emulator couldn't be opened: ") + dlerror());
+            return false;
+        }
+#define FIND(name) Find(#name, s_Core.name)
+        if (FIND(set_environment) && FIND(set_video_refresh) && FIND(set_audio_sample) && FIND(set_audio_sample_batch) &&
+            FIND(set_input_poll) && FIND(set_input_state) && FIND(init) && FIND(deinit) && FIND(get_system_info) &&
+            FIND(get_system_av_info) && FIND(set_controller_port_device) && FIND(run) && FIND(load_game) && FIND(unload_game) &&
+            FIND(get_memory_data) && FIND(get_memory_size))
+            return true;
+#undef FIND
+        Fail("This console's emulator isn't one the app can use.");
+        return false;
+    }
+
+    // The game file in memory. On the phone it's read as it's needed, since a DS game can be half a gigabyte.
+    struct File
+    {
+        void* data = NULL;
+        size_t size = 0;
+
+        bool Open(const char* path)
+        {
+#ifdef _WIN32
+            FILE* file = fopen(path, "rb");
+            if (file == NULL)
+                return false;
+            fseek(file, 0, SEEK_END);
+            size = ftell(file);
+            rewind(file);
+            data = malloc(size + 1);
+            bool read = fread(data, 1, size, file) == size;
+            fclose(file);
+            return read && size > 0;
+#else
+            int file = open(path, O_RDONLY);
+            struct stat about;
+            if (file < 0)
+                return false;
+            if (fstat(file, &about) == 0 && about.st_size > 0)
+            {
+                size = (size_t)about.st_size;
+                // Its own copy of anything the emulator changes, never the file.
+                data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, file, 0);
+                if (data == MAP_FAILED)
+                    data = NULL;
+            }
+            close(file);
+            return data != NULL;
+#endif
+        }
+
+        ~File()
+        {
+#ifdef _WIN32
+            free(data);
+#else
+            if (data != NULL)
+                munmap(data, size);
+#endif
+        }
+    };
+
+    // Until it's stopped, a picture at a time.
+    void Play(double rate)
+    {
+        // Nearly as many a second as the app shows: one each, so that movement is even. Otherwise by the clock.
+        bool together = fabs(rate - k_AppRate) < 1.0;
+        double next = Now(), saved = next;
+        while (true)
+        {
+            pthread_mutex_lock(&s_Lock);
+            if (s_Paused && !s_Stop)
+            {
+                pthread_mutex_unlock(&s_Lock);
+                WriteSave();
+                pthread_mutex_lock(&s_Lock);
+                while (s_Paused && !s_Stop)
+                    pthread_cond_wait(&s_Changed, &s_Lock);
+                next = Now();
+            }
+            // With the app, it still goes on by itself when a picture isn't asked for in time.
+            double due = next + (together ? 0.5 / rate : 0);
+            while (!s_Stop && !s_Paused && !(together && s_Asked > 0))
+            {
+                double left = due - Now();
+                if (left <= 0)
+                    break;
+                Wait(left);
+            }
+            bool stop = s_Stop, paused = s_Paused;
+            s_Asked = 0;
+            pthread_mutex_unlock(&s_Lock);
+            if (stop)
+                return;
+            if (paused)
+                continue;
+            double now = Now();
+            // Not to catch up after the phone was busy.
+            next = together || now > next + 0.1 ? now + 1 / rate : next + 1 / rate;
+            s_Core.run();
+            if (now - saved > k_SaveSeconds)
+            {
+                WriteSave();
+                saved = now;
+            }
+        }
+    }
+
+    bool PlayGame()
+    {
+        s_Core.set_environment(OnAsked);
+        s_Core.set_video_refresh(OnPicture);
+        s_Core.set_audio_sample(OnSound);
+        s_Core.set_audio_sample_batch(OnSoundBatch);
+        s_Core.set_input_poll(OnPoll);
+        s_Core.set_input_state(OnButtons);
+        s_Core.init();
+        retro_system_info about = {};
+        s_Core.get_system_info(&about);
+        File file;
+        retro_game_info game = {};
+        game.path = s_GamePath.c_str();
+        bool loaded = about.need_fullpath || file.Open(s_GamePath.c_str());
+        game.data = file.data;
+        game.size = file.size;
+        loaded = loaded && s_Core.load_game(&game);
+        if (loaded)
+        {
+            retro_system_av_info shape = {};
+            s_Core.get_system_av_info(&shape);
+            SetShape(shape.geometry);
+            s_Rate = shape.timing.sample_rate;
+            s_Core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+            ReadSave();
+            s_State = Running;
+            Play(shape.timing.fps > 1 ? shape.timing.fps : k_AppRate);
+            WriteSave();
+            s_Core.unload_game();
+        }
+        else
+        {
+            Fail("This game file couldn't be opened. It may be damaged, or for another console.");
+        }
+        s_Core.deinit();
+        return loaded;
+    }
+
+    void* Run(void*)
+    {
+        bool played = LoadCore() && PlayGame();
+        if (s_Core.library != NULL)
+            dlclose(s_Core.library);
+        s_State = played ? Off : Failed;
+        return NULL;
+    }
+}
+
+extern "C"
+{
+    int CardboardXR_ConsoleState() { return s_State; }
+
+    // Unity frees what it's given with free().
+    char* CardboardXR_ConsoleProblem()
+    {
+        pthread_mutex_lock(&s_Lock);
+        char* problem = strdup(s_Problem.c_str());
+        pthread_mutex_unlock(&s_Lock);
+        return problem;
+    }
+
+    // Starts a game, if none is still ending. options is "name=value" lines, for the emulator's own settings.
+    int CardboardXR_ConsoleStart(const char* core, const char* game, const char* saveFolder, const char* systemFolder, const char* options)
+    {
+        int state = s_State;
+        if (state == Loading || state == Running)
+            return 0;
+        s_CorePath = core;
+        s_GamePath = game;
+        s_SaveFolder = saveFolder;
+        s_SystemFolder = systemFolder;
+        s_Options.clear();
+        for (const char* line = options; *line != 0;)
+        {
+            size_t length = strcspn(line, "\n");
+            std::string each(line, length);
+            size_t equals = each.find('=');
+            if (equals != std::string::npos)
+                s_Options[each.substr(0, equals)] = each.substr(equals + 1);
+            line += length + (line[length] != 0);
+        }
+        s_Problem.clear();
+        s_Paused = s_Stop = false;
+        s_Asked = 0;
+        s_Format = RETRO_PIXEL_FORMAT_0RGB1555;
+        s_Buttons = s_Touching = 0;
+        for (auto& stick : s_Sticks)
+            stick = 0;
+        s_IsNew = false;
+        s_Rate = 0;
+        s_State = Loading;
+
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setstacksize(&attributes, k_StackBytes);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+#ifdef __APPLE__
+        pthread_attr_set_qos_class_np(&attributes, QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+        pthread_t thread;
+        bool started = pthread_create(&thread, &attributes, Run, NULL) == 0;
+        pthread_attr_destroy(&attributes);
+        if (!started)
+        {
+            Fail("The game couldn't be started.");
+            s_State = Failed;
+        }
+        return started;
+    }
+
+    // It saves, then ends in its own time: its state is Off or Failed once it has.
+    void CardboardXR_ConsoleStop()
+    {
+        pthread_mutex_lock(&s_Lock);
+        s_Stop = true;
+        pthread_cond_broadcast(&s_Changed);
+        pthread_mutex_unlock(&s_Lock);
+    }
+
+    // Saves too.
+    void CardboardXR_ConsolePause(int paused)
+    {
+        pthread_mutex_lock(&s_Lock);
+        s_Paused = paused != 0;
+        pthread_cond_broadcast(&s_Changed);
+        pthread_mutex_unlock(&s_Lock);
+    }
+
+    // buttons is PadButtons. Right and up are 1.
+    void CardboardXR_ConsolePad(int buttons, float leftX, float leftY, float rightX, float rightY)
+    {
+        s_Buttons = buttons;
+        s_Sticks[0] = leftX;
+        s_Sticks[1] = leftY;
+        s_Sticks[2] = rightX;
+        s_Sticks[3] = rightY;
+    }
+
+    // Where on the whole picture it's touched, from its top left, 0 to 1.
+    void CardboardXR_ConsoleTouch(float x, float y, int touching)
+    {
+        s_TouchX = (int)((x * 2 - 1) * 0x7FFF);
+        s_TouchY = (int)((y * 2 - 1) * 0x7FFF);
+        s_Touching = touching != 0;
+    }
+
+    // Asks for the next picture, and copies the last one if it's new and there's room. size is always filled in: how wide
+    // and high it is, in pixels. Returns whether it was copied.
+    int CardboardXR_ConsoleFrame(uint8_t* pixels, int capacity, int* size, float* aspect)
+    {
+        pthread_mutex_lock(&s_Lock);
+        s_Asked = 1;
+        pthread_cond_broadcast(&s_Changed);
+        pthread_mutex_unlock(&s_Lock);
+        pthread_mutex_lock(&s_PictureLock);
+        size[0] = (int)s_Width;
+        size[1] = (int)s_Height;
+        *aspect = s_Aspect;
+        size_t bytes = s_Picture.size() * sizeof(uint32_t);
+        bool copied = s_IsNew && pixels != NULL && (size_t)capacity >= bytes;
+        if (copied)
+        {
+            memcpy(pixels, s_Picture.data(), bytes);
+            s_IsNew = false;
+        }
+        pthread_mutex_unlock(&s_PictureLock);
+        return copied;
+    }
+
+    // Fills in the next sound, at Unity's rate, on its sound thread. It's played very slightly faster or slower to keep the
+    // same amount ready, since the game's clock and the sound's are never quite alike.
+    void CardboardXR_ConsoleSound(float* samples, int frames, int channels, int rate)
+    {
+        double from = s_Rate;
+        uint32_t read = s_Read.load(std::memory_order_relaxed);
+        uint32_t ready = s_Written.load(std::memory_order_acquire) - read;
+        double wanted = from * k_SoundAhead;
+        // Ready for this and some more, before it starts again after running out.
+        if (s_Filling && from > 0 && ready > wanted + frames * from / rate)
+            s_Filling = false;
+        double off = wanted > 0 ? (ready - wanted) / wanted : 0;
+        double step = from / rate * (1 + 0.005 * fmax(-1, fmin(1, off)));
+        // Far too much, as after a pause: only the newest.
+        if (from > 0 && ready > wanted * 6)
+        {
+            read += ready - (uint32_t)(wanted * 2);
+            ready = (uint32_t)(wanted * 2);
+        }
+        for (int i = 0; i < frames; i++)
+        {
+            float both[2];
+            if (!s_Filling && ready < 2 + (uint32_t)step)
+                s_Filling = true;
+            for (int side = 0; side < 2; side++)
+            {
+                if (s_Filling)
+                {
+                    // Down to silence, without a click.
+                    both[side] = s_Heard[side] *= 0.995f;
+                    continue;
+                }
+                float a = s_Ring[read % k_Ring][side], b = s_Ring[(read + 1) % k_Ring][side];
+                both[side] = s_Heard[side] = (float)(a + (b - a) * s_Between) / 32768;
+            }
+            if (!s_Filling)
+            {
+                s_Between += step;
+                uint32_t whole = (uint32_t)s_Between;
+                s_Between -= whole;
+                read += whole;
+                ready -= whole;
+            }
+            for (int channel = 0; channel < channels; channel++)
+                samples[i * channels + channel] = channels == 1 ? (both[0] + both[1]) / 2 : channel < 2 ? both[channel] : 0;
+        }
+        s_Read.store(read, std::memory_order_release);
+    }
+}
