@@ -165,7 +165,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   the gaze, then the demo's own use (painting, hitting orbs), then picking up, then a plain click.
   If you rest your gaze on a button with no hand in the camera's view, a hint under the reticle says
   to raise it.
-- **360 Video** plays 360 and VR180 videos, 2D or 3D. Pinch on the video for the controls. Two
+- **360 Video** plays 360 and VR180 videos, 2D or 3D, in 3DoF or 6DoF, whichever is on. Pinch on the video for the controls. Two
   small test clips are bundled. To bundle your own in local builds, put them in a `360` folder
   beside the project (or set `CARDBOARDXR_VIDEOS`): the build scripts copy them into
   `Assets/StreamingAssets`, which git ignores apart from the test clips. Or add your own to the app's `Videos` folder on the phone: on
@@ -187,7 +187,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   camera while you walk around it, phone in hand, and saves it once it's known well enough. The next time 6DoF starts
   there, the app recognizes the room and puts the screens you moved back where you left them. If it doesn't
   within 15 seconds, it tracks normally, and with LiDAR goes on comparing what it sees with the shape of every room you've scanned.
-  In a known room it checks its place against the scan each second, and puts any drift right while your head moves. *My room* in the same menu has Rescan and Delete room. The scan stays on the
+  The scan works unseen under every app that runs in 6DoF: cubes, portals and paint you leave are held by it once they've
+  been at rest for a moment. In a known room it checks its place against the scan each second, and puts any drift right while your head moves. *My room* in the same menu has Rescan and Delete room. The scan stays on the
   phone, in a hidden folder that isn't in Files or in backups.
   With LiDAR it also saves the room's shape, which is only measured during the scan. Once the room is recognized, things
   collide with the real walls and furniture, and passthrough can hide what's behind them (*Hide behind furniture*, off by default).

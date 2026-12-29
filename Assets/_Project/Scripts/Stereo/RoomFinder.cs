@@ -10,8 +10,8 @@ namespace CardboardXR.Stereo
     // Compares what LiDAR sees with the scanned rooms' shapes. While the room isn't known it gathers a look around and
     // searches every scan for it; once it is, it checks every second where the room is in AR's space, which drifts.
     //   Nothing seen moves by it directly: SavedRoom is told, and the view goes back by the room as the head's own movement
-    // hides it (RoomAnchor, RoomReturn). It uses the depth that's measured for the hands and passthrough anyway, so it does
-    // nothing while HandTracker, which turns that on, is off, or while a room is scanned. The comparing is done off the main thread.
+    // hides it (RoomAnchor, RoomReturn). It uses the depth that's measured for the hands and passthrough, and keeps that on in
+    // every app that runs in 6DoF, hands or not. It does nothing while a room is scanned. The comparing is done off the main thread.
     // Put it on the XR Origin. Logs [Room].
     [DefaultExecutionOrder(50)]
     public class RoomFinder : MonoBehaviour
@@ -89,6 +89,7 @@ namespace CardboardXR.Stereo
                 m_Searches = 0;
                 m_NextSearch = 0f;
             }
+            KeepDepth();
             if (!m_Fusion.IsArTracking || !Stability.IsTracking || m_Room.IsScanning || m_Room.State == RoomState.Looking || !m_Room.HasShapes)
                 return;
             var now = Time.unscaledTime;
@@ -116,6 +117,14 @@ namespace CardboardXR.Stereo
                 return;
             m_NextSearch = now + (++m_Searches <= k_EarlySearches ? k_SearchSeconds : k_LateSearchSeconds);
             Search(m_Glimpses.Points(now));
+        }
+
+        // HandTracker turns it off when it stops. It isn't turned off here: HandTracker may be using it, and without AR it costs nothing.
+        void KeepDepth()
+        {
+            if (Application.platform == RuntimePlatform.IPhonePlayer && m_Occlusion != null && !m_Occlusion.enabled &&
+                m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof && m_Room.HasShapes)
+                m_Occlusion.enabled = true;
         }
 
         void Look(float now)

@@ -14,7 +14,9 @@ namespace CardboardXR.Stereo
     // restarts its session instead of resuming, it drops them. Only the ARAnchorManager destroys an
     // anchor's GameObject: it keeps updating the anchors it knows, so destroying one elsewhere breaks
     // it. Nothing deactivates one either, since a disabled ARAnchor removes itself from ARCore; the
-    // placed objects under them are hidden instead. Put it on the XR Origin with the ARAnchorManager.
+    // placed objects under them are hidden instead. In a room the user has scanned, the scan holds what's at rest in
+    // place, rather than its anchor, which moves with AR's map (RoomHold). Put it on the XR Origin with the ARAnchorManager.
+    [DefaultExecutionOrder(60)]
     public class AnchorPlacer : MonoBehaviour
     {
         const float k_StatusSeconds = 5f;
@@ -31,10 +33,12 @@ namespace CardboardXR.Stereo
         [SerializeField] GameObject m_ObjectPrefab;
         [Tooltip("Placing more than this many removes the oldest.")]
         [SerializeField] int m_MaxObjects = 10;
+        [Tooltip("Optional: the scanned room, which holds what's at rest in it.")]
+        [SerializeField] SavedRoom m_Room;
 
         // Each placed anchor, the object on it, and where it was in session space when placed, to log
-        // how far ARCore has moved it since.
-        readonly List<(ARAnchor anchor, GameObject placed, Vector3 placedAt)> m_Placed = new();
+        // how far ARCore has moved it since, with what holds it in the scanned room.
+        readonly List<(ARAnchor anchor, GameObject placed, Vector3 placedAt, RoomHold hold)> m_Placed = new();
         int m_PlacedCount;
         float m_NextStatus;
 
@@ -54,7 +58,7 @@ namespace CardboardXR.Stereo
             if (m_Anchors.enabled != sixDof)
             {
                 m_Anchors.enabled = sixDof;
-                foreach (var (_, placed, _) in m_Placed)
+                foreach (var (_, placed, _, _) in m_Placed)
                 {
                     if (placed != null)
                         placed.SetActive(sixDof);
@@ -67,6 +71,31 @@ namespace CardboardXR.Stereo
                 return;
             m_NextStatus = Time.unscaledTime + k_StatusSeconds;
             LogStatus();
+        }
+
+        // After RoomFinder and before the eyes are drawn.
+        void LateUpdate()
+        {
+            if (m_Room == null || m_Placed.Count == 0 || !m_Anchors.enabled)
+                return;
+            var known = m_Room.IsKnown;
+            var room = m_Room.InWorld;
+            foreach (var (anchor, placed, _, hold) in m_Placed)
+            {
+                if (anchor == null || placed == null)
+                    continue;
+                var thing = placed.transform;
+                var at = new Pose(thing.position, thing.rotation);
+                var falls = placed.TryGetComponent<Rigidbody>(out var body) && !body.isKinematic;
+                // The hand takes what it carries off its anchor (XRGrabInteractable).
+                var carried = thing.parent != anchor.transform;
+                if (!hold.Update(at, known, m_Room.Id, room, carried, falls ? body.linearVelocity.magnitude : 0f, Time.deltaTime, out var place) ||
+                    !RoomHold.IsOff(at, place))
+                    continue;
+                thing.SetPositionAndRotation(place.position, place.rotation);
+                if (falls)
+                    body.linearVelocity = body.angularVelocity = Vector3.zero;
+            }
         }
 
         // Anchors a new object on the plane at a world point. The anchor isn't attached to the plane:
@@ -106,7 +135,7 @@ namespace CardboardXR.Stereo
             var placed = Instantiate(m_ObjectPrefab, anchor.transform);
             placed.name = $"Placed {++m_PlacedCount}";
             placed.transform.SetLocalPositionAndRotation(Vector3.up * (placed.transform.localScale.y / 2f), Quaternion.identity);
-            m_Placed.Add((anchor, placed, placedAt));
+            m_Placed.Add((anchor, placed, placedAt, new RoomHold()));
             Debug.Log($"[Anchor] {placed.name} on a {alignment} plane {Vector3.Distance(head, point):F2} m away; " +
                       $"{m_Placed.Count} placed");
             Placed?.Invoke(placed);
@@ -119,7 +148,7 @@ namespace CardboardXR.Stereo
         {
             nearby = null;
             distance = float.PositiveInfinity;
-            foreach (var (_, placed, _) in m_Placed)
+            foreach (var (_, placed, _, _) in m_Placed)
             {
                 if (placed == null)
                     continue;
@@ -153,7 +182,7 @@ namespace CardboardXR.Stereo
 
             var oldAnchor = m_Placed[index].anchor;
             placed.transform.SetParent(result.value.transform, worldPositionStays: true);
-            m_Placed[index] = (result.value, placed, InSession(pose.position));
+            m_Placed[index] = (result.value, placed, InSession(pose.position), new RoomHold());
             if (oldAnchor != null && !m_Anchors.TryRemoveAnchor(oldAnchor))
                 Debug.LogWarning($"[Anchor] ARCore didn't remove {placed.name}'s old anchor");
             Debug.Log($"[Anchor] Anchored {placed.name} again where it was put down");
@@ -192,12 +221,15 @@ namespace CardboardXR.Stereo
         void LogStatus()
         {
             var tracking = 0;
+            var held = 0;
             var moved = 0f;
             // Whether each object's collider is where the object is, for the gaze to hit it.
             var colliderOffset = 0f;
             var withoutCollider = 0;
-            foreach (var (anchor, placed, placedAt) in m_Placed)
+            foreach (var (anchor, placed, placedAt, hold) in m_Placed)
             {
+                if (hold.IsHeld)
+                    held++;
                 if (anchor.trackingState == TrackingState.Tracking)
                     tracking++;
                 moved = Mathf.Max(moved, Vector3.Distance(InSession(anchor.transform.position), placedAt));
@@ -206,7 +238,7 @@ namespace CardboardXR.Stereo
                 else
                     withoutCollider++;
             }
-            Debug.Log($"[Anchor] {m_Placed.Count} placed, {tracking} tracking; ARCore moved them up to {moved * 100f:F1} cm since placing; " +
+            Debug.Log($"[Anchor] {m_Placed.Count} placed, {tracking} tracking, {held} held by the scanned room; ARCore moved them up to {moved * 100f:F1} cm since placing; " +
                       $"colliders up to {colliderOffset * 100f:F1} cm off, {withoutCollider} without one");
         }
 

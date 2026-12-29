@@ -341,6 +341,11 @@ namespace ProjectBootstrap
             serializedRoom.FindProperty("m_Session").objectReferenceValue = Object.FindAnyObjectByType<ARSession>();
             serializedRoom.ApplyModifiedPropertiesWithoutUndo();
 
+            // It holds what's placed in it.
+            var placer = new SerializedObject(origin.GetComponent<AnchorPlacer>());
+            placer.FindProperty("m_Room").objectReferenceValue = room;
+            placer.ApplyModifiedPropertiesWithoutUndo();
+
             var finder = new SerializedObject(origin.AddComponent<RoomFinder>());
             finder.FindProperty("m_Room").objectReferenceValue = room;
             finder.FindProperty("m_Fusion").objectReferenceValue = fusion;

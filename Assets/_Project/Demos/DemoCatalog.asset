@@ -80,9 +80,9 @@ MonoBehaviour:
     Tint: {r: 0.7, g: 0.25, b: 0.29, a: 1}
     ScenePath: Assets/_Project/Demos/Video/Video.unity
     Requirements:
-      SixDof: 1
+      SixDof: 0
       Passthrough: 1
-      Hands: 1
+      Hands: 0
       ScanSurfaces: 0
       KeepPlacedObjects: 0
   - Id: paint

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using CardboardXR.Hands;
+using CardboardXR.Stereo;
 using CardboardXR.UI;
 using UnityEngine;
 
@@ -84,6 +85,15 @@ namespace CardboardXR.Demos.Paint
         float m_AwayFor;
         float m_ResetArmedUntil = float.NegativeInfinity;
 
+        // In a scanned room, the scan holds them in place.
+        readonly RoomHold m_Hold = new();
+
+        void LateUpdate()
+        {
+            if (m_Core != null && m_StrokesRoot != null)
+                m_Hold.Update(m_StrokesRoot, m_Core.Room, Time.deltaTime);
+        }
+
         float Width => k_Sizes[m_Size].width * (m_Brush == BrushStyle.Glow ? k_GlowWidthScale : 1f);
 
         public override void OnDemoEnter(CoreServices core)
@@ -94,6 +104,7 @@ namespace CardboardXR.Demos.Paint
             m_StrokesRoot = new GameObject("Paint Strokes").transform;
             // In the room's space, which the XR Origin is.
             m_StrokesRoot.SetParent(core.Boundary.transform, false);
+            m_Hold.Release();
             BuildCursor();
             BuildPanel();
             PlacePanel();

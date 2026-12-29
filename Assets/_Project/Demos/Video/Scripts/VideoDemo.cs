@@ -14,9 +14,8 @@ namespace CardboardXR.Demos.Video
     // say it), and the library (the lobby is on the settings panel). Pinch on the video again to
     // put them away. They stay where they appeared rather than following the head, so they can be
     // looked at.
-    // The demo runs in 3DoF with the AR session and hand tracking off; PinchInput's light pinch
-    // detector runs, slowing down with no hand in view, leaving most of the heat to the video
-    // decoder. Logs [Video].
+    // It keeps whichever of 3DoF and 6DoF is on. In 6DoF its panels stay put in the scanned room, and hand tracking takes
+    // the pinches; 3DoF, with only PinchInput's light pinch detector, keeps the phone cooler. Logs [Video].
     [RequireComponent(typeof(VideoPlayer))]
     public class VideoDemo : Demo
     {
