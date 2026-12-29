@@ -44,6 +44,8 @@ namespace CardboardXR.Demos
         public SavedRoom Room => m_Room;
         public RoomScanScreen RoomScan => m_RoomScan;
         public RoomMeshView RoomMesh => m_RoomMesh;
+        // The phone's volume by a thumbs up.
+        public VolumeGesture Volume { get; private set; }
         // The head: where the user is and which way they look.
         public Transform Head => m_Fusion.transform;
 
@@ -55,6 +57,8 @@ namespace CardboardXR.Demos
             Instance = this;
             if (m_RoomScan != null)
                 gameObject.AddComponent<RoomScanPanel>().Initialize(this);
+            if (m_HandTracker != null && m_HandRig != null)
+                (Volume = gameObject.AddComponent<VolumeGesture>()).Initialize(this);
         }
 
         void OnDestroy()

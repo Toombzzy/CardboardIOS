@@ -49,6 +49,7 @@ uniform vec4 picture, panel, caption;   // middle, then half the size, in meters
 uniform vec4 grade;
 uniform float edgeFade, dotSize, dotShown;
 uniform vec3 dotColor;
+uniform vec4 wheel;        // the volume's: its direction, how far away it is, or 0 when hidden, and how full
 uniform sampler2D video, panelMap, captionMap;
 uniform mat3 seat;         // from the head to the theatre, which stays level when the picture is tilted
 uniform float theatre, clear;   // how much of the theatre, and of the camera's view behind this page, shows
@@ -205,6 +206,14 @@ void main() {
     float r = length(tangent + vec2(side * spacing / 2. * depth / dotFar, 0.)) / dotSize, soft = fwidth(r);
     float ring = .5 * dotShown * smoothstep(1.5 + soft, 1.5 - soft, r), dot_ = dotShown * smoothstep(1. + soft, 1. - soft, r);
     rgb = mix(mix(rgb, vec3(0.), ring), dotColor, dot_); solid = mix(mix(solid, 1., ring), 1., dot_);
+  }
+  if (wheel.z > 0.) {
+    // 2.8 cm from its middle to its edge, as VolumeGesture's, emptying from the top.
+    vec2 d = tangent - vec2(wheel.x - side * spacing / 2. * depth / wheel.z, wheel.y);
+    float r = length(d) * wheel.z / .028, soft = fwidth(r), turn = fract(atan(d.x, d.y) * .15915494);
+    float disc = .85 * smoothstep(1. + soft, 1. - soft, r), ring = smoothstep(.9 + soft, .9 - soft, r) * smoothstep(.62 - soft, .62 + soft, r);
+    vec3 tone = turn < wheel.w ? (wheel.w < .2 ? vec3(1., .55, .2) : vec3(.36, .86, .36)) : vec3(.3, .32, .34);
+    rgb = mix(mix(rgb, vec3(.07, .08, .09), disc), tone, ring); solid = mix(mix(solid, 1., disc), 1., ring);
   }
   if (grade != vec4(1., 1., 1., 0.) && solid > 0.) {
     rgb = linear(rgb / solid) * grade.x;
@@ -565,6 +574,7 @@ function draw(f) {
   gl.uniform4fv(at.grade, set.grade);
   gl.uniform1f(at.edgeFade, set.edgeFade); gl.uniform1f(at.dotSize, .006 * set.pointer);
   gl.uniform1f(at.dotShown, f.dot ? 1 : 0); gl.uniform3fv(at.dotColor, f.seen ? [.5, .83, 1] : [1, 1, 1]);
+  gl.uniform4fv(at.wheel, f.wheel ?? [0, 0, 0, 0]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 

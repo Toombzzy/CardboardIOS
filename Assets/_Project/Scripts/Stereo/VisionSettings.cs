@@ -265,6 +265,8 @@ namespace CardboardXR.Stereo
 
         public static readonly VisionSetting HandJoints = Toggle(VisionPage.Controls, "handJoints", "Show hand joints",
             "Draws your tracked hand's joints and bones, with 6DoF on", true);
+        public static readonly VisionSetting VolumeByThumb = Toggle(VisionPage.Controls, "volumeByThumb", "Thumbs up volume",
+            "Hold a thumbs up, then turn it: upright is full volume, a quarter turn left is silent", true);
 
         // Room, with how steady the view has been below them (VisionPanel).
         public static readonly VisionSetting SteadyStill = Toggle(VisionPage.Room, "steadyStill", "Steady when still",

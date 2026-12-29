@@ -116,6 +116,9 @@ namespace CardboardXR.Demos.YouTube
         float m_HandSentAt;
         bool m_WasPinching;
         const float k_HandSeconds = 0.1f;
+        const float k_VolumeSeconds = 0.033f;
+        bool m_VolumeShown;
+        float m_VolumeSentAt;
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -169,6 +172,7 @@ namespace CardboardXR.Demos.YouTube
             SendPlace();
             ReturnScreen();
             SendHand();
+            SendVolume();
             UpdateCamera();
             var playing = YouTubeNative.TakePlaying();
             if (playing.Length > k_IdLength)
@@ -505,6 +509,28 @@ namespace CardboardXR.Demos.YouTube
             YouTubeNative.Hand(m_Fingers, pinching);
             m_HandSent = true;
         }
+
+        // The volume wheel, which the player draws beside the hand, as it covers Unity's.
+        void SendVolume()
+        {
+            var volume = m_Core.Volume;
+            if (volume == null || !volume.IsShown)
+            {
+                if (m_VolumeShown)
+                    YouTubeNative.Button("Volume");
+                m_VolumeShown = false;
+                return;
+            }
+            if (m_VolumeShown && Time.unscaledTime - m_VolumeSentAt < k_VolumeSeconds)
+                return;
+            m_VolumeShown = true;
+            m_VolumeSentAt = Time.unscaledTime;
+            YouTubeNative.Button(VolumeNote(volume.Level, Quaternion.Inverse(m_Core.Head.rotation) * (volume.Place - m_Core.Fusion.TrueEyes)));
+        }
+
+        // "Volume", how loud from 0 to 1, and where the wheel goes from the eyes: right, up and ahead, in meters. Public, for testing.
+        public static string VolumeNote(float level, Vector3 at) =>
+            FormattableString.Invariant($"Volume:{level:F2}:{at.x:F3}:{at.y:F3}:{at.z:F3}");
 
         void Watch(string video)
         {

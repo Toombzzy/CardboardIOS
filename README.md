@@ -195,6 +195,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **My Room** (iPhone with LiDAR): your scanned room in VR, at its real size and, once it's recognized, lined up with
   the real one, so you can walk around in it. It opens by itself after a scan, and is in the app library. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
   anything moved since, and for people and pets.
+- **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
+  turn to the left is silent. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan), and the toggles *6DoF* and *Passthrough*. It stays

@@ -743,7 +743,7 @@ function frameSolo(now) {
     curve: curve(), view, around: head,
     lists: !listsShown() ? null : { ...listsAt(), SIDE, TOP, sidePage: lists.sidePage, topPage: lists.topPage, on: onList },
     dotFar: Math.min(20, Math.max(0.3, gazeMeets(headFromScreen(), eyeFromScreen())?.far ?? FAR)),
-    dot: (menu || !!onList) && focus === null, seen: handSeen, panelAt: panelAt(),
+    dot: (menu || !!onList) && focus === null, seen: handSeen, wheel: wheelNow(now), panelAt: panelAt(),
     panel: !menu ? null : { ...PANEL, time: Math.floor(time), length, looked: g.on, along: Math.round(g.along * 200) / 200,
       buttons: soloButtons() },
   } }, "*");
@@ -794,7 +794,8 @@ function select() {
   menuUntil = now + MENU_MS;
   press(looked);
 }
-window.nativePinch = () => { focus = null; select(); };
+// The curled fingers of a thumbs up can look like a pinch.
+window.nativePinch = () => { if (wheelNow(performance.now())) return; focus = null; select(); };
 // A game controller's buttons, by ControllerAction's names (ControllerInput.cs), and "Press". While the
 // buttons show, the directions step between them; otherwise they skip and resize.
 function pressFocus() {
@@ -821,7 +822,17 @@ function stepFocus(name) {
   if (name === "Up" && isSolo()) { lastButton = focus; focus = "bar"; }
   return true;
 }
+// The phone's volume while a thumbs up sets it, "Volume" alone when that's over (VolumeNote in YouTubeDemo.cs): the wheel's
+// direction, how far away it is, and how full.
+let wheel = null, wheelAt = 0;
+function setWheel(name) {
+  const [, level, x, y, z] = name.split(":").map(Number);
+  wheel = z > .1 ? [x / z, y / z, z, Math.min(1, Math.max(0, level))] : null;
+  wheelAt = performance.now();
+}
+const wheelNow = now => now - wheelAt < 500 ? wheel : null;
 window.nativeButton = name => {
+  if (name.startsWith("Volume")) { setWheel(name); return; }
   if (!current) return;
   const ready = !!left?.playVideo, say = text => { notice = text; noticeUntil = performance.now() + 700; };
   if (name === "Press") pressFocus();

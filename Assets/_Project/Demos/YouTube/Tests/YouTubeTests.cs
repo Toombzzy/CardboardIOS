@@ -100,6 +100,12 @@ namespace CardboardXR.Demos.YouTube.Tests
         }
 
         [Test]
+        public void TheVolumeNoteIsTheSameInEveryLanguage()
+        {
+            Assert.AreEqual("Volume:0.65:0.100:-0.050:0.400", YouTubeDemo.VolumeNote(0.65f, new Vector3(0.1f, -0.05f, 0.4f)));
+        }
+
+        [Test]
         public void RecentVideosAreNewestFirstAndOnceEach()
         {
             var videos = new List<YouTubeDemo.Video>();
