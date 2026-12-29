@@ -77,12 +77,22 @@ namespace CardboardXR.Demos.YouTube
         // The site's picture, in pixels.
         public const int k_PictureWidth = 1280;
         public const int k_PictureHeight = 856;
+        // The video's, in the window.
+        public const int k_VideoWidth = 960;
+        public const int k_VideoHeight = 540;
 
 #if UNITY_IOS && !UNITY_EDITOR
         public const bool k_Available = true;
         public static void Prepare(string page, string eyes, string site, string settings) => CardboardXR_YouTubePrepare(page, eyes, site, settings);
         public static void Shutdown() => CardboardXR_YouTubeShutdown();
         public static void Watch(string video, string settings) => CardboardXR_YouTubeWatch(video, settings);
+        // The video goes on over all of the view.
+        public static void Cover(string settings) => CardboardXR_YouTubeCover(settings);
+        public static void Close() => CardboardXR_YouTubeClose();
+        public static void Seek(float share) => CardboardXR_YouTubeSeek(share);
+        // Whether it plays, how far it is, how long it is and how it's laid out.
+        public static void Status(float[] into) => CardboardXR_YouTubeStatus(into);
+        public static bool VideoPicture(byte[] pixels) => CardboardXR_YouTubeVideoPicture(pixels, pixels.Length) != 0;
         public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
         public static int State() => CardboardXR_YouTubeState();
         public static void Hand(float[] fingers, bool pinching) => CardboardXR_YouTubeHand(fingers, pinching ? 1 : 0);
@@ -117,6 +127,11 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePrepare(string page, string eyes, string site, string settings);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeShutdown();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeWatch(string video, string settings);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeCover(string settings);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeClose();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSeek(float share);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeStatus([Out] float[] into);
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeVideoPicture([Out] byte[] pixels, int capacity);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeBrowse(string settings);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] fingers, int pinching);
@@ -149,6 +164,11 @@ namespace CardboardXR.Demos.YouTube
         public static void Prepare(string page, string eyes, string site, string settings) { }
         public static void Shutdown() { }
         public static void Watch(string video, string settings) { }
+        public static void Cover(string settings) { }
+        public static void Close() { }
+        public static void Seek(float share) { }
+        public static void Status(float[] into) { }
+        public static bool VideoPicture(byte[] pixels) => false;
         public static void Browse(string settings) { }
         public static int State() => 0;
         public static void Hand(float[] fingers, bool pinching) { }

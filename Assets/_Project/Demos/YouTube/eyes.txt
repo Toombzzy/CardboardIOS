@@ -4,7 +4,8 @@
 // screen is traced through the lens to what's seen there, by the same rule as Unity's own picture
 // (LensDistortion.cs, Distortion.shader), so the lens and picture settings mean the same in both.
 // It draws when player.html says, once a frame: a page inside another is held to 30 frames a second
-// by itself. Not JavaScript by name, since Unity only takes text files by a few extensions.
+// by itself. While the video plays in the app's window instead (inWindow in player.html), it draws nothing here and sends the
+// app each picture of the video, flat, for the window. Not JavaScript by name, since Unity only takes text files by a few extensions.
 (() => {
 "use strict";
 if (window === top || !/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname) || window.ytvrEyes) return;
@@ -529,13 +530,46 @@ function drawLists(l, now) {
 }
 let shownPanel = "", shownWords = "", spoken = "", nextLook = 0;
 
+function look(now) {
+  if (now > nextLook) { nextLook = now + 200; findVideo(); spoken = captions(); lookAgain(); lookShort(); }
+}
+
+// ---------- the video in the app's window ----------
+// The size of the app's pictures (CardboardXRYouTube.mm); the video keeps its own shape in it. One at a time: the next is only made
+// once the app has taken the last, so a busy phone gets fewer of them rather than late ones.
+const SHOT = { width: 960, height: 540, quality: .82, apart: 28 };
+let shot = null, sending = false, shotAt = 0, shotWords = "", windowed = false, shots = 0, shotsSince = 0, shotMs = 0;
+function picture(f) {
+  const now = performance.now();
+  windowed = true; look(now);
+  if (!f.video) { hasFrame = false; return; }
+  if (sending || now - shotAt < SHOT.apart || !video || video.readyState < 2 || !video.videoWidth) return;
+  const fresh = !hasFrame || spoken !== shotWords || (video.requestVideoFrameCallback ? newFrame : video.currentTime !== lastTime);
+  if (!fresh) return;
+  newFrame = false; hasFrame = true; lastTime = video.currentTime; shotAt = now; shotWords = spoken;
+  shot ??= Object.assign(document.createElement("canvas"), { width: SHOT.width, height: SHOT.height });
+  const g = shot.getContext("2d", { alpha: false }), a = Math.min(SHOT.width / video.videoWidth, SHOT.height / video.videoHeight);
+  const w = video.videoWidth * a, h = video.videoHeight * a;
+  g.fillStyle = "#000"; g.fillRect(0, 0, SHOT.width, SHOT.height);
+  g.drawImage(video, (SHOT.width - w) / 2, (SHOT.height - h) / 2, w, h);
+  if (spoken) { g.save(); g.translate(SHOT.width / 2 - 360, SHOT.height - 124); g.scale(.6, .6); drawWords(g, spoken); g.restore(); }
+  const jpeg = shot.toDataURL("image/jpeg", SHOT.quality);
+  sending = true; shotMs += performance.now() - now;
+  if (!shots) shotsSince = now;
+  if (++shots === 300) { tell({ kind: "note", text: `Pictures for the window: ${(300000 / (now - shotsSince)).toFixed(0)} a second, ${(shotMs / 300).toFixed(1)} ms each to make` }); shots = 0; shotMs = 0; }
+  if (!told) { told = true; tell({ kind: "drawing" }); }
+  window.webkit.messageHandlers.vrPicture.postMessage(jpeg.slice(jpeg.indexOf(",") + 1)).catch(() => {}).then(() => { sending = false; });
+}
+
 function draw(f) {
+  // What was on the way to the window says nothing of what's drawn here.
+  if (windowed) { windowed = false; hasFrame = false; }
   const dpr = (window.devicePixelRatio || 1) * Math.min(1, set.sharpness), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
   document.documentElement.classList.toggle("ytvrClear", f.clear > 0);
   const now = performance.now();
-  if (now > nextLook) { nextLook = now + 200; findVideo(); spoken = captions(); lookAgain(); lookShort(); }
+  look(now);
   if (f.video) upload(); else hasFrame = false;
 
   const words = f.words || spoken;
@@ -591,6 +625,7 @@ addEventListener("message", e => {
     }
     if (m?.ytvrAbout) { about = m.ytvrAbout; if (about.id !== learnt) { learnt = about.id; looks = 0; learnView(); } if (about.lists) findOthers(); }
     if (m?.ytvrMoreShorts) findShorts(m.ytvrMoreShorts.id, m.ytvrMoreShorts.more);
+    if (m?.ytvrPicture && set) picture(m.ytvrPicture);
     if (m?.ytvrFrame && set) draw(m.ytvrFrame);
   } catch (error) { fail(error); }
 });

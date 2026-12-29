@@ -20,8 +20,8 @@ namespace ProjectBootstrap
         {
             Id = "youtube",
             Title = "YouTube",
-            Description = "Watch YouTube on a big screen. Search by typing or speaking, or browse the site, all by looking and pinching.",
-            Tagline = "YouTube on a big screen in front of you",
+            Description = "Watch YouTube in a window or on a big screen. Search by typing or speaking, or browse the site, all by looking and pinching.",
+            Tagline = "YouTube in a window in your room",
             Icon = "play_arrow",
             Tint = new Color(0.72f, 0.16f, 0.16f),
             // Whatever is on already: starting the camera's tracking for it was most of the wait.
@@ -58,7 +58,7 @@ namespace ProjectBootstrap
                 return;
             var project = new PBXProject();
             project.ReadFromFile(path);
-            foreach (var framework in new[] { "WebKit", "Speech", "AVFoundation", "CoreMotion" })
+            foreach (var framework in new[] { "WebKit", "Speech", "AVFoundation", "CoreMotion", "ImageIO" })
                 project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), framework + ".framework", false);
             project.WriteToFile(path);
 

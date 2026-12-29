@@ -314,9 +314,43 @@ addEventListener("message", e => {
   if (e.data.ytvr === "shorts") gotShorts(e.data);
   if (e.data.ytvr === "note") tellApp({ note: e.data.text });
 });
-async function startSolo(id) {
-  // With the room showing in the app, a video starts with it around it too, unless the user turned that off.
+// ---------- in the app's window ----------
+// Every video starts here: this page is out of sight, eyes.txt sends the app the pictures, and the app has the buttons
+// (YouTubeDemo.cs). Theatre (nativeCover) is what the rest of this page is for.
+let inWindow = false, statusAt = 0, played = new Set();
+function frameWindow(now) {
+  eyes()?.postMessage({ ytvrPicture: { video: !!begun } }, "*");
+  if (now - statusAt < 200) return;
+  statusAt = now;
+  tellApp({ status: [playing ? 1 : 0, begun && left?.getCurrentTime?.() || 0, begun && left?.getDuration?.() || 0, view] });
+}
+function pressInWindow(name) {
+  if (!left?.playVideo) return;
+  if (name === "Play") buttons[0][1]();
+  if (name === "Left") skip(-10);
+  if (name === "Right") skip(10);
+  if (name === "Up" && shorts) nextShort(-1);
+  if (name === "Down" && shorts) nextShort(1);
+  if (name === "Next") {
+    if (shorts) { nextShort(1); return; }
+    const next = lists.side.find(id => !played.has(id));
+    if (next) playNext(next);
+  }
+}
+window.nativeSeek = share => { const length = left?.getDuration?.() || 0; if (inWindow && begun && length) left.seekTo(Math.min(share * length, Math.max(0, length - 2)), true); };
+// Over all of the view from here on, with the settings as they are now.
+window.nativeCover = settings => {
+  if (!inWindow || !current) return;
+  inWindow = false; Object.assign(native, settings); cfg.ild = native.spacing * 1000;
+  // With the room showing in the app, it's around the video here too, unless the user turned that off.
   if (native.room && around === "dark" && store.get("room", true)) around = "camera";
+  resetAround(); told = raw = center = place = screenWanted = hand = grab = null; aligned = false; held = [0, 0, 0]; keepPlace = false;
+  moved = { yaw: 0, pitch: 0 }; head = rotX(0);
+  eyes()?.postMessage({ ytvrSet: native }, "*");
+  recenter("Theatre opened"); showMenu(true);
+};
+async function startSolo(id) {
+  inWindow = true; played = new Set([id]);
   resetAround(); resetLists(); shorts = null; current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0; keepPlace = false;
   place = null; aligned = false; held = [0, 0, 0]; screenWanted = null;
   moved = { yaw: 0, pitch: 0 };
@@ -333,26 +367,33 @@ async function startSolo(id) {
 // Another video, from the lists around the screen: the screen stays where it is.
 let keepPlace = false;
 function playNext(id) {
-  resetLists(); current = id; begun = 0; playing = false; keepPlace = true; showMenu(false);
+  played.add(id); resetLists(); current = id; begun = 0; playing = false; keepPlace = true; showMenu(false);
   solo.loadVideoById(id);
 }
 function onSolo(state) {
   if (!current || soloBroken) return;
   if (state === YTS.PLAYING && !begun) {
-    begun = performance.now(); if (!keepPlace) recenter("the video started");
+    begun = performance.now(); if (!keepPlace && !inWindow) recenter("the video started");
     const title = solo.getVideoData?.().title || "";
     // Shorts flicked past aren't worth remembering as watched.
     if (!shorts?.at) tellApp({ playing: current, title });
-    eyes()?.postMessage({ ytvrAbout: { id: current, title, lists: listsOn, inRow: !!shorts } }, "*");
+    eyes()?.postMessage({ ytvrAbout: { id: current, title, lists: listsOn || inWindow, inRow: !!shorts } }, "*");
     const id = current;
     setTimeout(() => { if (current === id && !soloDrawing) sideBySide("no picture after 4 s"); }, 4000);
   }
   playing = state === YTS.PLAYING;
   // A Short goes round again, as on YouTube.
-  if (state === YTS.ENDED) { if (shorts) { solo.seekTo(0, true); solo.playVideo(); } else showMenu(true); }
+  if (state === YTS.ENDED) { if (shorts) { solo.seekTo(0, true); solo.playVideo(); } else if (!inWindow) showMenu(true); }
 }
 function sideBySide(why) {
   if (soloBroken) return;
+  // Two players side by side would be drawn outside the window. A new player may do better.
+  if (inWindow) {
+    tellApp({ note: "No pictures for the window: " + why });
+    if (current) failed("The video's picture didn't come. Try it again.");
+    clearInterval(soloCheck); try { solo?.destroy(); } catch {}
+    solo = soloReady = null; return;
+  }
   soloBroken = true; clearInterval(soloCheck);
   if (cameraAsked) tellApp({ camera: 0 });
   resetAround();
@@ -364,7 +405,7 @@ function sideBySide(why) {
 // The app picks a video, with the settings as they are now.
 window.nativeStart = (id, settings) => {
   Object.assign(native, settings); cfg.ild = native.spacing * 1000;
-  if (soloBroken) start(id); else startSolo(id);
+  soloBroken = false; startSolo(id);
 };
 let begun = 0;
 const isSolo = () => !!native && !soloBroken;
@@ -849,6 +890,7 @@ const wheelNow = now => now - wheelAt < 500 ? wheel : null;
 window.nativeButton = name => {
   if (name.startsWith("Volume")) { setWheel(name); return; }
   if (!current) return;
+  if (inWindow) { pressInWindow(name); return; }
   const ready = !!left?.playVideo, say = text => { notice = text; noticeUntil = performance.now() + 700; };
   if (name === "Press") pressFocus();
   if (/^(Up|Down|Left|Right)$/.test(name) && menu && stepFocus(name)) return;
@@ -875,7 +917,7 @@ function press(i) { fired = true; buttons[i][1](); }
 function frame(now) {
   if ($("vr").hidden) return;
   turnHead();
-  if (isSolo()) { frameSolo(now); requestAnimationFrame(frame); return; }
+  if (isSolo()) { if (inWindow) frameWindow(now); else frameSolo(now); requestAnimationFrame(frame); return; }
   // World to head, with y pointing down as CSS has it.
   const v = transpose(head), m = [v[0],-v[1],v[2], -v[3],v[4],-v[5], v[6],-v[7],v[8]].map(n => n.toFixed(6));
   const spin = `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,0,1)`;

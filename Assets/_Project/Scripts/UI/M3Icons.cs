@@ -32,6 +32,8 @@ namespace CardboardXR.UI
             ["door_front"] = 0xeffd,
             ["video_library"] = 0xe04a,
             ["aspect_ratio"] = 0xe85b,
+            ["fullscreen"] = 0xe5d0,
+            ["fullscreen_exit"] = 0xe5d1,
             ["check"] = 0xe5ca,
             ["replay"] = 0xe042,
             ["360"] = 0xe577,

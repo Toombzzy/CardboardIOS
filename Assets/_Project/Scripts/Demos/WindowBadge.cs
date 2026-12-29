@@ -6,8 +6,9 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Demos
 {
-    // The small gray circle above a window's top right corner, flat with the window, which closes it. It's faint until it's
-    // looked at. WorldUi.Panel gives one to every panel, and closing then closes the app the panel belongs to, unless Closing says
+    // The small gray circles above a window's top right corner, flat with the window: the one at the corner makes an app's
+    // window full screen, or puts it back (DemoManager.ToggleFull), and the one to its left closes it. A panel that can't be full
+    // screen only has the second, at the corner. They're faint until they're looked at. WorldUi.Panel gives one to every panel, and closing then closes the app the panel belongs to, unless Closing says
     // otherwise. It also shows whether the window is the one in use: the others are a little faint (DemoManager.Shown).
     public class WindowBadge : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
@@ -15,6 +16,8 @@ namespace CardboardXR.Demos
         const float k_Size = 28f;
         const float k_Target = 48f;
         const float k_Above = 26f;
+        // From one circle's middle to the next.
+        const float k_Apart = 48f;
         const float k_FadeSeconds = 0.2f;
         static readonly Color k_Gray = new(0.62f, 0.62f, 0.65f, 0.38f);
         static readonly Color k_LookedAt = new(0.82f, 0.82f, 0.85f, 0.95f);
@@ -23,6 +26,10 @@ namespace CardboardXR.Demos
         Image m_Circle;
         TMP_Text m_Icon;
         RectTransform m_Window;
+        RectTransform m_Rect;
+        // The other circle, on the one that closes; and whether this is that other.
+        WindowBadge m_Full;
+        bool m_IsFull;
         M3Fade m_Fade;
         bool m_LookedAt;
         float m_Bright;
@@ -30,9 +37,27 @@ namespace CardboardXR.Demos
         // What a pinch on it does, instead of closing the app.
         public System.Action Closing { get; set; }
 
-        public static WindowBadge Add(RectTransform window, System.Action closing = null)
+        // Whether this is the circle that makes the window full screen.
+        public bool IsFullScreen => m_IsFull;
+
+        // Returns the one that closes. canFill: with the full screen one too.
+        public static WindowBadge Add(RectTransform window, System.Action closing = null, bool canFill = false)
         {
-            var target = M3.Surface("Close Window", window, new Vector2(-k_Size / 2f - 4f, k_Above), Vector2.one * k_Target, Color.clear,
+            var badge = Circle(window, "Close Window", "close");
+            badge.Closing = closing;
+            badge.m_Fade = window.GetComponent<M3Fade>();
+            if (canFill)
+            {
+                badge.m_Full = Circle(window, "Full Screen", "fullscreen");
+                badge.m_Full.m_IsFull = true;
+                badge.ShowFull(true);
+            }
+            return badge;
+        }
+
+        static WindowBadge Circle(RectTransform window, string name, string icon)
+        {
+            var target = M3.Surface(name, window, new Vector2(-k_Size / 2f - 4f, k_Above), Vector2.one * k_Target, Color.clear,
                 M3Theme.k_ShapeFull, raycastTarget: true);
             // Goes with the corner, whatever size the window is.
             var rect = target.rectTransform;
@@ -40,15 +65,30 @@ namespace CardboardXR.Demos
             rect.anchoredPosition = new Vector2(-k_Size / 2f - 4f, k_Above);
             var badge = target.gameObject.AddComponent<WindowBadge>();
             badge.m_Window = window;
-            badge.m_Fade = window.GetComponent<M3Fade>();
-            badge.Closing = closing;
+            badge.m_Rect = rect;
             badge.m_Circle = M3.Surface("Circle", rect, Vector2.zero, Vector2.one * k_Size, k_Gray, M3Theme.k_ShapeFull);
-            badge.m_Icon = M3.Icon("Icon", rect, "close", 16f, Vector2.zero, k_Cross);
+            badge.m_Icon = M3.Icon("Icon", rect, icon, 16f, Vector2.zero, k_Cross);
             var button = target.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
             button.targetGraphic = target;
-            button.onClick.AddListener(badge.Close);
+            button.onClick.AddListener(badge.Press);
             return badge;
+        }
+
+        // The one that closes makes room for the other at the corner.
+        void ShowFull(bool shown)
+        {
+            if (m_Full.gameObject.activeSelf != shown)
+                m_Full.gameObject.SetActive(shown);
+            m_Rect.anchoredPosition = new Vector2(-k_Size / 2f - 4f - (shown ? k_Apart : 0f), k_Above);
+        }
+
+        void Press()
+        {
+            if (!m_IsFull)
+                Close();
+            else if (CoreServices.Instance != null)
+                CoreServices.Instance.Demos.ToggleFull(m_Window);
         }
 
         void Close()
@@ -76,7 +116,17 @@ namespace CardboardXR.Demos
                 m_Icon.color = Color.Lerp(k_Cross, Color.black, bright);
             }
             var core = CoreServices.Instance;
-            if (m_Fade != null && core != null && core.Demos != null)
+            if (core == null || core.Demos == null)
+                return;
+            if (m_Full != null)
+                ShowFull(core.Demos.CanFill(gameObject.scene));
+            if (m_IsFull)
+            {
+                var icon = M3Icons.Glyph(core.Demos.IsFull(gameObject.scene) ? "fullscreen_exit" : "fullscreen");
+                if (m_Icon.text != icon)
+                    m_Icon.text = icon;
+            }
+            if (m_Fade != null)
                 m_Fade.Strength = Mathf.MoveTowards(m_Fade.Strength, core.Demos.Shown(gameObject.scene), Time.unscaledDeltaTime / k_FadeSeconds);
         }
     }

@@ -48,11 +48,33 @@ namespace CardboardXR.Demos
         const float k_Faint = 0.62f;
         // An open app picked again stays where it is if it's this near the middle of the view, in degrees.
         const float k_InView = 30f;
+        // How long windows take to come together or make room for a menu.
+        const float k_SlideSeconds = 0.35f;
+        // How much of the view a window fills full screen, across and up, in degrees.
+        const float k_FullAcross = 76f;
+        const float k_FullUp = 56f;
+
+        // A window on its way to a new place.
+        sealed class Slide
+        {
+            public RectTransform Window;
+            public Pose From;
+            public Pose To;
+            public float Start;
+        }
 
         readonly List<App> m_Apps = new();
         readonly Queue<Func<IEnumerator>> m_Work = new();
         readonly WindowFocus m_Focus = new();
         readonly WindowRow m_Row = new();
+        readonly List<Slide> m_Slides = new();
+        bool m_MenuShown;
+        // The app whose window is full screen, that window, its size then, and where it goes back to.
+        App m_Full;
+        RectTransform m_FullWindow;
+        Vector2 m_FullSize;
+        Pose m_BeforeFull;
+        bool m_KeptBeforeFull;
         App m_InUse;
         // The app that has all of the view, and the one that also switched Core for it, with what was on before.
         App m_Alone;
@@ -78,6 +100,9 @@ namespace CardboardXR.Demos
         public GameObject DefaultObject { get; private set; }
 
         public int OpenCount => m_Apps.Count;
+
+        // Whether an app is opening or closing.
+        public bool IsBusy => m_Busy;
 
         public bool IsOpen(DemoCatalog.Entry entry) => Find(entry) != null;
 
@@ -306,9 +331,11 @@ namespace CardboardXR.Demos
 
         IEnumerator Open(DemoCatalog.Entry entry)
         {
-            CloseSettings();
+            if (m_Full != null && m_Full.Entry != entry)
+                LeaveFull();
             if (Find(entry) is { } open)
             {
+                CloseSettings();
                 Use(open);
                 BringBack(open);
                 yield break;
@@ -370,12 +397,15 @@ namespace CardboardXR.Demos
                 M3Fade.Hide(window.gameObject);
                 yield return new WaitForSecondsRealtime(M3Fade.k_OutSeconds);
             }
+            if (m_Full == app)
+                m_Full = null;
             m_Apps.Remove(app);
             if (!app.Entry.Requirements.KeepPlacedObjects)
                 m_Core.Placer.RemoveAll(app);
             if (m_InUse == app)
                 Use(m_Apps.Count > 0 ? m_Apps[^1] : null);
             UpdateView();
+            Arrange();
             var unloading = SceneManager.UnloadSceneAsync(app.Scene);
             if (unloading != null)
                 yield return Within(k_MaxLoadSeconds, () => unloading.isDone, () => Time.unscaledDeltaTime, $"unloading {app.Entry.Id}");
@@ -438,6 +468,9 @@ namespace CardboardXR.Demos
             // Everyone's pinches come here, for the app they're meant for.
             PinchRouter.Handler = this;
             UpdateView();
+            FollowMenu();
+            FollowFull();
+            MoveSlides();
             var on = AppLookedAt();
             if (PinchRouter.LastPinch != m_SeenPinch)
             {
@@ -488,6 +521,12 @@ namespace CardboardXR.Demos
             var alone = Wants(m_InUse) ? m_InUse : m_Apps.Find(Wants);
             if (alone != null)
                 Use(alone);
+            // The library an app was opened from would be in the way.
+            if (alone != null && alone != m_Alone)
+            {
+                LeaveFull();
+                CloseSettings();
+            }
             m_Alone = alone;
             var immersed = alone != null && Array.Exists(alone.Demos, demo => demo.View == AppView.Immersive) ? alone : null;
             if (immersed != m_Immersed)
@@ -512,7 +551,7 @@ namespace CardboardXR.Demos
             m_Scanning = m_Core.RoomScan != null && m_Core.RoomScan.IsOpen;
             foreach (var app in m_Apps)
             {
-                var hidden = m_Scanning || alone != null && app != alone;
+                var hidden = m_Scanning || alone != null && app != alone || m_Full != null && app != m_Full;
                 if (hidden == app.Hidden)
                     continue;
                 app.Hidden = hidden;
@@ -597,25 +636,217 @@ namespace CardboardXR.Demos
             return null;
         }
 
-        // Puts a window beside the others, all parallel, ahead of where the user faces or faced as they opened them.
-        public void PlaceWindow(RectTransform window)
+        // The app library or settings menu came up or went away: the windows make room for it, or come together where it was.
+        void FollowMenu()
         {
-            var head = m_Core.Head;
+            var menu = Menu;
+            if (menu != null == m_MenuShown)
+                return;
+            m_MenuShown = menu != null;
+            ForgetOldRow();
+            var head = m_Core.Head.position;
+            // Those left behind the user stay there.
+            if (menu != null && (m_Apps.Count == 0 || m_Row.IsToward(head, menu.eulerAngles.y)))
+                m_Row.Aim(head, menu.eulerAngles.y);
+            Arrange();
+        }
+
+        RectTransform Menu => m_Core.Settings != null ? m_Core.Settings.MenuShown : null;
+
+        // How wide the menu is as far away as the windows, with the panel under it, or 0 if there is none.
+        float MenuWidth()
+        {
+            if (Menu is not { } menu)
+                return 0f;
+            var widest = Mathf.Max(menu.rect.width * menu.lossyScale.x, m_Core.Settings.Panel.rect.width * m_Core.Settings.Panel.lossyScale.x);
+            return widest * M3Theme.k_PanelDistance / M3Theme.k_OverlayDistance;
+        }
+
+        // Recentering starts the world over.
+        void ForgetOldRow()
+        {
+            if (m_RecenteredFrame == m_Core.Fusion.RecenteredFrame)
+                return;
+            m_RecenteredFrame = m_Core.Fusion.RecenteredFrame;
+            m_Row.Forget();
+            m_Slides.Clear();
+        }
+
+        // Slides the windows in the row to where they go now (WindowRow.Arrange). Those the user has put somewhere stay.
+        void Arrange()
+        {
+            if (m_Alone != null || m_Full != null || m_Scanning)
+                return;
+            ForgetOldRow();
+            var windows = new List<RectTransform>();
+            var places = new List<Rect>();
+            var others = new List<Rect>();
+            foreach (var app in m_Apps)
+            {
+                if (WindowOf(app) is not { } window || !m_Row.TryInRow(SlidesTo(window), out var at))
+                    continue;
+                if (window.TryGetComponent<PanelGrab>(out var grab) && (grab.IsKept || grab.IsHeld))
+                {
+                    others.Add(WindowRow.Around(at, Size(window)));
+                    continue;
+                }
+                windows.Add(window);
+                places.Add(WindowRow.Around(at, Size(window)));
+            }
+            var to = WindowRow.Arrange(places, MenuWidth(), others);
+            for (var i = 0; i < windows.Count; i++)
+                SlideTo(windows[i], m_Row.InWorld(to[i]));
+        }
+
+        void SlideTo(RectTransform window, Pose to)
+        {
+            StopSlide(window);
+            if (Vector3.Distance(window.position, to.position) < 0.01f && Quaternion.Angle(window.rotation, to.rotation) < 0.5f)
+                return;
+            m_Slides.Add(new Slide { Window = window, From = new Pose(window.position, window.rotation), To = to, Start = Time.unscaledTime });
+            Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(window.position, to.position), $"{window.name} moved along the row");
+        }
+
+        void StopSlide(RectTransform window) => m_Slides.RemoveAll(slide => slide.Window == window);
+
+        // Where a window is, or will be once it stops.
+        Vector3 SlidesTo(RectTransform window) => m_Slides.Find(slide => slide.Window == window)?.To.position ?? window.position;
+
+        void MoveSlides()
+        {
+            if (m_Slides.Count == 0)
+                return;
+            if (m_RecenteredFrame != m_Core.Fusion.RecenteredFrame)
+                m_Slides.Clear();
+            for (var i = m_Slides.Count - 1; i >= 0; i--)
+            {
+                var slide = m_Slides[i];
+                PanelGrab grab = null;
+                // Closed, or taken by the hand or the saved room meanwhile.
+                if (slide.Window == null || slide.Window.TryGetComponent(out grab) && (grab.IsHeld || grab.IsKept))
+                {
+                    m_Slides.RemoveAt(i);
+                    continue;
+                }
+                var share = Mathf.Clamp01((Time.unscaledTime - slide.Start) / k_SlideSeconds);
+                var eased = Mathf.SmoothStep(0f, 1f, share);
+                slide.Window.SetPositionAndRotation(Vector3.Lerp(slide.From.position, slide.To.position, eased),
+                    Quaternion.Slerp(slide.From.rotation, slide.To.rotation, eased));
+                if (share < 1f)
+                    continue;
+                m_Slides.RemoveAt(i);
+                if (grab != null)
+                    grab.PutInFront(m_Core.Head);
+            }
+        }
+
+        // Whether a window here can be full screen: an app's own, while it's among the others.
+        public bool CanFill(Scene scene) => Find(scene) is { } app && app != m_Alone && !m_Scanning;
+
+        public bool IsFull(Scene scene) => m_Full != null && m_Full.Scene == scene;
+
+        // The other circle over a window's corner (WindowBadge): it fills the view, with the other windows hidden, or goes back.
+        public void ToggleFull(RectTransform window)
+        {
+            var app = Find(window.gameObject.scene);
+            if (app == null)
+                return;
+            if (m_Full == app)
+            {
+                LeaveFull();
+                return;
+            }
+            LeaveFull();
+            CloseSettings();
+            Use(app);
+            // Where it was going, if it was still on its way.
+            var slide = m_Slides.Find(each => each.Window == window);
+            m_BeforeFull = slide?.To ?? new Pose(window.position, window.rotation);
+            m_KeptBeforeFull = window.TryGetComponent<PanelGrab>(out var grab) && grab.IsKept;
+            StopSlide(window);
+            m_Full = app;
+            m_FullWindow = window;
+            var yaw = PanelPlace.HeadYaw(m_Core.Head, window.eulerAngles.y);
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            window.SetPositionAndRotation(m_Core.Head.position + turn * Vector3.forward * M3Theme.k_PanelDistance, turn);
+            Fill();
+            if (grab != null)
+                grab.PutInFront(m_Core.Head);
+            Debug.Log($"[Demos] {app.Entry.Title} is full screen");
+        }
+
+        void Fill()
+        {
+            m_FullSize = m_FullWindow.rect.size;
+            if (m_FullWindow.TryGetComponent<M3Canvas>(out var canvas))
+                canvas.SetDistance(M3Theme.k_PanelDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance)));
+        }
+
+        // How many times as big a window of this size, in meters, fills the view, without its ends going out of it. Public, for testing.
+        public static float FullScale(Vector2 size)
+        {
+            var view = 2f * M3Theme.k_PanelDistance * new Vector2(Mathf.Tan(k_FullAcross / 2f * Mathf.Deg2Rad), Mathf.Tan(k_FullUp / 2f * Mathf.Deg2Rad));
+            return Mathf.Max(1f, Mathf.Min(view.x / size.x, view.y / size.y));
+        }
+
+        // An app may show another panel, or change this one's size.
+        void FollowFull()
+        {
+            if (m_Full == null)
+                return;
+            if (m_FullWindow == null || !M3Fade.IsShown(m_FullWindow.gameObject))
+                LeaveFull();
+            else if (m_FullWindow.rect.size != m_FullSize)
+                Fill();
+        }
+
+        void LeaveFull()
+        {
+            if (m_Full == null)
+                return;
+            Debug.Log($"[Demos] {m_Full.Entry.Title} is no longer full screen");
+            m_Full = null;
+            var window = m_FullWindow;
+            m_FullWindow = null;
+            if (window == null)
+                return;
+            if (window.TryGetComponent<M3Canvas>(out var canvas))
+                canvas.SetDistance(M3Theme.k_PanelDistance);
+            // If recentering has turned the world since, its old place means nothing.
             if (m_RecenteredFrame != m_Core.Fusion.RecenteredFrame)
             {
-                m_RecenteredFrame = m_Core.Fusion.RecenteredFrame;
-                m_Row.Forget();
+                PlaceWindow(window);
+                return;
             }
-            m_Row.Face(head.position, PanelPlace.HeadYaw(head, 0f));
+            window.SetPositionAndRotation(m_BeforeFull.position, m_BeforeFull.rotation);
+            if (!window.TryGetComponent<PanelGrab>(out var grab))
+                return;
+            grab.PutInFront(m_Core.Head);
+            if (m_KeptBeforeFull)
+                grab.Keep();
+        }
+
+        // Puts a window beside the others, all parallel, ahead of where the user faces or faced as they opened them, and beside the
+        // menu if that's open.
+        public void PlaceWindow(RectTransform window)
+        {
+            // Full screen, it's as it is until the user says otherwise.
+            if (m_Full != null && window == m_FullWindow)
+                return;
+            var head = m_Core.Head;
+            ForgetOldRow();
+            StopSlide(window);
+            // The menu is what's in the middle, wherever the head has turned to look at another window.
+            m_Row.Face(head.position, Menu is { } menu ? menu.eulerAngles.y : PanelPlace.HeadYaw(head, 0f));
             if (window.TryGetComponent<M3Canvas>(out var canvas) && canvas.Distance != M3Theme.k_PanelDistance)
                 canvas.SetDistance(M3Theme.k_PanelDistance);
             var others = new List<(Vector3, Vector2)>();
             foreach (var app in m_Apps)
             {
                 if (WindowOf(app) is { } other && other != window)
-                    others.Add((other.position, Size(other)));
+                    others.Add((SlidesTo(other), Size(other)));
             }
-            var place = m_Row.Place(Size(window), others);
+            var place = m_Row.Place(Size(window), others, MenuWidth());
             var movedBy = Vector3.Distance(window.position, place.position);
             window.SetPositionAndRotation(place.position, place.rotation);
             if (window.TryGetComponent<PanelGrab>(out var grab))

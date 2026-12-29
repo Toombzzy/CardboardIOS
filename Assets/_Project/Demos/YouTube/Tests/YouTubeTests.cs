@@ -94,6 +94,14 @@ namespace CardboardXR.Demos.YouTube.Tests
         }
 
         [Test]
+        public void TheClockHasHoursOnlyWhenItNeedsThem()
+        {
+            Assert.AreEqual("0:07", YouTubeDemo.Clock(7.9f));
+            Assert.AreEqual("12:05", YouTubeDemo.Clock(725f));
+            Assert.AreEqual("1:01:01", YouTubeDemo.Clock(3661f));
+        }
+
+        [Test]
         public void SearchesAreSafeInAnAddress()
         {
             Assert.AreEqual("https://m.youtube.com/results?search_query=cats%20%26%20dogs%3F", YouTubeDemo.SearchAddress("cats & dogs?"));

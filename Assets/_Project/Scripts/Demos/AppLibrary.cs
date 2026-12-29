@@ -10,8 +10,9 @@ namespace CardboardXR.Demos
 {
     // The app library, like visionOS's or Quest's: a grid of app icons and names above the settings
     // panel, which its Apps button shows and hides. The lobby comes first, then each demo in the
-    // catalog; pick one and the panel closes and that app's window opens beside those already open, or
-    // comes back into use if it's one of them. Picking the lobby closes them all. Apps that are open are marked with a dot under their names.
+    // catalog; pick one and that app's window opens beside the library, which stays open for more (the X closes it, and the
+    // windows come together: DemoManager.Arrange). Picking one that's open closes the library and brings it
+    // back into use, and picking the lobby closes them all. Apps that are open are marked with a dot under their names.
     // Looking at an app shows its one-line tagline under the grid. Entering the lobby opens the
     // settings panel with the library showing (Open, from LobbyFlow), since the lobby is only a room
     // to start from. Part of the settings panel, so it follows the panel and
@@ -74,6 +75,8 @@ namespace CardboardXR.Demos
         int m_Pages = 1;
         float m_ShownAt = float.NegativeInfinity;
         bool m_Built;
+        DemoCatalog.Entry m_Picked;
+        int m_OpenCount = -1;
 
         // The library appeared.
         public event System.Action Shown;
@@ -204,7 +207,13 @@ namespace CardboardXR.Demos
                 Debug.Log($"[Demos] Ignored a pick of {title} {Time.unscaledTime - m_ShownAt:F2} s after the library appeared");
                 return;
             }
-            if (m_Settings != null)
+            // One pinch is sometimes seen as two.
+            if (entry != null && entry == m_Picked && m_Demos.IsBusy && !m_Demos.IsOpen(entry))
+                return;
+            m_Picked = entry;
+            m_ShownAt = Time.unscaledTime;
+            // It stays beside a window that opens. One that's open already may be behind it.
+            if (m_Settings != null && (entry == null || m_Demos.IsOpen(entry)))
                 m_Settings.Close();
             Debug.Log($"[Demos] Picked {title} in the app library");
             if (entry == null)
@@ -213,8 +222,16 @@ namespace CardboardXR.Demos
                 m_Demos.Enter(entry);
         }
 
+        // Apps open and close while it shows.
+        void Update()
+        {
+            if (IsShown && m_Demos.OpenCount != m_OpenCount)
+                MarkRunning();
+        }
+
         void MarkRunning()
         {
+            m_OpenCount = m_Demos.OpenCount;
             foreach (var (entry, running) in m_Tiles)
                 running.SetActive(entry != null ? m_Demos.IsOpen(entry) : m_Demos.OpenCount == 0);
         }

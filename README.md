@@ -137,6 +137,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 | `tracker 1` | Head rotation from Android's game rotation vector instead of the app's own sensor fusion |
 | `nativeImu 0` | Android: read the sensors through the Input System instead of the native plugin |
 | `imuPosition 0` | Leave the accelerometer out of 6DoF position, for comparison |
+| `handCpu 1` | Keep the hand landmark model on the CPU on iOS, to compare with the Neural Engine |
 | `handAxes 1..8` | Override how the camera image's axes lie on screen, for hand tracking |
 | `pinchStudy 1` | A prompted run that logs pinch measurements, for tuning pinch detection |
 | `uiScale N` | Size of the Material UI in percent of Android XR's dp sizes (default 160, for phone viewers' lower resolution) |
@@ -150,7 +151,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   full-screen phone view; *Open settings* opens the settings panel; *Reset settings* puts every
   setting in its menu back to normal.
 - **The app library**, above the settings panel, has an icon for the lobby and each demo: look at
-  one to see what it is, and pinch or tap to open it as a window in the room. It shows six apps a page; with more, arrows on either side turn the page. *Apps*
+  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows six apps a page; with more, arrows on either side turn the page. *Apps*
   on the settings panel shows and hides it. The lobby is a checkerboard room
   to start from, and opens with the library showing. As the app starts, the lobby is in 6DoF
   passthrough and first scans your room: look around at the floor and any tables until it says it's
@@ -158,8 +159,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   passthrough, hands) and closing the last puts back what you had.
 - **Windows**: any number of apps can be open, side by side and all facing the same way. One is in use; the others are
   fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
-  on it, to move on to it. The grey circle above a window's top right corner closes it. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
-  a room scan take the whole view, and hide the windows until they end. So does a YouTube video, unless the camera's view is behind it.
+  on it, to move on to it. The grey circles above a window's top right corner make it
+  full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
+  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
+  a room scan take the whole view, and hide the windows until they end. So does a YouTube video in *Theatre*, unless the camera's view is behind it.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
@@ -211,8 +214,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
-  3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from one eye is filled
-  in softly from around them), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
+  3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
+  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, the
@@ -226,17 +229,17 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on. *Recent* lists what you watched last;
   *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand, or
   by pointing a finger at the lower half of the page and swiping up or down (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
-  asks for the microphone the first time. *By touch* shows the site full screen, for signing in. While
-  a video plays, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
+  asks for the microphone the first time. *By touch* shows the site full screen, for signing in. A video plays in the same window, over its buttons, and goes on while you use
+  another. *Theatre* (*Look around* for a 360 video) puts it on a large screen that takes the whole view. There, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
   pinch for a moment, then move your hand to move the screen. In 6DoF the screen stays where it is in the room: lean in,
-  walk up to it or look at it from the side. *Theatre* puts a dark cinema around the screen, lit by the
+  walk up to it or look at it from the side. *Theatre* among its buttons puts a dark cinema around the screen, lit by the
   video, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every
   menu: the arrows or a stick move a ring from button to button and A presses it, or look at a button and
   press A. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows
   it, its battery and which buttons are pressed. A, L, R or a trigger presses, B goes back, + opens and
-  closes the settings panel, and - recenters. In a YouTube video, A or + shows the buttons, which the stick then moves
+  closes the settings panel, and - recenters. In a YouTube video's window, B goes back to the videos, X plays and pauses, and Y opens Theatre. In Theatre, A or + shows the buttons, which the stick then moves
   between, up to the time bar too. While they're hidden the stick skips 10 seconds left and right and resizes the screen up and down. X plays and
   pauses, and Y steps through dark, theatre and camera. In YouTube's menu the ring also goes from link to
   link on the site, X searches and Y listens. Joy-Cons can't point by being moved: iOS
@@ -312,7 +315,8 @@ Code is in `Assets/_Project/Scripts`, one assembly per area:
   3D and fed to XR Hands and the XR Interaction Toolkit; on iOS, LiDAR depth teaches the hand's size
   On iOS, Apple's hand pose model (the Vision framework) watches the same images beside it: it finds and
   keeps the hand, moves it on sooner and has a say in pinches. *Second hand model* in the settings menu's
-  Speed page turns it off, and *Hand models* on the Controls page compares the two
+  Speed page turns it off, and *Hand models* on the Controls page compares the two. MediaPipe's landmark model runs on the
+  Neural Engine there, through Core ML (`Tools/make_coreml_hand_model.py` makes its file), and on the CPU if that fails
 - **Interaction** — gaze pointing and highlighting
 - **UI** — a Material Design for XR kit (Material 3's baseline dark scheme, Roboto, Material
   Icons) sized in Android XR's dp, which every scene's UI is built from

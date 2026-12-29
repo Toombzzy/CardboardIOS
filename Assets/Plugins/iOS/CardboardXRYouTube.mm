@@ -3,14 +3,16 @@
 //   The site, to find a video in. It sits unseen under Unity's view, and Unity shows pictures of it on
 //   a panel in the room and passes on where the user looks and pinches (site.txt). It can also be
 //   brought to the front, to use by touch with the phone in the hand.
-//   The player (player.html), which covers Unity while a video plays and draws it for both eyes with
-//   the app's lens settings (eyes.txt). Unity keeps running underneath, without drawing: its hand
-//   tracking sends the hand's joints and pinches to the page.
+//   The player (player.html). A video plays in the app's own window: the player stays unseen under Unity's
+//   view too, and sends each picture of the video (eyes.txt) for Unity to show there. Only when the user asks
+//   for Theatre does it cover Unity, and draw the video for both eyes with the app's lens settings. Unity
+//   then keeps running underneath, without drawing: its hand tracking sends the hand's joints and pinches to the page.
 // Both are made when the demo starts and kept until it ends, so a video starts sooner. And speech, for
 // searching by voice. Everything here runs on the main thread, as Unity's scripts do, except where noted.
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMotion/CoreMotion.h>
+#import <ImageIO/ImageIO.h>
 #import <Speech/Speech.h>
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
@@ -22,6 +24,7 @@ typedef NS_ENUM(int, CardboardXRYouTubeState)
     CardboardXRYouTubeClosed = 0,
     CardboardXRYouTubeBrowsing = 1,
     CardboardXRYouTubeWatching = 2,
+    CardboardXRYouTubeInWindow = 3,
 };
 
 // The site's view in the room, in points, and how many pixels wide its pictures are.
@@ -29,6 +32,12 @@ static const CGFloat k_SiteWidth = 640;
 static const CGFloat k_SiteHeight = 428;
 static const int k_PictureWidth = 1280;
 static const int k_PictureHeight = 856;
+// The player's view while it plays in the app's window, in points, which YouTube picks the video's quality by, and the
+// video's pictures there, in pixels, the same as in eyes.txt.
+static const CGFloat k_PlayerWidth = 640;
+static const CGFloat k_PlayerHeight = 360;
+static const int k_VideoWidth = 960;
+static const int k_VideoHeight = 540;
 // Between pictures of the site, in seconds: for a while after something happens there, and otherwise.
 static const NSTimeInterval k_BusyInterval = 0.12;
 static const NSTimeInterval k_IdleInterval = 1.0;
@@ -47,8 +56,10 @@ static BOOL s_SiteEdge = NO;
 static BOOL s_WantsCamera = NO;
 // Whether what the player draws is where the head points.
 static BOOL s_HasGaze = NO;
+// Of the video in the window: whether it plays, how far it is and how long, in seconds, and how it's laid out (VIEWS in player.html).
+static float s_Status[4] = { 0, 0, 0, 0 };
 
-@interface CardboardXRYouTubeController : UIViewController <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate>
+@interface CardboardXRYouTubeController : UIViewController <WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, copy) NSString* page;
 @property(nonatomic, copy) NSString* eyes;
 @property(nonatomic, copy) NSString* site;
@@ -57,6 +68,23 @@ static BOOL s_HasGaze = NO;
 @end
 
 static CardboardXRYouTubeController* s_Controller = nil;
+
+// Fills pixels with an image, 32-bit RGBA, top row first. Any thread.
+static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
+{
+    if (image == nullptr)
+        return nil;
+    NSMutableData* pixels = [NSMutableData dataWithLength:(NSUInteger)width * height * 4];
+    CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width * 4,
+        colors, (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colors);
+    if (context == nullptr)
+        return nil;
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+    CGContextRelease(context);
+    return pixels;
+}
 
 // A script message handler is kept by the web view that is kept by the controller; this breaks the ring.
 @interface CardboardXRMessageRelay : NSObject <WKScriptMessageHandler>
@@ -67,6 +95,21 @@ static CardboardXRYouTubeController* s_Controller = nil;
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
 {
     [self.target userContentController:controller didReceiveScriptMessage:message];
+}
+@end
+
+@interface CardboardXRReplyRelay : NSObject <WKScriptMessageHandlerWithReply>
+@property(nonatomic, weak) id<WKScriptMessageHandlerWithReply> target;
+@end
+
+@implementation CardboardXRReplyRelay
+- (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
+                 replyHandler:(void (^)(id, NSString*))replyHandler
+{
+    if (self.target == nil)
+        replyHandler(@0, nil);
+    else
+        [self.target userContentController:controller didReceiveScriptMessage:message replyHandler:replyHandler];
 }
 @end
 
@@ -91,6 +134,10 @@ static CardboardXRYouTubeController* s_Controller = nil;
     BOOL _takingPicture;
     NSTimeInterval _pictureAt;
     NSTimeInterval _busyUntil;
+
+    // The video's latest picture, in the window, and whether it's new.
+    NSData* _videoPicture;
+    BOOL _videoPictureNew;
 }
 
 - (void)viewDidLoad
@@ -129,6 +176,10 @@ static CardboardXRYouTubeController* s_Controller = nil;
     CardboardXRMessageRelay* relay = [[CardboardXRMessageRelay alloc] init];
     relay.target = self;
     [configuration.userContentController addScriptMessageHandler:relay name:@"vr"];
+    // The video's pictures come from YouTube's own frame inside the page (eyes.txt).
+    CardboardXRReplyRelay* pictures = [[CardboardXRReplyRelay alloc] init];
+    pictures.target = self;
+    [configuration.userContentController addScriptMessageHandlerWithReply:pictures contentWorld:WKContentWorld.pageWorld name:@"vrPicture"];
     // The settings are JSON from YouTubeDemo, which is also JavaScript.
     NSString* setup = [NSString stringWithFormat:@"window.ytvrNative = %@;", self.settings];
     [configuration.userContentController addUserScript:[[WKUserScript alloc]
@@ -185,6 +236,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
         [_browser removeObserver:self forKeyPath:@"URL"];
     _observing = NO;
     [_player.configuration.userContentController removeScriptMessageHandlerForName:@"vr"];
+    [_player.configuration.userContentController removeScriptMessageHandlerForName:@"vrPicture" contentWorld:WKContentWorld.pageWorld];
     for (WKWebView* view in @[ _player, _browser ])
     {
         view.navigationDelegate = nil;
@@ -205,7 +257,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
         return;
     }
     [self loadPlayerPage];
-    if (_state == CardboardXRYouTubeWatching)
+    if (_state == CardboardXRYouTubeWatching || _state == CardboardXRYouTubeInWindow)
     {
         s_Problem = @"The phone ran short of memory and stopped the video. Try it again.";
         [self close];
@@ -230,6 +282,8 @@ static CardboardXRYouTubeController* s_Controller = nil;
 {
     if (_state == CardboardXRYouTubeClosed)
         return;
+    _videoPicture = nil;
+    _videoPictureNew = NO;
     _watchCount++;
     s_WantsCamera = NO;
     s_HasGaze = NO;
@@ -244,6 +298,13 @@ static CardboardXRYouTubeController* s_Controller = nil;
     [_bar removeFromSuperview];
     _bar = nil;
     [self hideBrowser];
+    [self leaveUnity];
+}
+
+- (void)leaveUnity
+{
+    if (self.parentViewController == nil)
+        return;
     [self willMoveToParentViewController:nil];
     [self.view removeFromSuperview];
     [self removeFromParentViewController];
@@ -411,22 +472,13 @@ static CardboardXRYouTubeController* s_Controller = nil;
         }
         // Unpacked away from the main thread, which draws the room. The block keeps image, and so source.
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSMutableData* pixels = [NSMutableData dataWithLength:(NSUInteger)k_PictureWidth * k_PictureHeight * 4];
-            CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-            CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, k_PictureWidth, k_PictureHeight, 8, k_PictureWidth * 4,
-                colors, (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
-            CGColorSpaceRelease(colors);
-            if (context != nullptr)
-            {
-                CGContextDrawImage(context, CGRectMake(0, 0, k_PictureWidth, k_PictureHeight), image.CGImage);
-                CGContextRelease(context);
-            }
+            NSMutableData* pixels = PixelsFrom(image.CGImage, k_PictureWidth, k_PictureHeight);
             dispatch_async(dispatch_get_main_queue(), ^{
                 CardboardXRYouTubeController* me = weakSelf;
                 if (me == nil)
                     return;
                 me->_takingPicture = NO;
-                if (context == nullptr)
+                if (pixels == nil)
                     return;
                 me->_picture = pixels;
                 me->_pictureNew = YES;
@@ -491,15 +543,37 @@ static CardboardXRYouTubeController* s_Controller = nil;
 
 // ---------- the player ----------
 
+// In the app's window: the player is only heard, and its pictures are Unity's to show.
 - (void)watchVideo:(NSString*)video
 {
     // Only what an id can hold, since it goes into a script.
     if (video == nil || [video rangeOfString:@"^[A-Za-z0-9_-]{11}$" options:NSRegularExpressionSearch].location == NSNotFound ||
-        _state == CardboardXRYouTubeWatching)
+        _state == CardboardXRYouTubeWatching || _state == CardboardXRYouTubeInWindow)
         return;
-    _state = CardboardXRYouTubeWatching;
+    // From the site by touch.
+    if (_state == CardboardXRYouTubeBrowsing)
+    {
+        [_bar removeFromSuperview];
+        _bar = nil;
+        [self hideBrowser];
+        [self leaveUnity];
+    }
+    _state = CardboardXRYouTubeInWindow;
     s_WantsCamera = NO;
     s_HasGaze = NO;
+    memset(s_Status, 0, sizeof(s_Status));
+    [self hideWebView:_player frame:CGRectMake(0, 0, k_PlayerWidth, k_PlayerHeight)];
+    [self startVideo:video count:++_watchCount tries:0];
+}
+
+// The same video, drawn by the player itself for both eyes, over Unity: Theatre.
+- (void)coverUnity
+{
+    if (_state != CardboardXRYouTubeInWindow)
+        return;
+    _state = CardboardXRYouTubeWatching;
+    _videoPicture = nil;
+    _videoPictureNew = NO;
     self.view.backgroundColor = UIColor.clearColor;
     [self showOverUnity];
     [_player removeFromSuperview];
@@ -507,7 +581,59 @@ static CardboardXRYouTubeController* s_Controller = nil;
     _player.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:_player];
     [self startHead];
-    [self startVideo:video count:++_watchCount tries:0];
+    [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeCover && nativeCover(%@); 0", self.settings] completionHandler:nil];
+}
+
+// A picture of the video as a JPEG in base 64, and how the player is sent on for the next one.
+- (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
+                 replyHandler:(void (^)(id, NSString*))replyHandler
+{
+    NSString* text = message.body;
+    if (_state != CardboardXRYouTubeInWindow || ![text isKindOfClass:[NSString class]])
+    {
+        replyHandler(@0, nil);
+        return;
+    }
+    int count = _watchCount;
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    // Unpacked away from the main thread, which draws the room.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData* jpeg = [[NSData alloc] initWithBase64EncodedString:text options:0];
+        NSMutableData* pixels = nil;
+        if (jpeg != nil)
+        {
+            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)jpeg, nullptr);
+            CGImageRef image = source == nullptr ? nullptr : CGImageSourceCreateImageAtIndex(source, 0, nullptr);
+            pixels = PixelsFrom(image, k_VideoWidth, k_VideoHeight);
+            CGImageRelease(image);
+            if (source != nullptr)
+                CFRelease(source);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            CardboardXRYouTubeController* me = weakSelf;
+            if (me != nil && pixels != nil && me->_state == CardboardXRYouTubeInWindow && me->_watchCount == count)
+            {
+                me->_videoPicture = pixels;
+                me->_videoPictureNew = YES;
+            }
+            replyHandler(pixels == nil ? @0 : @1, nil);
+        });
+    });
+}
+
+- (BOOL)copyVideo:(void*)into capacity:(int)capacity
+{
+    if (!_videoPictureNew || capacity < (int)_videoPicture.length)
+        return NO;
+    memcpy(into, _videoPicture.bytes, _videoPicture.length);
+    _videoPictureNew = NO;
+    return YES;
+}
+
+- (void)seek:(float)share
+{
+    if (_state == CardboardXRYouTubeInWindow)
+        [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeSeek && nativeSeek(%.4f); 0", share] completionHandler:nil];
 }
 
 // The page may still be loading if a video is chosen at once.
@@ -624,7 +750,7 @@ static CardboardXRYouTubeController* s_Controller = nil;
 // A game controller's button, by the name player.html knows it by.
 - (void)sendButton:(NSString*)name
 {
-    if (_state == CardboardXRYouTubeWatching)
+    if (_state == CardboardXRYouTubeWatching || _state == CardboardXRYouTubeInWindow)
         [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeButton && nativeButton('%@'); 0", name] completionHandler:nil];
 }
 
@@ -646,8 +772,15 @@ static CardboardXRYouTubeController* s_Controller = nil;
         s_Note = note;
         return;
     }
-    if (_state != CardboardXRYouTubeWatching)
+    if (_state != CardboardXRYouTubeWatching && _state != CardboardXRYouTubeInWindow)
         return;
+    NSArray* status = message.body[@"status"];
+    if ([status isKindOfClass:[NSArray class]] && status.count == 4)
+    {
+        for (int i = 0; i < 4; i++)
+            s_Status[i] = [status[i] isKindOfClass:[NSNumber class]] ? [status[i] floatValue] : 0;
+        return;
+    }
     NSNumber* camera = message.body[@"camera"];
     if ([camera isKindOfClass:[NSNumber class]])
     {
@@ -910,7 +1043,7 @@ extern "C" void CardboardXR_YouTubeShutdown()
     s_Controller = nil;
 }
 
-// Plays the video with this id, with the settings as they are now.
+// Plays the video with this id in the app's window, with the settings as they are now.
 extern "C" void CardboardXR_YouTubeWatch(const char* video, const char* settings)
 {
     s_Controller.settings = TextFrom(settings);
@@ -924,7 +1057,38 @@ extern "C" void CardboardXR_YouTubeBrowse(const char* settings)
     [s_Controller browse];
 }
 
-// 0 closed, 1 on YouTube's site by touch, 2 watching in VR.
+// Theatre: the video that plays in the window goes on over all of the view. Settings as they are now.
+extern "C" void CardboardXR_YouTubeCover(const char* settings)
+{
+    s_Controller.settings = TextFrom(settings);
+    [s_Controller coverUnity];
+}
+
+// Ends the video.
+extern "C" void CardboardXR_YouTubeClose()
+{
+    [s_Controller close];
+}
+
+// To this share of the video, from 0 to 1.
+extern "C" void CardboardXR_YouTubeSeek(float share)
+{
+    [s_Controller seek:share];
+}
+
+// Four numbers, as s_Status has them.
+extern "C" void CardboardXR_YouTubeStatus(float* into)
+{
+    memcpy(into, s_Status, sizeof(s_Status));
+}
+
+// Copies the video's picture (960 by 540, RGBA, top row first) into pixels if there's a new one: 1, or 0.
+extern "C" int CardboardXR_YouTubeVideoPicture(unsigned char* pixels, int capacity)
+{
+    return [s_Controller copyVideo:pixels capacity:capacity] ? 1 : 0;
+}
+
+// 0 closed, 1 on YouTube's site by touch, 2 in Theatre, 3 in the app's window.
 extern "C" int CardboardXR_YouTubeState()
 {
     return s_Controller == nil ? 0 : (int)s_Controller.state;

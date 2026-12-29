@@ -7,7 +7,7 @@ namespace CardboardXR.Demos
 {
     // Helpers for demos that build their panels at runtime with the Material kit (CardboardXR.UI.M3):
     // a panel the gaze pointer works (look, then pinch or tap the screen), laid out in dp, that a pinch
-    // can carry (PanelGrab) and its corner's circle closes (WindowBadge), and where to put it.
+    // can carry (PanelGrab) and its corner's circles close or make full screen (WindowBadge), and where to put it.
     public static class WorldUi
     {
         const int k_SortingOrder = -1;
@@ -22,7 +22,7 @@ namespace CardboardXR.Demos
             // Drawn before the settings panel, the pointer and the hand, which would otherwise show through it.
             panel.GetComponent<Canvas>().sortingOrder = k_SortingOrder;
             panel.gameObject.AddComponent<PanelGrab>();
-            WindowBadge.Add(panel);
+            WindowBadge.Add(panel, canFill: true);
             return panel;
         }
 

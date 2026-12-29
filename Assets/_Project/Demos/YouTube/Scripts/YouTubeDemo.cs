@@ -11,11 +11,12 @@ namespace CardboardXR.Demos.YouTube
 {
     // YouTube on the phone itself. Its menu is a panel in the room, worked by looking and pinching like
     // every other: recent videos, YouTube's own site, and a keyboard or the microphone to search with. A
-    // video plays in the dark on a large screen that stays in place, drawn with the same lens and
+    // video plays in the same window, filling it over a row of buttons (VideoScreen). Theatre there puts it on a large screen in the
+    // dark, the camera's view or all around the user, which takes the whole view, drawn with the same lens and
     // picture settings as everything else (YouTubeSettings).
     // The site and the player are web views (CardboardXRYouTube.mm), since YouTube only plays in its own
     // player. The site stays out of sight and its picture is shown on the panel (SiteScreen); it can also
-    // be used by touch, with the phone in the hand. The player covers Unity, which keeps running under it
+    // be used by touch, with the phone in the hand. So does the player, but in Theatre it covers Unity, which keeps running under it
     // for the hand but draws nothing: this sends the page the hand's joints and the pinches. Only with the camera's view
     // behind the video, which leaves the page clear around it, do other apps' windows show under it. Both are
     // loaded on entering, and whichever of 3DoF and 6DoF is on stays on, so that starting is quick.
@@ -39,7 +40,9 @@ namespace CardboardXR.Demos.YouTube
         {
             Menu,
             Browsing,
+            // Theatre.
             Watching,
+            InWindow,
         }
 
         // What the menu shows above its buttons.
@@ -48,6 +51,7 @@ namespace CardboardXR.Demos.YouTube
             Recent,
             Site,
             Keyboard,
+            Player,
         }
 
         public const int k_MaxRecents = 5;
@@ -75,6 +79,10 @@ namespace CardboardXR.Demos.YouTube
         const float k_SiteWidth = 640f;
         const float k_ToolbarHeight = 84f;
         const float k_Height = 2f * k_Padding + k_PageHeight + k_ToolbarHeight;
+        // The video, nearly from edge to edge.
+        const float k_VideoEdge = 12f;
+        const float k_VideoWidth = k_Width - 2f * k_VideoEdge;
+        const float k_VideoHeight = k_VideoWidth * YouTubeNative.k_VideoHeight / YouTubeNative.k_VideoWidth;
 
         [Tooltip("The page with the player (player.html).")]
         [SerializeField] TextAsset m_Page;
@@ -90,7 +98,17 @@ namespace CardboardXR.Demos.YouTube
         readonly Dictionary<Page, RectTransform> m_Pages = new();
         readonly Dictionary<Page, M3Button> m_Tabs = new();
         Page m_Shown;
+        // The one a video was picked on, to go back to.
+        Page m_Menu;
         SiteScreen m_SiteScreen;
+        RectTransform m_TabBar;
+        VideoScreen m_Video;
+        TMP_Text m_VideoWords;
+        TMP_Text m_Time;
+        M3Slider m_Seek;
+        M3Button m_Play;
+        M3Button m_Theatre;
+        readonly float[] m_Status = new float[4];
         SearchKeyboard m_Keyboard;
         VoiceState m_Voice;
         Recents m_Recents = new();
@@ -138,7 +156,7 @@ namespace CardboardXR.Demos.YouTube
         {
             YouTubeNative.Shutdown();
             // Core's own state is DemoManager's to put back; this only undoes what it doesn't know of.
-            if (m_State != State.Menu)
+            if (Covers(m_State))
                 RestoreCore();
             m_State = State.Menu;
         }
@@ -156,7 +174,10 @@ namespace CardboardXR.Demos.YouTube
         // Whether the room shows around the video, with the other windows in it.
         bool ShowsRoom => m_State == State.Watching && m_CameraWanted && m_CameraTold && m_Core.Passthrough.IsLive;
 
-        public override AppView View => m_State == State.Menu || ShowsRoom ? AppView.Window : AppView.Alone;
+        // The web views are over Unity's picture.
+        static bool Covers(State state) => state is State.Browsing or State.Watching;
+
+        public override AppView View => !Covers(m_State) || ShowsRoom ? AppView.Window : AppView.Alone;
 
         // A video needs to know where the head and the hand are all the time.
         public override float BackgroundSeconds => m_State == State.Menu ? 1f : 0f;
@@ -185,6 +206,10 @@ namespace CardboardXR.Demos.YouTube
                 Debug.LogWarning($"[YouTube] {note}");
             if (m_State == State.Menu)
                 UpdateMenu();
+            if (m_State is State.Watching or State.InWindow)
+                NotePlaying();
+            if (m_State == State.InWindow)
+                UpdatePlayer();
             if (m_State != State.Watching)
                 return;
             SendPlace();
@@ -192,6 +217,10 @@ namespace CardboardXR.Demos.YouTube
             SendHand();
             SendVolume();
             UpdateCamera();
+        }
+
+        void NotePlaying()
+        {
             var playing = YouTubeNative.TakePlaying();
             if (playing.Length > k_IdLength)
             {
@@ -303,12 +332,25 @@ namespace CardboardXR.Demos.YouTube
             Debug.Log($"[YouTube] {m_State} -> {next}");
             var previous = m_State;
             m_State = next;
-            if (next == State.Menu)
+            if (!Covers(next) && Covers(previous))
             {
                 RestoreCore();
                 m_Core.Apply(m_Before);
-                var problem = YouTubeNative.TakeProblem();
                 m_Panel.gameObject.SetActive(true);
+                m_Core.Demos.BringBack(this);
+            }
+            if (next == State.InWindow)
+            {
+                StopVoice();
+                Array.Clear(m_Status, 0, m_Status.Length);
+                m_Video.Clear();
+                ShowPage(Page.Player);
+                return;
+            }
+            if (next == State.Menu)
+            {
+                var problem = YouTubeNative.TakeProblem();
+                ShowPage(m_Menu);
                 ShowRecents();
                 m_Hint.text = problem.Length > 0 ? problem : k_Hint;
                 if (problem.Length > 0)
@@ -316,11 +358,10 @@ namespace CardboardXR.Demos.YouTube
                     Debug.LogWarning($"[YouTube] {problem}");
                     ShowPage(Page.Recent);
                 }
-                m_Core.Demos.BringBack(this);
                 return;
             }
 
-            if (previous == State.Menu)
+            if (!Covers(previous))
             {
                 StopVoice();
                 m_Before = m_Core.State;
@@ -338,6 +379,46 @@ namespace CardboardXR.Demos.YouTube
             m_Core.Passthrough.Choose(next == State.Watching && m_Before.SixDof);
             m_Core.HandTracker.enabled = next == State.Watching && m_Before.Hands;
             m_HandSent = false;
+        }
+
+        // The video in the window, and its buttons.
+        void UpdatePlayer()
+        {
+            YouTubeNative.Status(m_Status);
+            var (playing, time, length) = (m_Status[0] > 0f, m_Status[1], m_Status[2]);
+            var words = m_Video.HasPicture ? "" : "Loading your video";
+            if (m_VideoWords.text != words)
+                m_VideoWords.text = words;
+            Label(m_Play, playing ? "pause" : "play_arrow", playing ? "Pause" : "Play");
+            // One that goes all around can only be looked around in there. Flat is 0 and Flat 3D is 6 (VIEWS in player.html).
+            var isRound = m_Status[3] is > 0f and < 6f;
+            Label(m_Theatre, isRound ? "360" : "movie", isRound ? "Look around" : "Theatre");
+            m_Seek.Value = length > 0f ? time / length : 0f;
+            var clock = length > 0f ? $"{Clock(time)} / {Clock(length)}" : "";
+            if (m_Time.text != clock)
+                m_Time.text = clock;
+        }
+
+        static void Label(M3Button button, string icon, string label)
+        {
+            if (button.Text == label)
+                return;
+            button.Icon = icon;
+            button.Text = label;
+        }
+
+        // Public, for testing.
+        public static string Clock(float seconds)
+        {
+            var whole = Mathf.Max(0, Mathf.FloorToInt(seconds));
+            return whole < 3600 ? $"{whole / 60}:{whole % 60:00}" : $"{whole / 3600}:{whole / 60 % 60:00}:{whole % 60:00}";
+        }
+
+        void Theatre()
+        {
+            var settings = Settings();
+            Debug.Log($"[YouTube] Theatre, drawn with {settings}");
+            YouTubeNative.Cover(settings);
         }
 
         // The page shows the camera's view of the room behind the video, by its Camera button or while the
@@ -430,8 +511,11 @@ namespace CardboardXR.Demos.YouTube
                 YouTubeNative.Button("Press");
             else if (m_State == State.Watching)
                 YouTubeNative.Pinch();
-            if (m_State != State.Menu)
+            if (Covers(m_State))
                 return true;
+            // The window's buttons have had theirs.
+            if (m_State == State.InWindow)
+                return false;
             if (gazeTarget == null || gazeTarget.GetComponentInParent<SiteScreen>() == null)
                 return false;
             // The fingers closing at the end of a swipe.
@@ -454,6 +538,18 @@ namespace CardboardXR.Demos.YouTube
         // searches and Y listens, and the directions step between buttons, and links on the site, as everywhere.
         public bool TryControllerAction(ControllerAction action)
         {
+            if (m_State == State.InWindow)
+            {
+                if (action == ControllerAction.Back)
+                    YouTubeNative.Close();
+                else if (action == ControllerAction.Play)
+                    YouTubeNative.Button("Play");
+                else if (action == ControllerAction.Extra)
+                    Theatre();
+                else
+                    return false;
+                return true;
+            }
             if (m_State != State.Menu)
             {
                 if (m_State == State.Watching)
@@ -558,7 +654,7 @@ namespace CardboardXR.Demos.YouTube
                 return;
             StopVoice();
             var settings = Settings();
-            Debug.Log($"[YouTube] Opening a video, drawn with {settings}");
+            Debug.Log("[YouTube] Opening a video");
             YouTubeNative.Watch(video, settings);
         }
 
@@ -672,6 +768,9 @@ namespace CardboardXR.Demos.YouTube
             M3.IconButton("Up", site, "keyboard_arrow_up", M3Button.Variant.Tonal, new Vector2(side, middle + 34f), () => YouTubeNative.SiteScroll(-0.7f, true));
             M3.IconButton("Down", site, "keyboard_arrow_down", M3Button.Variant.Tonal, new Vector2(side, middle - 34f), () => YouTubeNative.SiteScroll(0.7f, true));
 
+            BuildPlayer(m_Pages[Page.Player]);
+            m_TabBar = WorldUi.CreateGroup("Tabs", m_Panel);
+
             m_Keyboard = new SearchKeyboard(m_Pages[Page.Keyboard], top, Speak);
             m_Keyboard.Submitted += Search;
 
@@ -687,7 +786,7 @@ namespace CardboardXR.Demos.YouTube
             for (var i = 0; i < tabs.Length; i++)
             {
                 var (icon, label, page, pressed) = tabs[i];
-                var tab = M3.ToolbarItem(label, m_Panel, icon, label,
+                var tab = M3.ToolbarItem(label, m_TabBar, icon, label,
                     new Vector2(left + (i + 0.5f) * width, -k_Height / 2f + k_Padding + k_ToolbarHeight / 2f - 4f), width, pressed);
                 if (page.HasValue)
                     m_Tabs[page.Value] = tab;
@@ -695,8 +794,48 @@ namespace CardboardXR.Demos.YouTube
             ShowPage(Page.Recent);
         }
 
+        void BuildPlayer(RectTransform page)
+        {
+            var middle = k_Height / 2f - k_VideoEdge - k_VideoHeight / 2f;
+            var video = new GameObject("Video", typeof(RectTransform), typeof(RawImage), typeof(VideoScreen));
+            var rect = (RectTransform)video.transform;
+            rect.SetParent(page, false);
+            rect.anchoredPosition = new Vector2(0f, middle);
+            rect.sizeDelta = new Vector2(k_VideoWidth, k_VideoHeight);
+            m_Video = video.GetComponent<VideoScreen>();
+            m_VideoWords = M3.Text("Words", page, "", M3Theme.Type.TitleMedium, new Vector2(0f, middle), new Vector2(k_VideoWidth - 64f, 48f));
+
+            var y = middle - k_VideoHeight / 2f - 20f;
+            m_Seek = M3.Slider("Seek", page, new Vector2(-64f, y), 560f);
+            m_Seek.Clicked += YouTubeNative.Seek;
+            m_Time = M3.Text("Time", page, "", M3Theme.Type.BodyMedium, new Vector2(288f, y), new Vector2(136f, 24f), M3Theme.OnSurfaceVariant);
+
+            var buttons = new (string icon, string label, UnityEngine.Events.UnityAction pressed)[]
+            {
+                ("arrow_back", "Videos", YouTubeNative.Close),
+                ("replay_10", "Back", () => YouTubeNative.Button("Left")),
+                ("play_arrow", "Play", () => YouTubeNative.Button("Play")),
+                ("forward_10", "Ahead", () => YouTubeNative.Button("Right")),
+                ("skip_next", "Next", () => YouTubeNative.Button("Next")),
+                ("movie", "Theatre", Theatre),
+            };
+            var width = k_VideoWidth / buttons.Length;
+            var made = new M3Button[buttons.Length];
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                var (icon, label, pressed) = buttons[i];
+                made[i] = M3.ToolbarItem(label, page, icon, label,
+                    new Vector2(-k_VideoWidth / 2f + (i + 0.5f) * width, -k_Height / 2f + k_ToolbarHeight / 2f + 2f), width, pressed);
+            }
+            m_Play = made[2];
+            m_Theatre = made[5];
+        }
+
         void ShowPage(Page page)
         {
+            if (page != Page.Player)
+                m_Menu = page;
+            m_TabBar.gameObject.SetActive(page != Page.Player);
             if (page != Page.Keyboard)
                 StopVoice();
             m_Shown = page;

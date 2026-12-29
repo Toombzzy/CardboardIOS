@@ -34,6 +34,11 @@ namespace CardboardXR.Demos
         // has moved it.
         bool m_IsInRoom;
 
+        // Whether it's where the user put it, now or in the saved room, so nothing else should move it (DemoManager.Arrange).
+        public bool IsKept { get; private set; }
+
+        public bool IsHeld => Place.IsHeld;
+
         // Whether something else puts the panel at Place, rather than this moving it.
         public bool PlacedByOwner { get; set; }
 
@@ -42,8 +47,12 @@ namespace CardboardXR.Demos
         {
             m_InFront = FromHead(new Pose(transform.position, transform.rotation), head.position, PanelPlace.HeadYaw(head, 0f));
             m_WasPutInFront = true;
+            IsKept = false;
             m_RecenteredFrame = CoreServices.Instance != null ? CoreServices.Instance.Fusion.RecenteredFrame : 0;
         }
+
+        // It's back where the user had put it.
+        public void Keep() => IsKept = true;
 
         // A pose in the world from one relative to a head and its heading, and back. Public, for testing.
         public static Pose FromHead(Pose world, Vector3 head, float yaw)
@@ -74,6 +83,7 @@ namespace CardboardXR.Demos
             }
             var pose = ToWorld(m_InFront, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f));
             Place.LetGo(core.Head.position);
+            IsKept = false;
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put in front by recentering");
             transform.SetPositionAndRotation(pose.position, pose.rotation);
         }
@@ -85,6 +95,7 @@ namespace CardboardXR.Demos
             m_IsInRoom = true;
             if (!core.Room.TryGetScreen(name, out var pose, out _))
                 return;
+            IsKept = true;
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put back in the saved room");
             transform.SetPositionAndRotation(pose.position, pose.rotation);
         }
@@ -133,6 +144,7 @@ namespace CardboardXR.Demos
             }
             Place.Carry(head.position, Hand(core, sixDof), Time.unscaledDeltaTime);
             m_Carried |= Place.IsCarried;
+            IsKept |= Place.IsCarried;
             if (Place.IsCarried && !PlacedByOwner)
                 transform.SetPositionAndRotation(Place.Point, Quaternion.Euler(0f, Place.Facing, 0f) * m_StartRotation);
         }

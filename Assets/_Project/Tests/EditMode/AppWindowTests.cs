@@ -106,6 +106,74 @@ namespace CardboardXR.Stereo.Tests
             Assert.Greater(Vector3.Dot(third.position - head, Quaternion.Euler(0f, 220f, 0f) * Vector3.forward), 1.5f);
         }
 
+        static Rect[] Windows(params (float x, float y, float width)[] windows) =>
+            System.Array.ConvertAll(windows, w => WindowRow.Around(new Vector2(w.x, w.y), new Vector2(w.width, 1f)));
+
+        [Test]
+        public void WindowsOpenToTheSidesOfTheMenu()
+        {
+            var row = new WindowRow();
+            row.Aim(Vector3.zero, 0f);
+            var size = new Vector2(1.6f, 1.2f);
+            var first = row.Place(size, new (Vector3, Vector2)[0], 1.4f);
+            var second = row.Place(size, new[] { (first.position, size) }, 1.4f);
+            Assert.AreEqual(0.7f + WindowRow.k_Gap + 0.8f, first.position.x, 1e-3f);
+            Assert.AreEqual(-first.position.x, second.position.x, 1e-3f);
+            Assert.AreEqual(first.position.y, second.position.y, 1e-3f);
+        }
+
+        [Test]
+        public void OnceTheMenuClosesTheyMeetInTheMiddle()
+        {
+            var to = WindowRow.Arrange(Windows((1.58f, 0f, 1.6f), (-1.3f, 0f, 1f)), 0f, new Rect[0]);
+            Assert.AreEqual(WindowRow.k_Gap, to[0].x - 0.8f - (to[1].x + 0.5f), 1e-3f, "side by side");
+            Assert.AreEqual(0f, to[0].x + 0.8f + (to[1].x - 0.5f), 1e-3f, "and centered");
+            Assert.Greater(to[0].x, to[1].x, "each on the side it was");
+            Assert.AreEqual(Vector2.zero, WindowRow.Arrange(Windows((1.58f, 0f, 1.6f)), 0f, new Rect[0])[0]);
+        }
+
+        [Test]
+        public void AMenuPartsTheWindows()
+        {
+            var windows = Windows((-0.6f, 0f, 1f), (0.6f, 0f, 1f), (0f, 1.2f, 1f));
+            var to = WindowRow.Arrange(windows, 1.4f, new Rect[0]);
+            Assert.AreEqual(-1.28f, to[0].x, 1e-3f);
+            Assert.AreEqual(1.28f, to[1].x, 1e-3f);
+            var menu = new Rect(-0.7f, -5f, 1.4f, 10f);
+            for (var i = 0; i < to.Length; i++)
+            {
+                Assert.IsFalse(WindowRow.Around(to[i], windows[i].size).Overlaps(menu));
+                for (var j = 0; j < i; j++)
+                    Assert.IsFalse(WindowRow.Around(to[i], windows[i].size).Overlaps(WindowRow.Around(to[j], windows[j].size)));
+            }
+        }
+
+        [Test]
+        public void TheyDontMeetOnAWindowTheUserPutThere()
+        {
+            var kept = WindowRow.Around(Vector2.zero, Vector2.one);
+            var windows = Windows((1.3f, 0f, 1f), (-1.3f, 0f, 1f));
+            var to = WindowRow.Arrange(windows, 0f, new[] { kept });
+            foreach (var at in to)
+                Assert.IsFalse(WindowRow.Around(at, Vector2.one).Overlaps(kept));
+            Assert.AreEqual(2.16f, Mathf.Abs(to[0].x - to[1].x), 1e-3f);
+        }
+
+        [Test]
+        public void FullScreenFillsTheViewAndNoMore()
+        {
+            foreach (var size in new[] { new Vector2(1.6f, 1.2f), new Vector2(1f, 0.4f), new Vector2(1f, 1.1f) })
+            {
+                var full = size * DemoManager.FullScale(size);
+                var across = 2f * Mathf.Atan(full.x / 2f / M3Theme.k_PanelDistance) * Mathf.Rad2Deg;
+                var up = 2f * Mathf.Atan(full.y / 2f / M3Theme.k_PanelDistance) * Mathf.Rad2Deg;
+                Assert.LessOrEqual(across, 76.1f);
+                Assert.LessOrEqual(up, 56.1f);
+                Assert.IsTrue(across > 75f || up > 55f);
+            }
+            Assert.AreEqual(1f, DemoManager.FullScale(new Vector2(4f, 3f)), "never smaller");
+        }
+
         [Test]
         public void AWindowTurnsNothingOff()
         {
@@ -147,12 +215,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
-        public void EveryPanelHasACircleOverItsCorner()
+        public void EveryPanelHasItsCirclesOverItsCorner()
         {
             var panel = WorldUi.Panel("Test", null, new Vector2(400f, 200f), M3Theme.k_PanelDistance);
             try
             {
-                var badge = (RectTransform)panel.GetComponentInChildren<WindowBadge>().transform;
+                var badges = panel.GetComponentsInChildren<WindowBadge>();
+                Assert.AreEqual(2, badges.Length);
+                Assert.IsFalse(badges[0].IsFullScreen, "the one that closes is found first");
+                var close = (RectTransform)badges[0].transform;
+                var badge = (RectTransform)badges[1].transform;
+                Assert.AreEqual(48f, badge.anchoredPosition.x - close.anchoredPosition.x, 1e-3f, "full screen at the corner, close to its left");
+                Assert.AreEqual(badge.anchoredPosition.y, close.anchoredPosition.y);
                 foreach (var size in new[] { new Vector2(400f, 200f), new Vector2(600f, 500f) })
                 {
                     panel.sizeDelta = size;
