@@ -207,7 +207,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
-  3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
+  3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from one eye is filled
+  in softly from around them), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
   rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, the

@@ -17,7 +17,8 @@ namespace CardboardXR.Stereo
     // true scale and the rest is spread outward, more toward the edges (Spread). ARKit tracks with the main
     // lens only, so a wider lens isn't an option. Where the phone measures depth (LiDAR) and the Real room depth setting is on, the image is
     // drawn on a grid pushed out to the depth measured in each place, and the eyes stay apart, so the
-    // room, the user's hand and virtual things all have their true depth. What follows about a flat image
+    // room, the user's hand and virtual things all have their true depth. Where an eye sees past a near thing to what the
+    // camera didn't see, the colors around it fill the gap (CardboardXR/PassthroughFill). What follows about a flat image
     // is for phones without it. Passthrough needs 6DoF, since ARCore must run, and hides the virtual environment (every
     // VirtualEnvironment, in whichever scene).
     // Switching to 3DoF turns it off until 6DoF is back. The "passthrough" launch option (1) starts
@@ -44,7 +45,16 @@ namespace CardboardXR.Stereo
         static readonly int k_ImageDistanceId = Shader.PropertyToID("_ImageDistance");
         static readonly int k_ZWriteId = Shader.PropertyToID("_DepthWrite");
         static readonly int k_ZTestId = Shader.PropertyToID("_DepthTest");
-        // The grid's cells across and down, finer than which the depth sensor doesn't see.
+        static readonly int k_CameraImageId = Shader.PropertyToID("_CameraImage");
+        static readonly int k_SmallId = Shader.PropertyToID("_Small");
+        static readonly int k_SmallSizeId = Shader.PropertyToID("_SmallSize");
+        static readonly int k_UnknownId = Shader.PropertyToID("_Unknown");
+        static readonly int k_FillMapId = Shader.PropertyToID("_FillMap");
+        static readonly int k_IsFillId = Shader.PropertyToID("_IsFill");
+        // The room behind near things, in pixels. It's blurred, so it needs no more.
+        const int k_FillWidth = 192;
+        const int k_FillHeight = 144;
+        // The grid's cells across and down, finer than which the depth sensor doesn't see. The same as CELLS in the shader.
         const int k_GridWidth = 128;
         const int k_GridHeight = 96;
         // How far away the remembered room around the image is, with the eyes apart and together, in meters.
@@ -71,6 +81,8 @@ namespace CardboardXR.Stereo
         [SerializeField] int m_TextureHeight = 1080;
         [Tooltip("Optional: shows what the camera saw earlier around the live image.")]
         [SerializeField] RoomMemory m_Memory;
+        [Tooltip("Makes the room behind near things (CardboardXR/PassthroughFill).")]
+        [SerializeField] Material m_FillMaterial;
 
         ARCameraManager m_CameraManager;
         TrackedPoseDriver m_PoseDriver;
@@ -101,6 +113,10 @@ namespace CardboardXR.Stereo
         bool m_RealDepth;
         float m_LastDepth = float.NegativeInfinity;
         float m_ShownDistance;
+        RenderTexture m_Small;
+        RenderTexture m_Fill;
+        MeshRenderer m_Behind;
+        Material m_BehindMaterial;
 
         // How far in front of the camera the image is shown without a focus: the user's Room distance.
         // It's one flat image, so everything in it appears at this depth.
@@ -169,6 +185,15 @@ namespace CardboardXR.Stereo
                 Destroy(m_Quad);
             if (m_Grid != null)
                 Destroy(m_Grid);
+            if (m_BehindMaterial != null)
+                Destroy(m_BehindMaterial);
+            foreach (var texture in new[] { m_Small, m_Fill })
+            {
+                if (texture == null)
+                    continue;
+                texture.Release();
+                Destroy(texture);
+            }
             m_Commands?.Release();
         }
 
@@ -283,6 +308,76 @@ namespace CardboardXR.Stereo
             m_LastDepth = Time.unscaledTime;
             if (!m_RealDepth)
                 SetRealDepth(true);
+            FillBehind(depth, imageToDepth, material.mainTexture);
+        }
+
+        // The colors and depth of the room behind near things, from this image and its depth.
+        void FillBehind(Texture depth, Matrix4x4 imageToDepth, Texture image)
+        {
+            if (m_FillMaterial == null || image == null)
+                return;
+            m_Small ??= FillTexture("Passthrough Small");
+            m_Fill ??= FillTexture("Passthrough Fill");
+            m_FillMaterial.SetTexture(k_CameraImageId, image);
+            m_FillMaterial.SetTexture(k_DepthMapId, depth);
+            m_FillMaterial.SetMatrix(k_DepthTransformId, imageToDepth);
+            m_FillMaterial.SetVector(k_SmallSizeId, new Vector4(1f / k_FillWidth, 1f / k_FillHeight, k_FillWidth, k_FillHeight));
+            m_FillMaterial.SetFloat(k_UnknownId, 1f / Distance);
+            m_FillMaterial.SetTexture(k_SmallId, m_Small);
+            m_Commands ??= new CommandBuffer { name = "Passthrough Camera Image" };
+            m_Commands.Clear();
+            m_Commands.SetRenderTarget(m_Small);
+            m_Commands.DrawProcedural(Matrix4x4.identity, m_FillMaterial, 0, MeshTopology.Triangles, 3);
+            m_Commands.SetRenderTarget(m_Fill);
+            m_Commands.DrawProcedural(Matrix4x4.identity, m_FillMaterial, 1, MeshTopology.Triangles, 3);
+            Graphics.ExecuteCommandBuffer(m_Commands);
+        }
+
+        static RenderTexture FillTexture(string name) => new(k_FillWidth, k_FillHeight, 0, RenderTextureFormat.ARGBHalf)
+        {
+            name = name,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+
+        // A second copy of the screen, drawn before it, that shows the room behind.
+        void ShowBehind(bool shown)
+        {
+            if (m_Behind == null && shown && m_FillMaterial != null)
+            {
+                var behind = new GameObject("Passthrough Behind", typeof(MeshFilter), typeof(MeshRenderer)) { layer = m_Screen.gameObject.layer };
+                behind.transform.SetParent(m_Screen.transform, false);
+                behind.GetComponent<MeshFilter>().sharedMesh = m_Grid;
+                m_Behind = behind.GetComponent<MeshRenderer>();
+                m_Behind.shadowCastingMode = ShadowCastingMode.Off;
+                m_Behind.receiveShadows = false;
+                // Between the remembered room and the screen itself.
+                m_Screen.material.renderQueue = (int)RenderQueue.Background + 1;
+                m_BehindMaterial = new Material(m_Screen.material) { name = "Passthrough Behind", renderQueue = (int)RenderQueue.Background };
+                m_BehindMaterial.SetFloat(k_IsFillId, 1f);
+                m_BehindMaterial.SetFloat(k_RealDepthId, 1f);
+                m_BehindMaterial.SetFloat(k_ZWriteId, 0f);
+                m_BehindMaterial.SetFloat(k_ZTestId, (float)CompareFunction.Always);
+                m_Behind.sharedMaterial = m_BehindMaterial;
+            }
+            if (m_Behind != null)
+                m_Behind.enabled = shown;
+        }
+
+        // Where the screen's shader puts the image.
+        void PlaceScreen(Vector2 center, Vector2 size, float distance, float spread)
+        {
+            PlaceImage(m_Screen.material, center, size, distance, spread);
+            if (m_Behind == null || !m_Behind.enabled)
+                return;
+            PlaceImage(m_BehindMaterial, center, size, distance, spread);
+            m_BehindMaterial.SetTexture(k_FillMapId, m_Fill);
+        }
+
+        static void PlaceImage(Material material, Vector2 center, Vector2 size, float distance, float spread)
+        {
+            material.SetFloat(k_FlatDistanceId, distance);
+            material.SetVector(k_DepthFrustumId, new Vector4(center.x, center.y, size.x, size.y));
+            material.SetFloat(k_SpreadId, spread);
         }
 
         // Between the grid at its measured depths, with the eyes apart, and the flat image.
@@ -298,6 +393,7 @@ namespace CardboardXR.Stereo
             // Near parts of the grid hide far ones, but nothing virtual (see the shader).
             material.SetFloat(k_ZWriteId, real ? 1f : 0f);
             material.SetFloat(k_ZTestId, (float)(real ? CompareFunction.LessEqual : CompareFunction.Always));
+            ShowBehind(real);
             // The remembered room meets the image's edges about where the walls are, not at the horizon.
             if (m_Memory != null)
                 m_Memory.SetDistance(real ? k_RoomDistance : k_FarDistance);
@@ -552,10 +648,7 @@ namespace CardboardXR.Stereo
             if (m_Rig != null)
                 m_Rig.FlatDistance = d;
             // The shader places the grid, from the camera itself.
-            var material = m_Screen.material;
-            material.SetFloat(k_FlatDistanceId, d);
-            material.SetVector(k_DepthFrustumId, new Vector4(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y));
-            material.SetFloat(k_SpreadId, VisionSettings.LiveView.Value / 100f - 1f);
+            PlaceScreen(m_FrustumCenter, m_FrustumSize, d, VisionSettings.LiveView.Value / 100f - 1f);
             var screen = m_Screen.transform;
             screen.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             screen.localScale = Vector3.one;

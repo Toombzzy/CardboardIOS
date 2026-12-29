@@ -43,6 +43,7 @@ namespace ProjectBootstrap
         const string ReticleShaderPath = "Assets/_Project/Shaders/Reticle.shader";
         const string BoundaryShaderPath = "Assets/_Project/Shaders/Boundary.shader";
         const string PassthroughShaderPath = "Assets/_Project/Shaders/Passthrough.shader";
+        const string PassthroughFillShaderPath = "Assets/_Project/Shaders/PassthroughFill.shader";
         const string RoomMemoryShaderPath = "Assets/_Project/Shaders/RoomMemory.shader";
         const string RoomMemoryPaintShaderPath = "Assets/_Project/Shaders/RoomMemoryPaint.shader";
         const string ShadowCatcherShaderPath = "Assets/_Project/Shaders/ShadowCatcher.shader";
@@ -793,6 +794,12 @@ namespace ProjectBootstrap
             serialized.FindProperty("m_ArCamera").objectReferenceValue = arCamera;
             serialized.FindProperty("m_Screen").objectReferenceValue = screenRenderer;
             serialized.FindProperty("m_Toggle").objectReferenceValue = toggle;
+            var fillShader = AssetDatabase.LoadAssetAtPath<Shader>(PassthroughFillShaderPath);
+            if (fillShader == null)
+                Debug.LogError($"[Bootstrap] Missing {PassthroughFillShaderPath}");
+            else
+                serialized.FindProperty("m_FillMaterial").objectReferenceValue =
+                    SaveAsset(new Material(fillShader) { name = "Passthrough Fill" }, $"{GeneratedFolder}/Passthrough Fill.mat");
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
