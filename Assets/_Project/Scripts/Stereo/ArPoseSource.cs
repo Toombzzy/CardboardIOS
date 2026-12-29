@@ -33,6 +33,9 @@ namespace CardboardXR.Stereo
         long m_CameraTimestampNs;
         TrackingState m_TrackingState = TrackingState.None;
         NotTrackingReason m_Reason;
+        // Where the camera last was while fully tracked.
+        Vector3 m_TrackedPosition;
+        bool m_HasTracked;
 
         // Statistics for the [AR] log.
         int m_PoseUpdates;
@@ -50,10 +53,25 @@ namespace CardboardXR.Stereo
             return m_HasSample && m_TrackingState == TrackingState.Tracking;
         }
 
+        // The latest pose, or while tracking is limited, where the camera last was, turned as it is now: the view stays there
+        // meanwhile too (HeadPoseFusion). For what's seen from the camera, as the hand is: a hand over the lens, a quick turn or a
+        // dark room limits tracking, and the hand once vanished each time it did.
+        public bool TryGetHeld(out Sample sample)
+        {
+            if (TryGetLatest(out sample))
+                return true;
+            sample.position = m_TrackedPosition;
+            return m_HasSample && m_HasTracked && m_TrackingState == TrackingState.Limited && StillTurns(m_Reason);
+        }
+
+        // Whether AR still knows which way the camera is turned: not while it starts, or looks for where it is. Public, for testing.
+        public static bool StillTurns(NotTrackingReason reason) =>
+            reason is NotTrackingReason.ExcessiveMotion or NotTrackingReason.InsufficientFeatures or NotTrackingReason.InsufficientLight;
+
         void OnEnable()
         {
             // Poses and images from before a restart are stale.
-            m_HasSample = false;
+            m_HasSample = m_HasTracked = false;
             m_CameraTimestampNs = 0;
             m_TrackingState = TrackingState.None;
             m_PoseUpdates = m_CameraFrames = 0;
@@ -117,6 +135,11 @@ namespace CardboardXR.Stereo
                 m_Device = InputSystem.GetDevice<HandheldARInputDevice>();
             if (m_Device != null)
                 ReadPose();
+            if (state == TrackingState.Tracking && m_HasSample)
+            {
+                m_TrackedPosition = m_Latest.position;
+                m_HasTracked = true;
+            }
             LogStats();
         }
 

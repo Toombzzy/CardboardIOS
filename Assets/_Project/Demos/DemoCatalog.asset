@@ -46,6 +46,19 @@ MonoBehaviour:
       Hands: 0
       ScanSurfaces: 0
       KeepPlacedObjects: 0
+  - Id: mario
+    Title: Mario 64
+    Description: Play Super Mario 64 in a window or filling your view, with a Bluetooth controller. Needs your own copy of the game, a .z64 file.
+    Tagline: The whole game, in your room
+    Icon: sports_esports
+    Tint: {r: 0.78, g: 0.12, b: 0.12, a: 1}
+    ScenePath: Assets/_Project/Demos/Mario/Mario.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
   - Id: scan-room
     Title: Scan My Room
     Description: Look and walk around your room, in the viewer or with the phone in your hand, to save it on this phone.

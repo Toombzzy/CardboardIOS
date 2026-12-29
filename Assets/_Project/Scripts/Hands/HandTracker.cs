@@ -91,6 +91,8 @@ namespace CardboardXR.Hands
         const float k_CalibrationFitError = 15f;
         // Poses up to this far apart can be interpolated between, for an image with no pose of its own.
         const long k_MaxPoseGapNs = 100_000_000;
+        // How many frames a result waits for its image's pose.
+        const int k_PoseWaitFrames = 3;
         // One Euro filter settings: the cutoff in Hz when still, and how much it rises per m/s.
         // The palm and the fingers' places around it are smoothed apart. Smoothed together, a moving hand's
         // speed loosened every joint's filter, so the fingers shook as it moved, and the palm trailed
@@ -367,6 +369,13 @@ namespace CardboardXR.Hands
         // Whether the region comes from the palm detector and no result from it has been taken yet:
         // a new hand, which must be within reach, rather than one being followed.
         bool m_Acquiring;
+        // Whether it's a hand that was lost a moment ago, found again and not yet taken.
+        bool m_IsBack;
+        // When a result last placed the hand, and how many since the last status line couldn't, with it left where it was.
+        float m_PlacedAt = float.NegativeInfinity;
+        int m_Unplaced;
+        // How many times the last image was brightened for the models.
+        float m_Brightened = 1f;
         // The fingertip's steps as each result arrives, shown and without prediction (see MeasureJump).
         double m_ShownDepthJumps, m_ShownAcrossJumps, m_HeldDepthJumps, m_HeldAcrossJumps, m_ShownPalmJumps, m_HeldPalmJumps;
         int m_Jumps;
@@ -374,6 +383,7 @@ namespace CardboardXR.Hands
         // collapsed.
         readonly Vector3[] m_GoodShape = new Vector3[HandGeometry.JointCount];
         bool m_HasGoodShape;
+        float m_GoodUntil = float.PositiveInfinity;
         float m_GoodDepth;
         // Smooths the hand's depth before the joints are placed with it.
         readonly OneEuroFilter m_DepthFilter = new(k_DepthMinCutoff, k_DepthBeta);
@@ -476,13 +486,7 @@ namespace CardboardXR.Hands
 
         void Update()
         {
-            if (m_PoseSource.isActiveAndEnabled && m_PoseSource.TryGetLatest(out var pose) && pose.timestampNs != 0 &&
-                (m_Poses.Count == 0 || m_Poses[^1].timestampNs != pose.timestampNs))
-            {
-                m_Poses.Add(pose);
-                if (m_Poses.Count > k_PoseHistory)
-                    m_Poses.RemoveAt(0);
-            }
+            KeepPose();
             var paused = IsPaused;
             if (paused != m_WasPaused)
             {
@@ -493,6 +497,16 @@ namespace CardboardXR.Hands
             m_Easing.Fade(Time.unscaledDeltaTime, m_MovingSpeed.magnitude);
             PredictJoints();
             LogStatus();
+        }
+
+        void KeepPose()
+        {
+            if (!m_PoseSource.isActiveAndEnabled || !m_PoseSource.TryGetHeld(out var pose) || pose.timestampNs == 0 ||
+                m_Poses.Count > 0 && m_Poses[^1].timestampNs == pose.timestampNs)
+                return;
+            m_Poses.Add(pose);
+            if (m_Poses.Count > k_PoseHistory)
+                m_Poses.RemoveAt(0);
         }
 
         // Has Apple's model look at the newest image, and takes in what it has seen since.
@@ -985,9 +999,10 @@ namespace CardboardXR.Hands
             if ((m_Region == null || m_Missed) && CanSeed && m_Sightings.Near(imageNs, k_SightedNs) is { HasRegion: true } sighting)
             {
                 sighting.ToPixels(m_ImageWidth, m_ImageHeight, m_SightedPoints);
-                if (m_Region == null)
-                    m_Acquiring = !m_Grace.Following;
+                var wasLost = m_Region == null;
                 m_Region = HandRegion.FromLandmarks(m_SightedPoints);
+                if (wasLost)
+                    NoteFound();
                 m_RegionNs = sighting.TimeNs;
                 m_Motion.Reset();
                 m_FromSighting = true;
@@ -998,7 +1013,7 @@ namespace CardboardXR.Hands
                 if (!searches)
                     return true;
                 var letterbox = m_Recovery.NextSearch(Time.unscaledTime, m_ImageWidth, m_ImageHeight, PalmDecoder.InputSize);
-                ImageSampler.SampleLetterbox(m_Image, m_ImageWidth, m_ImageHeight, letterbox, m_DetectorPixels);
+                m_Brightened = ImageSampler.SampleLetterbox(m_Image, m_ImageWidth, m_ImageHeight, letterbox, m_DetectorPixels);
                 m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
                 stopwatch.Restart();
                 m_DetectorInput.Upload(m_DetectorPixels);
@@ -1021,8 +1036,7 @@ namespace CardboardXR.Hands
                 m_RegionNs = imageNs;
                 // The palm was found in this very image, so its region is already where the hand is.
                 m_Motion.Reset();
-                // One found again after a poor image is still the hand being followed.
-                m_Acquiring = !m_Grace.Following;
+                NoteFound();
             }
 
             var region = MoveRegion(m_Region.Value, imageNs);
@@ -1032,7 +1046,7 @@ namespace CardboardXR.Hands
             var rest = IsSighted && !m_Missed && PinchRatio > k_NearPinch && (m_Hot || !m_CoreMl.IsReady) ? k_SightedTrackInterval : 0f;
             m_NextTrack = Time.unscaledTime + Mathf.Max(m_TrackInterval, rest);
             stopwatch.Restart();
-            ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
+            m_Brightened = ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
             m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
             stopwatch.Restart();
             float presence, handedness;
@@ -1068,7 +1082,8 @@ namespace CardboardXR.Hands
                 presence = PalmDecoder.Sigmoid(presence);
             m_PresenceSum += presence;
             m_Handedness = handedness;
-            if (presence < m_Grace.MinPresence)
+            // One just lost needn't be as sure as a new one, or a poor view of it comes and goes.
+            if (presence < (m_IsBack ? HandGrace.k_KeepPresence : m_Grace.MinPresence))
             {
                 Miss();
                 return true;
@@ -1095,7 +1110,7 @@ namespace CardboardXR.Hands
             if (!(palmSize > 0f))
             {
                 m_BadFits++;
-                IsTracking = false;
+                Unplaced();
                 return true;
             }
             var scale = m_PalmSize / palmSize;
@@ -1125,8 +1140,9 @@ namespace CardboardXR.Hands
                 Array.Copy(m_MetricLandmarks, m_GoodShape, HandGeometry.JointCount);
                 m_GoodDepth = depth;
                 m_HasGoodShape = true;
+                m_GoodUntil = float.PositiveInfinity;
             }
-            else if (m_HasGoodShape)
+            else if (m_HasGoodShape && !m_Acquiring && Time.unscaledTime <= m_GoodUntil)
             {
                 // A collapsed shape. The landmarks in the image still hold, so the joints follow them
                 // at the last good shape's depths, and the pinch keeps its last state.
@@ -1144,7 +1160,7 @@ namespace CardboardXR.Hands
             if (float.IsNaN(distance) || distance < k_MinHandDistance)
             {
                 m_BadFits++;
-                IsTracking = false;
+                Unplaced();
                 return true;
             }
             var measured = float.NaN;
@@ -1160,7 +1176,7 @@ namespace CardboardXR.Hands
                 DropOutOfReach(distance, measured);
                 return true;
             }
-            m_Acquiring = false;
+            m_Acquiring = m_IsBack = false;
             m_DroppingStray = false;
             m_Grace.Hit();
             m_Recovery.Seen(m_Region.Value, Time.unscaledTime);
@@ -1173,10 +1189,20 @@ namespace CardboardXR.Hands
             m_FarthestHand = Mathf.Max(m_FarthestHand, distance);
             LogDistanceJump(distance, position.z, HandGeometry.PalmSpan(m_ImageLandmarks), fitError, presence, region.size, palmSize);
 
-            if (!m_HasAxes || !TryFindPose(imageNs, out var pose))
+            // The models can be done before the image's pose is here: AR passes it on a frame or two later.
+            var hasPose = TryFindPose(imageNs, out var pose);
+            for (var i = 0; !hasPose && i < k_PoseWaitFrames; i++)
+            {
+                await Awaitable.NextFrameAsync();
+                if (!m_Running)
+                    return true;
+                KeepPose();
+                hasPose = TryFindPose(imageNs, out pose);
+            }
+            if (!m_HasAxes || !hasPose && !TryFindNearestPose(imageNs, out pose))
             {
                 m_WithoutPose++;
-                IsTracking = false;
+                Unplaced();
                 return true;
             }
 
@@ -1210,6 +1236,7 @@ namespace CardboardXR.Hands
             }
             HandDistance = distance;
             IsTracking = true;
+            m_PlacedAt = Time.unscaledTime;
             RefreshMotion();
             if (wasTracking)
                 EaseCorrection();
@@ -1222,6 +1249,25 @@ namespace CardboardXR.Hands
             m_Results++;
             ResultCount++;
             return true;
+        }
+
+        // A hand was found to look at. One found again after a poor image, or just after it was lost, is still the hand being followed,
+        // so it needn't show it's the user's again.
+        void NoteFound()
+        {
+            m_IsBack = !m_Grace.Following && m_Recovery.IsBack(m_Region.Value, Time.unscaledTime);
+            m_Acquiring = !m_Grace.Following && !m_IsBack;
+        }
+
+        // The hand was seen but this image couldn't place it. It stays where it was for as long as a few images without a hand would
+        // leave it: hiding it at once made it flash.
+        void Unplaced()
+        {
+            if (!IsTracking)
+                return;
+            m_Unplaced++;
+            if (Time.unscaledTime - m_PlacedAt > HandGrace.k_Seconds)
+                IsTracking = false;
         }
 
         // Whether Apple's model may say where to look: not just after MediaPipe's found no hand there.
@@ -1326,6 +1372,22 @@ namespace CardboardXR.Hands
             return false;
         }
 
+        // The pose nearest a time, if AR never gives that image's own. The head hardly turns between two images.
+        bool TryFindNearestPose(long timestampNs, out ArPoseSource.Sample pose)
+        {
+            pose = default;
+            var nearest = k_MaxPoseGapNs;
+            foreach (var each in m_Poses)
+            {
+                var gap = Math.Abs(each.timestampNs - timestampNs);
+                if (gap > nearest)
+                    continue;
+                nearest = gap;
+                pose = each;
+            }
+            return pose.timestampNs != 0;
+        }
+
         // The model's hand shape in the camera image's axes, in meters: x right, y down, z away. It
         // comes upright like the crop, so it's turned back by the region's rotation. (Of the eight
         // ways to read its turn and y and z signs, this one fit the landmarks best on the device.)
@@ -1391,7 +1453,9 @@ namespace CardboardXR.Hands
             m_MovedBySight = false;
             m_Missed = m_FromSighting = false;
             m_Easing.Reset();
-            m_HasGoodShape = false;
+            m_IsBack = false;
+            // Its shape is good for as long as it can be told it's the same hand that's back.
+            m_GoodUntil = Mathf.Min(m_GoodUntil, Time.unscaledTime + HandRecovery.k_Seconds);
         }
 
         // Where the hand was when it went. One that left the camera's view goes at the frame's edge,
@@ -1484,7 +1548,7 @@ namespace CardboardXR.Hands
                 var landmarkerRuns = Mathf.Max(1, m_Images - (m_Detections - (m_Images - m_Results - m_WithoutPose)));
                 var distance = float.IsPositiveInfinity(m_NearestHand) ? "no hand" : $"hand {m_NearestHand:F2}-{m_FarthestHand:F2} m away";
                 Debug.Log($"[Hands] {m_Images / seconds:F1} images/s, placed {m_Results}, {m_Detections} detector runs, " +
-                          $"{m_Losses} lost, {m_WithoutPose} without a pose; {distance}; per image sampling " +
+                          $"{m_Losses} lost, {m_WithoutPose} without a pose, {m_Unplaced} not placed and the hand left where it was, image brightened {m_Brightened:F1}x; {distance}; per image sampling " +
                           $"{m_SampleMs / m_Images:F1} ms; detector {m_DetectMs / Mathf.Max(1, m_Detections):F0} ms and landmarker " +
                           $"{m_LandmarkMs / landmarkerRuns:F0} ms including waits; presence {m_PresenceSum / landmarkerRuns:F2}, " +
                           $"handedness {m_Handedness:F2}; fit error {m_FitErrorSum / Mathf.Max(1, m_Fits):F1} px, {m_RejectedFits} " +
@@ -1502,7 +1566,7 @@ namespace CardboardXR.Hands
             m_DepthNoPixels = m_DepthCalibrations = m_ImplausibleDepths = 0;
             m_DepthSampler.ClearCounts();
             m_Images = m_Results = m_Detections = m_Losses = m_WithoutPose = m_Fits = m_BadFits = m_RejectedFits = m_InterpolatedPoses = 0;
-            m_OutOfReach = 0;
+            m_OutOfReach = m_Unplaced = 0;
             m_FitErrorSum = 0f;
             m_ClosestPinch = float.PositiveInfinity;
             m_WidestPinch = 0f;

@@ -31,6 +31,16 @@ namespace CardboardXR.Hands
         bool TryControllerAction(ControllerAction action);
     }
 
+    // A game that's played with the controllers, such as Mario 64: while it's being played they're its own, and neither
+    // press nor move anything else. Only - stays the app's: a tap recenters, and holding it opens the settings.
+    public interface IControllerGame
+    {
+        bool IsPlaying { get; }
+
+        // Every frame, all controllers as one.
+        void Play(PadButtons buttons, Vector2 left, Vector2 right);
+    }
+
     // Works the app with a Bluetooth controller: the direction buttons or a stick step from button to button
     // (ButtonFocus), or the head aims, and A or any shoulder button or trigger presses the one ringed or
     // looked at, just as a pinch does (PinchRouter). B goes back, + opens and closes the
@@ -52,7 +62,11 @@ namespace CardboardXR.Hands
         SettingsSummoner m_Settings;
         ButtonFocus m_Focus;
         PadButtons m_Last;
+        readonly HeldButton m_Minus = new();
         bool m_Pressing;
+        // Whether a game has them, and those still held from before that changed, which count for neither.
+        bool m_Playing;
+        PadButtons m_Stale;
         int m_Count;
         float m_LastPinch = float.NegativeInfinity;
 
@@ -85,16 +99,46 @@ namespace CardboardXR.Hands
             }
 
             var buttons = PadButtons.None;
-            var stick = Vector2.zero;
+            var left = Vector2.zero;
+            var right = Vector2.zero;
             if (VisionSettings.UseController.On)
             {
                 foreach (var pad in pads)
                 {
                     buttons |= pad.Buttons;
-                    stick = Larger(stick, Larger(pad.LeftStick, pad.RightStick));
+                    left = Larger(left, pad.LeftStick);
+                    right = Larger(right, pad.RightStick);
                 }
                 if (VisionSettings.SwapAb.On)
                     buttons = SwapAb(buttons);
+            }
+            var stick = Larger(left, right);
+            var game = SettingsSummoner.IsPanelOpen ? null : PinchRouter.Handler as IControllerGame;
+            var playing = game != null && game.IsPlaying;
+            if (playing != m_Playing)
+            {
+                m_Playing = playing;
+                m_Stale = buttons;
+                EndPress();
+                m_Focus.Clear();
+                Debug.Log($"[Controller] {(playing ? "Playing a game" : "Working the app")}");
+            }
+            m_Stale &= buttons;
+            buttons &= ~m_Stale;
+            if (playing)
+            {
+                m_Last = buttons;
+                game.Play(buttons & ~(PadButtons.Minus | PadButtons.Home), left, right);
+                switch (m_Minus.Update((buttons & PadButtons.Minus) != 0, Time.unscaledTime))
+                {
+                    case HeldButton.Press.Tap:
+                        m_Gaze.OnHold.Invoke();
+                        break;
+                    case HeldButton.Press.Hold:
+                        m_Settings.Open();
+                        break;
+                }
+                return;
             }
             var began = buttons & ~m_Last;
             m_Last = buttons;
@@ -219,6 +263,39 @@ namespace CardboardXR.Hands
                 return null;
             m_Next = now + k_RepeatSeconds;
             return way;
+        }
+    }
+
+    // Tells a button tapped from one held. Pure, for testing.
+    public class HeldButton
+    {
+        public const float k_HoldSeconds = 0.6f;
+
+        public enum Press
+        {
+            None,
+            Tap,
+            Hold,
+        }
+
+        float m_Since = float.NaN;
+        bool m_Told;
+
+        public Press Update(bool down, float now)
+        {
+            if (!down)
+            {
+                var tapped = !float.IsNaN(m_Since) && !m_Told;
+                m_Since = float.NaN;
+                m_Told = false;
+                return tapped ? Press.Tap : Press.None;
+            }
+            if (float.IsNaN(m_Since))
+                m_Since = now;
+            if (m_Told || now - m_Since < k_HoldSeconds)
+                return Press.None;
+            m_Told = true;
+            return Press.Hold;
         }
     }
 }

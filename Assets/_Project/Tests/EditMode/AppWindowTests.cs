@@ -69,7 +69,7 @@ namespace CardboardXR.Stereo.Tests
                 foreach (var other in taken)
                     Assert.IsFalse(spot.Overlaps(other), $"{spot} on {other}");
                 taken.Add(spot);
-                Assert.Less(Mathf.Abs(spot.center.x), 1.9f, "near enough ahead to read");
+                Assert.Less(Mathf.Abs(spot.center.x), 2.7f, "no farther around than the user's side");
                 Assert.Less(Mathf.Abs(spot.center.y), 1.3f);
             }
             Assert.AreEqual(Vector2.zero, taken[0].center);
@@ -87,7 +87,7 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
-        public void WindowsAreParallelUntilTheUserTurnsAway()
+        public void WindowsCurveAroundTheUserUntilTheyTurnAway()
         {
             var row = new WindowRow();
             var head = new Vector3(0.3f, 1.6f, -0.2f);
@@ -96,14 +96,65 @@ namespace CardboardXR.Stereo.Tests
             // The head has turned a little to look at it.
             row.Face(head, 70f);
             var second = row.Place(Vector2.one, new[] { (first.position, Vector2.one) });
-            Assert.AreEqual(0f, Quaternion.Angle(first.rotation, second.rotation), 0.01f);
-            Assert.AreEqual(first.position.y, second.position.y, 1e-4f);
-            Assert.AreEqual(1.08f, Vector3.Dot(second.position - first.position, first.rotation * Vector3.right), 1e-3f);
-            Assert.AreEqual(0f, Vector3.Dot(second.position - first.position, first.rotation * Vector3.forward), 1e-3f);
+            foreach (var window in new[] { first, second })
+            {
+                Assert.AreEqual(first.position.y, window.position.y, 1e-4f, "level with each other");
+                var away = window.position - head;
+                away.y = 0f;
+                Assert.AreEqual(M3Theme.k_PanelDistance * Mathf.Cos(M3Theme.k_PanelPitch * Mathf.Deg2Rad), away.magnitude, 1e-3f, "as near as each other");
+                Assert.AreEqual(0f, Vector3.Angle(window.rotation * Vector3.forward, away), 0.05f, "facing the user");
+                Assert.AreEqual(0f, Vector3.Angle(window.rotation * Vector3.up, Vector3.up), 0.05f, "upright");
+            }
+            Assert.AreEqual(40f, first.rotation.eulerAngles.y, 0.05f, "it stays where the user first looked");
+            Assert.Greater(Mathf.DeltaAngle(first.rotation.eulerAngles.y, second.rotation.eulerAngles.y), 25f);
+            // Seen from the user, one's edge comes a little before the other's.
+            var edge = first.position + first.rotation * Vector3.right * 0.5f - head;
+            var next = second.position - second.rotation * Vector3.right * 0.5f - head;
+            Assert.That(Vector3.SignedAngle(new Vector3(edge.x, 0f, edge.z), new Vector3(next.x, 0f, next.z), Vector3.up), Is.InRange(1f, 6f));
             // Turned right around: in front there, not beside those.
             row.Face(head, 220f);
             var third = row.Place(Vector2.one, new[] { (first.position, Vector2.one), (second.position, Vector2.one) });
             Assert.Greater(Vector3.Dot(third.position - head, Quaternion.Euler(0f, 220f, 0f) * Vector3.forward), 1.5f);
+        }
+
+        [Test]
+        public void APlaceInTheRowIsWhereItWasPut()
+        {
+            var row = new WindowRow();
+            row.Aim(new Vector3(0.3f, 1.6f, -0.2f), 170f);
+            foreach (var at in new[] { Vector2.zero, new Vector2(1.6f, 0.4f), new Vector2(-3.5f, -0.2f) })
+            {
+                Assert.IsTrue(row.TryInRow(row.InWorld(at).position, out var back));
+                Assert.Less(Vector2.Distance(at, back), 1e-3f);
+            }
+        }
+
+        [Test]
+        public void AWindowSlidesAroundTheUserNotPastThem()
+        {
+            var row = new WindowRow();
+            row.Aim(Vector3.zero, 0f);
+            var from = row.InWorld(new Vector2(-2.5f, 0f)).position * 1.1f;
+            var to = row.InWorld(new Vector2(2.5f, 0f)).position;
+            Assert.Less(Vector3.Distance(from, row.Between(from, to, 0f)), 1e-3f);
+            Assert.Less(Vector3.Distance(to, row.Between(from, to, 1f)), 1e-3f);
+            for (var share = 0f; share <= 1f; share += 0.1f)
+                Assert.Greater(row.Between(from, to, share).magnitude, 1.7f);
+        }
+
+        [Test]
+        public void ManyWindowsNeverMeetBehindTheUser()
+        {
+            var taken = new List<Rect>();
+            var size = WindowRow.OnCircle(new Vector2(1.6f, 1.2f));
+            for (var i = 0; i < 10; i++)
+            {
+                var spot = WindowRow.Around(WindowRow.FreeSpot(size, taken), size);
+                Assert.LessOrEqual(Mathf.Max(spot.xMax, -spot.xMin), WindowRow.k_Reach + 1e-3f);
+                foreach (var other in taken)
+                    Assert.IsFalse(spot.Overlaps(other));
+                taken.Add(spot);
+            }
         }
 
         static Rect[] Windows(params (float x, float y, float width)[] windows) =>
@@ -117,7 +168,8 @@ namespace CardboardXR.Stereo.Tests
             var size = new Vector2(1.6f, 1.2f);
             var first = row.Place(size, new (Vector3, Vector2)[0], 1.4f);
             var second = row.Place(size, new[] { (first.position, size) }, 1.4f);
-            Assert.AreEqual(0.7f + WindowRow.k_Gap + 0.8f, first.position.x, 1e-3f);
+            Assert.IsTrue(row.TryInRow(first.position, out var at));
+            Assert.AreEqual(0.7f + WindowRow.k_Gap + 0.8f, at.x, 1e-3f);
             Assert.AreEqual(-first.position.x, second.position.x, 1e-3f);
             Assert.AreEqual(first.position.y, second.position.y, 1e-3f);
         }

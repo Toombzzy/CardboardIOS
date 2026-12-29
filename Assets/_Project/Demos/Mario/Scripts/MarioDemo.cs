@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using CardboardXR.Hands;
+using CardboardXR.Interaction;
+using CardboardXR.UI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace CardboardXR.Demos.Mario
+{
+    // Mario 64, the whole game, in a window, played with a Bluetooth controller. The window is all picture, as wide for its
+    // height as the view, so its full screen circle makes the game fill it.
+    //   The game is a PC port of the original (Native/Mario64) and reads the player's own ROM (MarioRom). While its window
+    // is in use the controller is the game's, but for - (ControllerInput). It waits while another window or the settings
+    // are in use, and closed, it's where it was when opened again: it can't be started twice.
+    // iOS only. Logs [Mario].
+    public class MarioDemo : Demo, IControllerGame
+    {
+        // In dp.
+        public const float k_Width = 704f;
+        public const float k_Height = k_Width * MarioNative.k_Height / MarioNative.k_Width;
+        const string k_Folder = "Mario64";
+        const float k_LookSeconds = 2f;
+
+        CoreServices m_Core;
+        RawImage m_Picture;
+        TMP_Text m_Words;
+        GameObject m_Hint;
+        MarioSound m_Sound;
+        readonly Dictionary<int, Texture2D> m_Textures = new();
+        string m_Path;
+        float m_NextLook;
+        bool m_Started;
+        bool m_Closing;
+        bool? m_Paused;
+
+        public override void OnDemoEnter(CoreServices core)
+        {
+            m_Core = core;
+            BuildPanel();
+            m_Sound = new GameObject("Mario Sound", typeof(AudioSource)).AddComponent<MarioSound>();
+            m_Sound.transform.SetParent(transform, false);
+            // There for the player to copy the ROM to.
+            m_Path = Path.Combine(Application.persistentDataPath, k_Folder);
+            if (MarioNative.k_Available && MarioNative.IsBuilt)
+                Directory.CreateDirectory(m_Path);
+            // Open before, and still waiting.
+            m_Started = MarioNative.State != MarioState.Off;
+            Debug.Log($"[Mario] Ready, {(m_Started ? "going on" : "not started")}");
+        }
+
+        public override void OnDemoExit(CoreServices core)
+        {
+            m_Closing = true;
+            m_Sound.On = false;
+            Rest();
+            foreach (var texture in m_Textures.Values)
+                Destroy(texture);
+            m_Textures.Clear();
+        }
+
+        public override void OnUseChanged(bool inUse)
+        {
+            if (!inUse)
+                Rest();
+        }
+
+        // Another app has all of the view.
+        public override void OnHidden(bool hidden)
+        {
+            if (hidden)
+                Rest();
+        }
+
+        void Rest()
+        {
+            MarioNative.Pad(0, 0f, 0f, 0f, 0f);
+            Pause(true);
+        }
+
+        void Pause(bool paused)
+        {
+            if (m_Paused == paused || !m_Started)
+                return;
+            m_Paused = paused;
+            MarioNative.Pause(paused);
+            Debug.Log($"[Mario] {(paused ? "Waiting" : "Playing")}");
+        }
+
+        public bool IsPlaying => m_Started && !m_Closing && IsInUse && MarioNative.State == MarioState.Running;
+
+        public void Play(PadButtons buttons, Vector2 left, Vector2 right) =>
+            MarioNative.Pad((int)buttons, left.x, left.y, right.x, right.y);
+
+        void Update()
+        {
+            if (m_Core == null || m_Closing)
+                return;
+            if (!m_Started)
+            {
+                Look();
+                return;
+            }
+            if (MarioNative.State == MarioState.Ended)
+            {
+                m_Sound.On = false;
+                m_Hint.SetActive(false);
+                Say($"{(MarioNative.Problem is { Length: > 0 } problem ? problem : "Mario 64 has ended.")}\n\nClose the whole app and open it again to play.");
+                return;
+            }
+            if (MarioNative.TakeQuit())
+            {
+                Debug.Log("[Mario] Quit from its menu");
+                m_Core.Demos.Close(this);
+                return;
+            }
+            Pause(!IsInUse || SettingsSummoner.IsPanelOpen);
+            m_Sound.On = true;
+            m_Hint.SetActive(Controllers.Pads.Count == 0);
+            ShowPicture();
+        }
+
+        // Starts the game once its ROM is there.
+        void Look()
+        {
+            if (Time.unscaledTime < m_NextLook)
+                return;
+            m_NextLook = Time.unscaledTime + k_LookSeconds;
+            if (!MarioNative.k_Available)
+            {
+                Say("Mario 64 only works on an iPhone.");
+                return;
+            }
+            if (!MarioNative.IsBuilt)
+            {
+                Say("This copy of the app was made without Mario 64 in it.");
+                return;
+            }
+            MarioRom.Found found;
+            try
+            {
+                found = MarioRom.Find(m_Path, Application.persistentDataPath);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Still being copied. It's looked for again.
+                Debug.LogWarning($"[Mario] {e.Message}");
+                return;
+            }
+            Say(Words(found, Application.productName));
+            if (found != MarioRom.Found.Right)
+                return;
+            if (!MarioNative.Start(m_Path))
+            {
+                Say("Mario 64 couldn't be opened.");
+                m_NextLook = float.PositiveInfinity;
+                return;
+            }
+            Debug.Log("[Mario] Started");
+            m_Started = true;
+        }
+
+        // Public, for testing.
+        public static string Words(MarioRom.Found found, string app) => found switch
+        {
+            MarioRom.Found.Right => "Starting",
+            MarioRom.Found.Wrong => "That .z64 file isn't one the game can use. It needs the original American version of Super Mario 64, unchanged.",
+            _ => "Mario 64 needs your own copy of the game: a .z64 file of the American version.\n\n" +
+                 $"Take the phone out, open the Files app, and copy it to On My iPhone > {app} > {k_Folder}. It starts by itself.",
+        };
+
+        void Say(string words)
+        {
+            if (m_Words.text != words)
+                m_Words.text = words;
+            m_Picture.color = Color.black;
+        }
+
+        void ShowPicture()
+        {
+            var index = MarioNative.Frame();
+            if (index < 0)
+                return;
+            if (!m_Textures.TryGetValue(index, out var texture))
+            {
+                var native = MarioNative.Texture(index);
+                if (native == IntPtr.Zero)
+                    return;
+                texture = Texture2D.CreateExternalTexture(MarioNative.k_Width, MarioNative.k_Height, TextureFormat.BGRA32, false, false, native);
+                texture.name = $"Mario {index}";
+                texture.wrapMode = TextureWrapMode.Clamp;
+                texture.filterMode = FilterMode.Bilinear;
+                m_Textures[index] = texture;
+            }
+            m_Picture.texture = texture;
+            m_Picture.color = Color.white;
+            if (m_Words.text.Length > 0)
+                m_Words.text = "";
+        }
+
+        void BuildPanel()
+        {
+            var panel = WorldUi.Panel("Mario 64 Window", transform, new Vector2(k_Width, k_Height), M3Theme.k_PanelDistance, Color.black);
+            var picture = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
+            var rect = (RectTransform)picture.transform;
+            rect.SetParent(panel, false);
+            rect.sizeDelta = new Vector2(k_Width, k_Height);
+            m_Picture = picture.GetComponent<RawImage>();
+            m_Picture.color = Color.black;
+            m_Words = M3.Text("Words", panel, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(k_Width - 128f, k_Height - 96f), Color.white);
+            m_Hint = M3.Text("Hint", panel, "Connect a Bluetooth controller to play", M3Theme.Type.TitleMedium,
+                new Vector2(0f, -k_Height / 2f + 40f), new Vector2(k_Width - 64f, 40f), Color.white).gameObject;
+            m_Hint.SetActive(false);
+        }
+    }
+}

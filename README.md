@@ -129,8 +129,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 | `mono 1` | One full-screen view with no lens distortion, for use without a viewer |
 | `boundaryCm N` | Turn on the boundary warning: in VR, a grid on real surfaces within N cm |
 | `arView 1` | Debug view: the AR camera full screen with every detected surface drawn (forces 6DoF) |
-| `fps N` | Target frame rate (default 120) |
-| `renderScale N` | Eye texture resolution in percent (default 100) |
+| `renderScale N` | Eye texture resolution in percent (default 130) |
 | `msaa N` | Anti-aliasing samples: 1, 2, 4 or 8 (default 2) |
 | `handHz N` | Run the hand landmark model at most N times a second (default 0: every camera image) |
 | `predictionMs N` | How far ahead head rotation is predicted, in ms (default 30) |
@@ -157,7 +156,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   passthrough and first scans your room: look around at the floor and any tables until it says it's
   done (or tap *Skip*), so the demos start with tracking running and surfaces found. Each demo switches on what it needs (6DoF,
   passthrough, hands) and closing the last puts back what you had.
-- **Windows**: any number of apps can be open, side by side and all facing the same way. One is in use; the others are
+- **Windows**: any number of apps can be open, side by side in a curve around you, level with each other and each facing you. One is in use; the others are
   fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
   on it, to move on to it. The grey circles above a window's top right corner make it
   full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
@@ -215,8 +214,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth and the screen's light. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
-  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, frame
-  rate, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
+  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, the
   hold to recenter and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
@@ -235,6 +233,14 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   walk up to it or look at it from the side. *Theatre* among its buttons puts a dark cinema around the screen, lit by the
   video, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
+- **Mario 64** (iPhone only) is the whole game in a window, played with a Bluetooth controller; the window's full screen
+  circle makes it fill your view. It needs your own copy: in the Files app, put a `.z64` file of the American version in
+  *On My iPhone* > the app > *Mario64*, and it starts by itself. The stick moves Mario, A jumps, B punches, ZL is Z, L is L, R or ZR is R,
+  the right stick is the C buttons and + is Start. Only - stays the app's: tap it to recenter, or hold it for the settings, where
+  the controller works the app again. The game waits while another window or the settings are in use, and after you
+  close it. Its saves are in the same folder. It's only in an app built with it: after Unity's build, on a Mac,
+  `python3 Native/Mario64/build.py --app <the .app>` downloads and compiles it, as `codemagic.yaml` does. The game isn't in
+  this repository and has no license, so don't publish an app with it in.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every
   menu: the arrows or a stick move a ring from button to button and A presses it, or look at a button and
   press A. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows

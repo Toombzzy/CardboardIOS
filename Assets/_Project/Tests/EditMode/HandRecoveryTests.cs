@@ -30,6 +30,33 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AHandFoundWhereOneWasLostIsThatOne()
+        {
+            var recovery = new HandRecovery();
+            Assert.IsFalse(recovery.IsBack(k_Region, 0f), "none was lost");
+            recovery.Seen(k_Region, 1f);
+            var moved = k_Region;
+            moved.center.x += 120f;
+            moved.size = 150f;
+            Assert.IsTrue(recovery.IsBack(moved, 1.8f));
+            Assert.IsFalse(recovery.IsBack(moved, 1.1f + HandRecovery.k_Seconds), "too long ago");
+            moved.center.x += 200f;
+            Assert.IsFalse(recovery.IsBack(moved, 1.8f), "elsewhere");
+            moved.center = k_Region.center;
+            moved.size = 60f;
+            Assert.IsFalse(recovery.IsBack(moved, 1.8f), "someone else's, farther off");
+        }
+
+        [Test]
+        public void TheCamerasPlaceIsHeldOnlyWhileItStillKnowsWhichWayItsTurned()
+        {
+            Assert.IsTrue(ArPoseSource.StillTurns(UnityEngine.XR.ARSubsystems.NotTrackingReason.InsufficientLight));
+            Assert.IsTrue(ArPoseSource.StillTurns(UnityEngine.XR.ARSubsystems.NotTrackingReason.InsufficientFeatures));
+            Assert.IsFalse(ArPoseSource.StillTurns(UnityEngine.XR.ARSubsystems.NotTrackingReason.Initializing));
+            Assert.IsFalse(ArPoseSource.StillTurns(UnityEngine.XR.ARSubsystems.NotTrackingReason.Relocalizing));
+        }
+
+        [Test]
         public void ALongGapGivesNoSpeed()
         {
             var motion = new HandMotion();

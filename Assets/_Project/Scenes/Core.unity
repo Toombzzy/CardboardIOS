@@ -4132,7 +4132,6 @@ MonoBehaviour:
   m_RenderScale: 1
   m_Msaa: 2
   m_BackgroundColor: {r: 0.1, g: 0.1, b: 0.12, a: 1}
-  m_TargetFrameRate: 120
   m_LowLatency: 1
   m_AlignmentMarker: 1
   m_Mono: 0
@@ -4799,7 +4798,7 @@ MonoBehaviour:
   m_Screen: {fileID: 1284236174}
   m_Toggle: {fileID: 1168128948}
   m_Distance: 2
-  m_TextureHeight: 720
+  m_TextureHeight: 1440
 --- !u!114 &1208396641
 MonoBehaviour:
   m_ObjectHideFlags: 0

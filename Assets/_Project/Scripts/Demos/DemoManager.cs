@@ -12,7 +12,7 @@ namespace CardboardXR.Demos
 {
     // Opens apps as windows in the lobby. The Core scene (rig, AR, hands, gaze) and the lobby stay loaded the
     // whole time, so tracking, placed anchors and the viewer's calibration carry across; each app is a scene
-    // loaded on top, and any number can be open. Their windows open side by side, all facing the same way (WindowRow).
+    // loaded on top, and any number can be open. Their windows open side by side around the user, each facing them (WindowRow).
     //   One app is in use, and gets the pinches. Looking at another's window for 1.5 s (WindowFocus), or a pinch on it,
     // moves on to it. The others stay as they are and only update now and then (Demo.BackgroundSeconds).
     //   Opening an app switches on what it needs in Core (DemoRequirements), and closing the last puts back what was on before.
@@ -21,7 +21,7 @@ namespace CardboardXR.Demos
     // the app library (AppLibrary). Picks are opened one after another, and an error in one is logged and
     // leaves the rest working: either once left every later pick doing nothing. Lives in the Core scene.
     [DefaultExecutionOrder(-130)]
-    public class DemoManager : MonoBehaviour, IPinchHandler, IControllerHandler
+    public class DemoManager : MonoBehaviour, IPinchHandler, IControllerHandler, IControllerGame
     {
         sealed class App
         {
@@ -620,6 +620,14 @@ namespace CardboardXR.Demos
             return false;
         }
 
+        // The game being played, if the app in use is one.
+        IControllerGame Game => m_InUse == null || m_Scanning ? null
+            : (IControllerGame)Array.Find(m_InUse.Demos, demo => demo is IControllerGame { IsPlaying: true });
+
+        public bool IsPlaying => Game != null;
+
+        public void Play(PadButtons buttons, Vector2 left, Vector2 right) => Game?.Play(buttons, left, right);
+
         // An app's window: the first of its panels that shows.
         static RectTransform WindowOf(App app)
         {
@@ -653,13 +661,13 @@ namespace CardboardXR.Demos
 
         RectTransform Menu => m_Core.Settings != null ? m_Core.Settings.MenuShown : null;
 
-        // How wide the menu is as far away as the windows, with the panel under it, or 0 if there is none.
+        // How much of the windows' circle the menu takes up, with the panel under it, or 0 if there is none.
         float MenuWidth()
         {
             if (Menu is not { } menu)
                 return 0f;
             var widest = Mathf.Max(menu.rect.width * menu.lossyScale.x, m_Core.Settings.Panel.rect.width * m_Core.Settings.Panel.lossyScale.x);
-            return widest * M3Theme.k_PanelDistance / M3Theme.k_OverlayDistance;
+            return WindowRow.OnCircle(new Vector2(widest * M3Theme.k_PanelDistance / M3Theme.k_OverlayDistance, 0f)).x;
         }
 
         // Recentering starts the world over.
@@ -730,7 +738,7 @@ namespace CardboardXR.Demos
                 }
                 var share = Mathf.Clamp01((Time.unscaledTime - slide.Start) / k_SlideSeconds);
                 var eased = Mathf.SmoothStep(0f, 1f, share);
-                slide.Window.SetPositionAndRotation(Vector3.Lerp(slide.From.position, slide.To.position, eased),
+                slide.Window.SetPositionAndRotation(m_Row.Between(slide.From.position, slide.To.position, eased),
                     Quaternion.Slerp(slide.From.rotation, slide.To.rotation, eased));
                 if (share < 1f)
                     continue;
@@ -826,7 +834,7 @@ namespace CardboardXR.Demos
                 grab.Keep();
         }
 
-        // Puts a window beside the others, all parallel, ahead of where the user faces or faced as they opened them, and beside the
+        // Puts a window beside the others, on a circle around the user, ahead of where the user faces or faced as they opened them, and beside the
         // menu if that's open.
         public void PlaceWindow(RectTransform window)
         {
@@ -855,8 +863,9 @@ namespace CardboardXR.Demos
                 Stability.Report(StabilityEvent.ScreenMoved, movedBy, $"{window.name} put in the row");
         }
 
+        // As the row has it (WindowRow.OnCircle).
         static Vector2 Size(RectTransform window) =>
-            window.rect.size * (window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Meters(1f) : window.lossyScale.x);
+            WindowRow.OnCircle(window.rect.size * (window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Meters(1f) : window.lossyScale.x));
 
         // Puts an app's window in front again, unless it's in view already.
         public void BringBack(Demo demo)

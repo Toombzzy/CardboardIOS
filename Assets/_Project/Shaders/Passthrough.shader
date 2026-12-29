@@ -154,6 +154,18 @@ Shader "CardboardXR/Passthrough"
                 return output;
             }
 
+            // The camera's image, averaged over what a pixel of the screen covers. It has about twice the screen's detail, and one
+            // sample a pixel skipped half of it: fine detail shimmered as the head moved, and a dark room's grain showed in full.
+            half3 CameraImage(float2 uv)
+            {
+                float2 x = ddx(uv), y = ddy(uv);
+                half3 sum = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.125 * x + 0.375 * y, 0).rgb;
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.125 * x - 0.375 * y, 0).rgb;
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.375 * x - 0.125 * y, 0).rgb;
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.375 * x + 0.125 * y, 0).rgb;
+                return sum * 0.25;
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 inside = min(input.uv, 1.0 - input.uv);
@@ -171,6 +183,8 @@ Shader "CardboardXR/Passthrough"
                     half4 seen = SAMPLE_TEXTURE2D_LOD(_Memory, sampler_Memory, there, 0);
                     return half4(seen.rgb + around * (1.0 - seen.a), alpha);
                 }
+                // Before anything is cut, as it goes by the pixels beside this one.
+                half3 image = CameraImage(input.uv);
                 if (_RealDepth > 0.5)
                 {
                     // How it changes over the image, from how both do over the screen: it's the same all over a triangle.
@@ -185,7 +199,7 @@ Shader "CardboardXR/Passthrough"
                     if (isStep && shown * STRETCH < whole)
                         discard;
                 }
-                return half4(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb, alpha);
+                return half4(image, alpha);
             }
             ENDHLSL
         }

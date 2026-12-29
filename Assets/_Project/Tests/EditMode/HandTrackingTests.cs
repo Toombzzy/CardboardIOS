@@ -138,6 +138,40 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void ADarkImageIsBrightenedAndALitOneIsLeftAlone()
+        {
+            const int size = 8;
+            var region = new HandRegion { center = new Vector2(4f, 4f), size = size };
+            var output = new float[size * size * 3];
+            foreach (var (level, expected) in new[] { (10, 0.45f), (2, 2f * 12f / 255f), (0, 0f), (150, 150f / 255f) })
+            {
+                var pixels = new byte[size * size * 4];
+                for (var i = 0; i < pixels.Length; i++)
+                    pixels[i] = (byte)level;
+                using var image = new NativeArray<byte>(pixels, Allocator.TempJob);
+                var gain = ImageSampler.SampleRegion(image, size, size, region, size, output);
+                Assert.AreEqual(expected, output[(3 * size + 3) * 3], 0.01f, $"level {level}");
+                Assert.GreaterOrEqual(gain, 1f);
+            }
+        }
+
+        [Test]
+        public void ShrinkingTheImageAveragesTheNoiseAway()
+        {
+            const int size = 12;
+            var pixels = new byte[size * size * 4];
+            for (var i = 0; i < size * size; i++)
+                pixels[i * 4] = (byte)((i / size + i) % 2 == 0 ? 120 : 200);
+            using var image = new NativeArray<byte>(pixels, Allocator.TempJob);
+            var output = new float[4 * 4 * 3];
+
+            ImageSampler.SampleLetterbox(image, size, size, Letterbox.Fit(size, size, 4), output);
+
+            for (var i = 0; i < 16; i++)
+                Assert.AreEqual(160f / 255f, output[i * 3], 0.03f);
+        }
+
+        [Test]
         public void LetterboxSampling_PadsAboveAndBelow()
         {
             var pixels = new byte[4 * 2 * 4];

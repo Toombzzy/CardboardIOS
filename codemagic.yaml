@@ -29,6 +29,13 @@ workflows:
             -configuration Release -sdk iphoneos -archivePath build/CardboardXR.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             archive > xcode.log 2>&1 || { grep -m 20 "error" xcode.log; tail -40 xcode.log; exit 1; }
+      - name: Add Mario 64
+        script: |
+          # Only here: the workflows on GitHub publish what they make, and the game has no license for that.
+          # The app works without it, and says so in Mario's window, so a problem here doesn't stop the rest.
+          python3 Native/Mario64/build.py --app build/CardboardXR.xcarchive/Products/Applications/*.app > mario.log 2>&1 \
+            || echo "MARIO 64 IS NOT IN THIS APP. Why is in mario.log:"
+          tail -40 mario.log
       - name: Package the ipa
         script: |
           set -e
@@ -40,3 +47,4 @@ workflows:
     artifacts:
       - CardboardXR.ipa
       - xcode.log
+      - mario.log

@@ -85,8 +85,9 @@ namespace CardboardXR.Stereo
         [SerializeField] Renderer m_Screen;
         [Tooltip("The panel's toggle, shown selected while passthrough is on.")]
         [SerializeField] M3Button m_Toggle;
+        // 1440 is all of the iPhone's image (CameraFormat). It was once halved to 720, which looked soft and grainy.
         [Tooltip("Height of the passthrough texture in pixels; its width follows the camera image's shape.")]
-        [SerializeField] int m_TextureHeight = 1080;
+        [SerializeField] int m_TextureHeight = 1440;
         [Tooltip("Optional: shows what the camera saw earlier around the live image.")]
         [SerializeField] RoomMemory m_Memory;
         [Tooltip("Makes the room behind near things (CardboardXR/PassthroughFill).")]

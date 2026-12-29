@@ -231,12 +231,10 @@ namespace CardboardXR.Stereo
 
         // Speed: what costs heat and battery.
         public static readonly VisionSetting Sharpness = Percent(VisionPage.Speed, "sharpness", "Sharpness",
-            "The picture's detail. Higher makes the phone hotter", 50f, 150f, 10f, 100f, "renderScale");
+            "The picture's detail. Higher makes the phone hotter", 50f, 150f, 10f, 130f, "renderScale");
         public static readonly VisionSetting Smoothing = Choice(VisionPage.Speed, "smoothing", "Smooth edges",
             "Softens jagged edges. Higher makes the phone hotter", new[] { 1f, 2f, 4f, 8f }, 2f,
             v => v < 1.5f ? "Off" : Number(v, "0") + "x", "msaa");
-        public static readonly VisionSetting FrameRate = Choice(VisionPage.Speed, "frameRate", "Frame rate",
-            "Higher is smoother, lower keeps the phone cooler", new[] { 30f, 60f, 120f }, 120f, v => Number(v, "0") + " fps", "fps");
         public static readonly VisionSetting HandRate = Choice(VisionPage.Speed, "handRate", "Hand tracking",
             "How often your hand is looked for. Lower keeps the phone cooler", new[] { 0f, 10f, 15f, 20f, 30f }, 0f,
             v => v < 0.5f ? "Fastest" : Number(v, "0") + "/s", "handHz");

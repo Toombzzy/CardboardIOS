@@ -66,9 +66,10 @@ the app from the phone's home screen uses the defaults.
 
 ## iPhone 15 Pro
 
-### 120 fps doesn't hold with hand tracking, or when the phone is hot
+### It runs at 60 fps, as 120 didn't hold with hand tracking or a hot phone
 
-The app renders at 120 fps, in stereo and in 6DoF, but running the hand models needs 7–31 ms of
+The app is held at 60 fps (`StereoRig.k_FrameRate`), and iOS's critical thermal state still lowers that to 30. What follows was measured
+when it aimed for 120. It rendered at 120 fps, in stereo and in 6DoF, but running the hand models needs 7–31 ms of
 main-thread time a frame, more than the 8.3 ms a 120 Hz frame allows, so with a hand in view it
 runs at 52–103 fps. Heat matters too: Unity's iOS player lowers the frame rate by itself when
 the thermal state gets serious or critical, to 60 and 30 fps as this project sets it. From a
@@ -78,6 +79,11 @@ change, and say when a run didn't start cold.
 
 These numbers are from before the landmark model moved to the Neural Engine, which hasn't been measured on the phone
 yet: compare the `[Hands] Landmarker on the Neural Engine` and `[Frames]` log lines with a run with `handCpu 1`.
+
+### Mario 64 can't be started twice
+
+The game keeps its state for as long as the app is open, so closing its window only pauses it. If it ever
+stops with an error, the whole app has to be closed and opened again. Playing online and rumble are left out.
 
 ## Pixel 9 Pro
 

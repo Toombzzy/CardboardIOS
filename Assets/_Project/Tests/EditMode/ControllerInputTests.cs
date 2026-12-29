@@ -39,6 +39,20 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void MinusIsATapOrAHoldButNeverBoth()
+        {
+            var minus = new HeldButton();
+            Assert.AreEqual(HeldButton.Press.None, minus.Update(false, 0f));
+            Assert.AreEqual(HeldButton.Press.None, minus.Update(true, 1f));
+            Assert.AreEqual(HeldButton.Press.Tap, minus.Update(false, 1.2f));
+            Assert.AreEqual(HeldButton.Press.None, minus.Update(false, 1.3f));
+            Assert.AreEqual(HeldButton.Press.None, minus.Update(true, 2f));
+            Assert.AreEqual(HeldButton.Press.Hold, minus.Update(true, 2f + HeldButton.k_HoldSeconds + 0.01f));
+            Assert.AreEqual(HeldButton.Press.None, minus.Update(true, 4f), "told once");
+            Assert.AreEqual(HeldButton.Press.None, minus.Update(false, 4.1f), "not a tap as well");
+        }
+
+        [Test]
         public void TheMenuSaysWhatsConnectedAndPressed()
         {
             var pad = new Pad { Name = "Joy-Con (R)", Battery = 0.654f, Charging = true, Buttons = PadButtons.A | PadButtons.Plus, RightStick = Vector2.up };

@@ -14,6 +14,9 @@ namespace CardboardXR.Hands
         const float k_MinShare = 0.5f;
         const float k_MaxShare = 0.85f;
 
+        // The hand can seem this many times larger or smaller when it's found again.
+        const float k_SameSize = 1.8f;
+
         float m_SeenAt;
         bool m_LookedClosely;
 
@@ -29,6 +32,11 @@ namespace CardboardXR.Hands
 
         // Whether a hand was seen recently enough to look for it without waiting between searches.
         public bool IsActive(float now) => LastRegion.HasValue && now - m_SeenAt <= k_Seconds;
+
+        // Whether a hand found here is the one that was just lost, rather than a new one: near where it was, and about its size.
+        public bool IsBack(HandRegion region, float now) => IsActive(now) &&
+            Vector2.Distance(region.center, LastRegion.Value.center) <= LastRegion.Value.size &&
+            region.size >= LastRegion.Value.size / k_SameSize && region.size <= LastRegion.Value.size * k_SameSize;
 
         // The part of the image the next search looks at.
         public Letterbox NextSearch(float now, int width, int height, int inputSize)

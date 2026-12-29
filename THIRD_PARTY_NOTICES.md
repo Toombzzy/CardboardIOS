@@ -78,3 +78,10 @@ labels of HaGRIDv2 (https://github.com/hukenovs/hagrid), by Anton Nuzhdin, Alexa
 photos are included. The dataset is under a variant of the Creative Commons Attribution-ShareAlike 4.0 licence
 (https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf), provided as is and without warranties. The numbers in that file are
 an adaptation of it, changed by training, and are offered under the same licence. The rest of the app isn't.
+
+## Mario 64
+
+Not included. `Native/Mario64/build.py` downloads https://github.com/LeoManrique/sm64coopdx-ios (a port of sm64coopdx) at a
+fixed commit and compiles it into an app built with it. It comes with no license for the game's code, which is Nintendo's
+design, so an app with it in isn't for passing on. The game's pictures, sounds and levels are read on the phone from the
+player's own ROM. `Native/Mario64` itself is this project's.

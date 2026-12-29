@@ -146,7 +146,7 @@ namespace CardboardXR.Stereo
         void OnEnable()
         {
             VisionSettings.Changed += OnSettingChanged;
-            var frameRate = ApplyFrameRate();
+            ApplyFrameRate();
             ReadQuality();
             m_Mono = LaunchOptions.GetInt("mono", m_Mono ? 1 : 0) != 0;
             // Measured on an iPhone 15 Pro: allowing a second queued frame changed nothing, so keep the
@@ -163,7 +163,7 @@ namespace CardboardXR.Stereo
             Screen.autorotateToLandscapeRight = false;
             Screen.autorotateToLandscapeLeft = true;
             Screen.orientation = ScreenOrientation.LandscapeLeft;
-            Debug.Log($"[Stereo] Target {frameRate} fps, max queued frames {QualitySettings.maxQueuedFrames}, " +
+            Debug.Log($"[Stereo] Target {k_FrameRate} fps, max queued frames {QualitySettings.maxQueuedFrames}, " +
                       $"render scale {m_RenderScale:F2}, MSAA {m_Msaa}x, {(m_Mono ? "mono" : "stereo")}");
             Rebuild();
         }
@@ -180,13 +180,15 @@ namespace CardboardXR.Stereo
                 Rebuild();
         }
 
-        static int ApplyFrameRate()
+        // Always this, however fast the display is: it's the camera's own rate, so the room and what's drawn over it move together, the
+        // hand models fit in a frame, and the phone stays cooler than at 120.
+        public const int k_FrameRate = 60;
+
+        static void ApplyFrameRate()
         {
-            var frameRate = Mathf.RoundToInt(VisionSettings.FrameRate.Value);
-            Application.targetFrameRate = frameRate;
+            Application.targetFrameRate = k_FrameRate;
             // The frame-rate target doesn't switch the panel's refresh rate by itself.
-            DisplayRefreshRate.Request(frameRate);
-            return frameRate;
+            DisplayRefreshRate.Request(k_FrameRate);
         }
 
         // Both cost fill rate and bandwidth, which is heat. They're launch options too (renderScale,
@@ -201,11 +203,7 @@ namespace CardboardXR.Stereo
 
         void OnSettingChanged(VisionSetting setting)
         {
-            if (setting == VisionSettings.FrameRate)
-            {
-                ApplyFrameRate();
-            }
-            else if (setting == VisionSettings.Sharpness || setting == VisionSettings.Smoothing)
+            if (setting == VisionSettings.Sharpness || setting == VisionSettings.Smoothing)
             {
                 ReadQuality();
                 m_RebuildNeeded = true;

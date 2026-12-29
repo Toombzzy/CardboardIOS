@@ -79,3 +79,7 @@ crashlytics-build.properties
 # Copies of LICENSE and THIRD_PARTY_NOTICES.md that every build makes for the app's Licenses page (LicenseFiles.cs)
 /[Aa]ssets/_Project/UI/Resources/Licenses/
 /[Aa]ssets/_Project/UI/Resources/Licenses.meta
+
+# Mario 64: nobody's copy of the game ever goes in the repository, nor the port that Native/Mario64/build.py downloads
+*.[zZnNvV]64
+/build/

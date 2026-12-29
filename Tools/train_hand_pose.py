@@ -1,7 +1,8 @@
 """Trains the hand pose recogniser (HandPose.cs) and writes its weights (HandPoseWeights.cs).
 
 It learns from HaGRIDv2, over a million photos of labelled hands, by the 21 landmarks MediaPipe found in each photo: the same
-that the app has for the hand it tracks, so the photos themselves aren't needed. Get annotations.zip (719 MB), from "annotations" in
+that the app has for the hand it tracks, so the photos themselves aren't needed. Those are of other people's hands, so it also learns
+from made-up ones seen from their owner's eyes (owner_hands.py). Get annotations.zip (719 MB), from "annotations" in
 https://github.com/hukenovs/hagrid, then, with numpy installed:
 
     python Tools/train_hand_pose.py annotations.zip
@@ -11,6 +12,7 @@ The weights are under the dataset's licence (THIRD_PARTY_NOTICES.md).
 import base64, json, os, sys, time, zipfile
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
+import owner_hands
 
 POSES = ["Other", "OpenPalm", "OpenPinch", "ClosedPinch", "Thumb"]
 OF = {"palm": 1, "stop": 1, "stop_inverted": 1, "ok": 2, "grip": 3, "like": 4, "dislike": 4}
@@ -18,7 +20,10 @@ OF = {"palm": 1, "stop": 1, "stop_inverted": 1, "ok": 2, "grip": 3, "like": 4, "
 SKIP = {"holy", "timeout", "hand_heart", "hand_heart2"}
 PALM = [0, 5, 9, 13, 17]
 SIZES = [42, 64, 32, 5]
-SECONDS = 75
+SECONDS = 90
+# How many made-up hands, and how many of them go with each step's photos.
+OWN = 400_000
+OWN_SHARE = 640
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Assets/_Project/Scripts/Hands/HandPoseWeights.cs")
 
 
@@ -76,6 +81,8 @@ def forward(net, x):
 
 
 def train(p, y, rng):
+    own, own_y = owner_hands.hands(OWN, rng)
+    own = normal(own).astype(np.float32)
     net = [[rng.normal(0, np.sqrt(2 / a), (a, b)).astype(np.float32), np.zeros(b, np.float32)] for a, b in zip(SIZES, SIZES[1:])]
     m = [[np.zeros_like(v) for v in layer] for layer in net]
     v2 = [[np.zeros_like(v) for v in layer] for layer in net]
@@ -84,7 +91,9 @@ def train(p, y, rng):
     begun, step = time.time(), 0
     while (done := (time.time() - begun) / SECONDS) < 1:
         pick = np.concatenate([rng.choice(b, k) for b, k in zip(by, share)])
-        x, t = vary(p[pick], rng).reshape(len(pick), -1), y[pick]
+        mine = rng.integers(0, len(own), OWN_SHARE)
+        x = np.concatenate([vary(p[pick], rng), own[mine] * np.stack([rng.choice([-1, 1], OWN_SHARE), np.ones(OWN_SHARE)], 1)[:, None].astype(np.float32)])
+        x, t = x.reshape(len(x), -1), np.concatenate([y[pick], own_y[mine]])
         out, seen = forward(net, x)
         g = out.copy()
         g[np.arange(len(t)), t] -= 1
@@ -127,7 +136,7 @@ def write(net, p):
     with open(OUT, "w", newline="\n") as f:
         f.write(f"""namespace CardboardXR.Hands
 {{
-    // Made by Tools/train_hand_pose.py from HaGRIDv2 (https://github.com/hukenovs/hagrid). Unlike the rest of the app, these numbers
+    // Made by Tools/train_hand_pose.py from HaGRIDv2 (https://github.com/hukenovs/hagrid) and made-up hands. Unlike the rest of the app, these numbers
     // are under that dataset's licence, a variant of CC BY-SA 4.0: see THIRD_PARTY_NOTICES.md.
     public static class HandPoseWeights
     {{
@@ -168,6 +177,8 @@ def main():
     p, y, labels = ready["test"]
     report(net, p, y, labels, "People it never saw")
     report(net, vary(p, rng, 0.5), y, labels, "The same, seen from other sides")
+    own, own_y = owner_hands.hands(40_000, rng)
+    report(net, normal(own), own_y, own_y.astype(str), "Made-up hands from their owner's eyes")
     sure = forward(net, p.reshape(len(p), -1))[0]
     write(net, [p[np.flatnonzero((y == c) & (sure[:, c] > 0.9))[0]] for c in range(5)])
 

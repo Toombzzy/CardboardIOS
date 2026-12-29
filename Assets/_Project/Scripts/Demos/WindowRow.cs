@@ -4,9 +4,11 @@ using UnityEngine;
 
 namespace CardboardXR.Demos
 {
-    // Where apps' windows open: side by side in a flat row ahead of where the user was facing, so they're all parallel. The
-    // first is in the middle and each new one goes in the free spot nearest to it: to either side, and then above and below, as the
-    // far ends of a long row are seen too much from the side to read.
+    // Where apps' windows open: side by side on a circle around the user, upright, level with each other and each turned to face
+    // them, so none is seen from the side and their edges don't run off in perspective. The first is ahead of where the user was
+    // facing and each new one goes in the free spot nearest to it: around to either side, and then above and below.
+    //   Places here are along the circle and up from its middle, in meters, and a window's width is what it takes up of the
+    // circle (OnCircle).
     //   While the app library or settings menu shows in the middle, windows go to either side of it, and once it closes they come
     // together where it was (Arrange).
     public sealed class WindowRow
@@ -14,8 +16,13 @@ namespace CardboardXR.Demos
         // Between windows side by side, and over each other, where there's the circle too (WindowBadge); in meters.
         public const float k_Gap = 0.08f;
         public const float k_GapAbove = 0.14f;
-        const float k_UpCost = 1.6f;
-        // A window this far in front of or behind the row isn't in its way, in meters.
+        // Turning the head or body is easier than looking up or down.
+        const float k_UpCost = 2.4f;
+        // No window opens with an edge farther around than this, some 135 degrees: past it they'd meet behind the user.
+        public const float k_Reach = 4.1f;
+        // From the user to the windows, level.
+        static readonly float k_Radius = M3Theme.k_PanelDistance * Mathf.Cos(M3Theme.k_PanelPitch * Mathf.Deg2Rad);
+        // A window this much nearer or farther than the circle isn't in its way, in meters.
         const float k_Depth = 0.6f;
         // The row is made anew where the user is once they've turned or walked this far from it, in degrees and meters.
         const float k_Turned = 55f;
@@ -53,19 +60,37 @@ namespace CardboardXR.Demos
 
         Quaternion Turn => Quaternion.Euler(0f, m_Yaw, 0f);
 
-        Vector3 Middle => m_Head + Turn * Quaternion.Euler(-M3Theme.k_PanelPitch, 0f, 0f) * Vector3.forward * M3Theme.k_PanelDistance;
+        // The height of the windows' middles.
+        float Level => m_Head.y + M3Theme.k_PanelDistance * Mathf.Sin(M3Theme.k_PanelPitch * Mathf.Deg2Rad);
 
-        // Where a place is in the row: across and up from its middle. False if it's well in front of or behind it.
+        // A window this size, in meters, by how much of the circle it takes up: flat, it touches the circle at its middle.
+        public static Vector2 OnCircle(Vector2 size) => new(2f * k_Radius * Mathf.Atan(size.x / 2f / k_Radius), size.y);
+
+        // Where a place is in the row: around and up from its middle. False if it's well inside or outside the circle.
         public bool TryInRow(Vector3 place, out Vector2 at)
         {
-            var from = Quaternion.Inverse(Turn) * (place - Middle);
-            at = from;
-            return m_IsMade && Mathf.Abs(from.z) < k_Depth;
+            var from = Quaternion.Inverse(Turn) * (place - m_Head);
+            at = new Vector2(Mathf.Atan2(from.x, from.z) * k_Radius, place.y - Level);
+            return m_IsMade && Mathf.Abs(new Vector2(from.x, from.z).magnitude - k_Radius) < k_Depth;
         }
 
-        public Pose InWorld(Vector2 at) => new(Middle + Turn * at, Turn);
+        public Pose InWorld(Vector2 at)
+        {
+            var turn = Quaternion.Euler(0f, m_Yaw + at.x / k_Radius * Mathf.Rad2Deg, 0f);
+            var place = m_Head + turn * Vector3.forward * k_Radius;
+            place.y = Level + at.y;
+            return new Pose(place, turn);
+        }
 
-        // Where a window of this size goes among the others, given by their middles and sizes, in meters.
+        // Part of the way from one place to another: along the circle if both are on it, as straight across comes nearer the user.
+        public Vector3 Between(Vector3 from, Vector3 to, float share)
+        {
+            if (!TryInRow(from, out var a) || !TryInRow(to, out var b))
+                return Vector3.Lerp(from, to, share);
+            return InWorld(Vector2.Lerp(a, b, share)).position + (from - InWorld(a).position) * (1f - share) + (to - InWorld(b).position) * share;
+        }
+
+        // Where a window of this size goes among the others, given by their middles and sizes, all as OnCircle has them.
         // The middle is kept free for a menu this wide, if there is one.
         public Pose Place(Vector2 size, IEnumerable<(Vector3 middle, Vector2 size)> others, float menuWidth = 0f)
         {
@@ -149,7 +174,7 @@ namespace CardboardXR.Demos
         public static Rect Around(Vector2 middle, Vector2 size) => new(middle - size / 2f, size);
 
         // The nearest to the middle that a window this size fits, beside the others or over or under them; the right of two as
-        // near. Up and down count for more, since the neck and the lenses reach less far that way. Public, for testing.
+        // near. Up and down count for more, since the neck and the lenses reach less far that way, and too far around isn't one. Public, for testing.
         public static Vector2 FreeSpot(Vector2 size, IReadOnlyList<Rect> taken)
         {
             var across = new List<float> { 0f };
@@ -168,7 +193,7 @@ namespace CardboardXR.Demos
                 foreach (var x in across)
                 {
                     var cost = new Vector2(x, y * k_UpCost).magnitude - (x > 0f ? 1e-3f : 0f) - (y > 0f ? 5e-4f : 0f);
-                    if (cost >= least || IsTaken(new Vector2(x, y), size, taken))
+                    if (cost >= least || x != 0f && Mathf.Abs(x) + size.x / 2f > k_Reach || IsTaken(new Vector2(x, y), size, taken))
                         continue;
                     least = cost;
                     best = new Vector2(x, y);
