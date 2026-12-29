@@ -8,7 +8,8 @@
 // its line of sight to the depth measured there, with near things kept whole (DepthAt). Near parts then have to hide far ones, so it does test
 // and write depth, but squeezed into a sliver at the far end, behind everything virtual.
 //   The grid would stretch the image across every step from near to far. It's cut there instead (Frag), and a second copy
-// of it, with _IsFill on, shows the room behind through the cut (PassthroughFill).
+// of it, with _IsFill on, shows the room behind through the cut: at the depth of what's around the near thing (PassthroughFill),
+// what the camera saw there before (RoomMemory). It's drawn after the first and behind all of it, so only where that's cut.
 Shader "CardboardXR/Passthrough"
 {
     Properties
@@ -23,6 +24,8 @@ Shader "CardboardXR/Passthrough"
         [HideInInspector] _DepthTest ("Depth Test", Float) = 8
         [HideInInspector] _FillMap ("Fill", 2D) = "black" {}
         [HideInInspector] _IsFill ("Is Fill", Float) = 0
+        [HideInInspector] _Memory ("Memory", 2D) = "black" {}
+        [HideInInspector] _HasMemory ("Has Memory", Float) = 0
     }
 
     SubShader
@@ -66,10 +69,15 @@ Shader "CardboardXR/Passthrough"
                 float _DepthWrite;
                 float _DepthTest;
                 float _IsFill;
+                float4x4 _CameraToSession;
+                float _HasMemory;
             CBUFFER_END
 
             // The room behind: its color, and one over its depth (PassthroughFill).
             TEXTURE2D(_FillMap);
+            // What the camera has seen in each direction (RoomMemory).
+            TEXTURE2D(_Memory);
+            SAMPLER(sampler_Memory);
 
             // Phone GPUs can't filter a 32-bit depth map, so it's read by the pixel.
             TEXTURE2D_FLOAT(_DepthMap);
@@ -137,9 +145,9 @@ Shader "CardboardXR/Passthrough"
                 if (_RealDepth > 0.5)
                 {
                     #if UNITY_REVERSED_Z
-                    output.positionCS.z *= 1e-4;
+                    output.positionCS.z *= _IsFill > 0.5 ? 1e-6 : 1e-4;
                     #else
-                    output.positionCS.z = output.positionCS.w - (output.positionCS.w - output.positionCS.z) * 1e-4;
+                    output.positionCS.z = output.positionCS.w - (output.positionCS.w - output.positionCS.z) * (_IsFill > 0.5 ? 1e-6 : 1e-4);
                     #endif
                 }
                 output.uv = input.uv;
@@ -151,7 +159,18 @@ Shader "CardboardXR/Passthrough"
                 float2 inside = min(input.uv, 1.0 - input.uv);
                 half alpha = smoothstep(0.0, 0.06, min(inside.x, inside.y));
                 if (_IsFill > 0.5)
-                    return half4(SAMPLE_TEXTURE2D_LOD(_FillMap, sampler_LinearClamp, input.uv, 0).rgb, alpha);
+                {
+                    half3 around = SAMPLE_TEXTURE2D_LOD(_FillMap, sampler_LinearClamp, input.uv, 0).rgb;
+                    if (_HasMemory < 0.5)
+                        return half4(around, alpha);
+                    // The direction the camera sees this place in, by which it's remembered. As in RoomMemory.shader.
+                    float3 ray = float3(_DepthFrustum.xy + (input.uv - 0.5) * _DepthFrustum.zw, 1.0);
+                    float3 direction = normalize(mul((float3x3)_CameraToSession, ray));
+                    float2 there = float2(atan2(direction.x, direction.z) / (2.0 * PI) + 0.5,
+                                          asin(clamp(direction.y, -1.0, 1.0)) / PI + 0.5);
+                    half4 seen = SAMPLE_TEXTURE2D_LOD(_Memory, sampler_Memory, there, 0);
+                    return half4(seen.rgb + around * (1.0 - seen.a), alpha);
+                }
                 if (_RealDepth > 0.5)
                 {
                     // How it changes over the image, from how both do over the screen: it's the same all over a triangle.

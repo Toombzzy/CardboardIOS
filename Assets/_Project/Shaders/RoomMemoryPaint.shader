@@ -1,6 +1,9 @@
 // Paints a camera image into RoomMemory's map of directions. Each of the map's pixels is a
 // direction in AR session space; where the camera sees that direction, it takes the image's color,
 // fading out toward the image's edges so repeated paintings leave no seams.
+//   With the image's depth (_HandStep over 0), a hand is left out: whatever is within reach and well in front of what's around
+// it. What was seen behind it before stays. With _Around on, only such places are painted, in the colors around them, for the
+// ones nothing has been seen behind.
 Shader "CardboardXR/RoomMemoryPaint"
 {
     Properties
@@ -34,6 +37,14 @@ Shader "CardboardXR/RoomMemoryPaint"
             float4x4 _SessionToCamera;
             // The image's frustum at unit distance: center x and y, then width and height.
             float4 _Frustum;
+            // From PassthroughFill, over the image: in alpha, one over the depth, of what's there and of the room behind it.
+            TEXTURE2D(_Small);
+            TEXTURE2D(_Behind);
+            // How much nearer than the room behind a hand is, in one over the depth; 0 without depth.
+            float _HandStep;
+            float _Around;
+            // As near as a hand can be to the camera, about 0.9 m, in one over the depth.
+            #define REACH 1.1
 
             struct Varyings
             {
@@ -71,6 +82,15 @@ Shader "CardboardXR/RoomMemoryPaint"
                 clip(edge);
                 half weight = smoothstep(0.0, 0.12, edge);
                 half3 color = SAMPLE_TEXTURE2D_LOD(_CameraImage, sampler_CameraImage, imageUv, 0).rgb;
+                if (_HandStep > 0.0)
+                {
+                    float4 behind = SAMPLE_TEXTURE2D_LOD(_Behind, sampler_LinearClamp, imageUv, 0);
+                    float nearness = SAMPLE_TEXTURE2D_LOD(_Small, sampler_PointClamp, imageUv, 0).a;
+                    bool isHand = nearness > REACH && nearness - behind.a > _HandStep;
+                    clip(isHand == (_Around > 0.5) ? 1.0 : -1.0);
+                    if (_Around > 0.5)
+                        color = behind.rgb;
+                }
                 return half4(color * weight, weight);
             }
             ENDHLSL

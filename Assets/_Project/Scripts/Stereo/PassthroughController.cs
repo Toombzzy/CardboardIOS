@@ -18,7 +18,8 @@ namespace CardboardXR.Stereo
     // lens only, so a wider lens isn't an option. Where the phone measures depth (LiDAR) and the Real room depth setting is on, the image is
     // drawn on a grid pushed out to the depth measured in each place, and the eyes stay apart, so the
     // room, the user's hand and virtual things all have their true depth. Where an eye sees past a near thing to what the
-    // camera didn't see, the colors around it fill the gap (CardboardXR/PassthroughFill). What follows about a flat image
+    // camera doesn't see, what it saw there before fills the gap (RoomMemory), or else the colors around it
+    // (CardboardXR/PassthroughFill), which alone looked like a blurred shadow of the hand. What follows about a flat image
     // is for phones without it. Passthrough needs 6DoF, since ARCore must run, and hides the virtual environment (every
     // VirtualEnvironment, in whichever scene).
     // Switching to 3DoF turns it off until 6DoF is back. The "passthrough" launch option (1) starts
@@ -51,6 +52,13 @@ namespace CardboardXR.Stereo
         static readonly int k_UnknownId = Shader.PropertyToID("_Unknown");
         static readonly int k_FillMapId = Shader.PropertyToID("_FillMap");
         static readonly int k_IsFillId = Shader.PropertyToID("_IsFill");
+        static readonly int k_MemoryId = Shader.PropertyToID("_Memory");
+        static readonly int k_HasMemoryId = Shader.PropertyToID("_HasMemory");
+        static readonly int k_CameraToSessionId = Shader.PropertyToID("_CameraToSession");
+        // How much nearer than the room behind it something within reach has to be to count as a hand and not be
+        // remembered, in one over the depth: with a hand tracked, and without, when it may be furniture.
+        const float k_HandStep = 0.4f;
+        const float k_LikelyHandStep = 1f;
         // The room behind near things, in pixels. It's blurred, so it needs no more.
         const int k_FillWidth = 192;
         const int k_FillHeight = 144;
@@ -339,7 +347,7 @@ namespace CardboardXR.Stereo
             wrapMode = TextureWrapMode.Clamp,
         };
 
-        // A second copy of the screen, drawn before it, that shows the room behind.
+        // A second copy of the screen, drawn after it, that shows the room behind through its cuts.
         void ShowBehind(bool shown)
         {
             if (m_Behind == null && shown && m_FillMaterial != null)
@@ -350,13 +358,12 @@ namespace CardboardXR.Stereo
                 m_Behind = behind.GetComponent<MeshRenderer>();
                 m_Behind.shadowCastingMode = ShadowCastingMode.Off;
                 m_Behind.receiveShadows = false;
-                // Between the remembered room and the screen itself.
-                m_Screen.material.renderQueue = (int)RenderQueue.Background + 1;
-                m_BehindMaterial = new Material(m_Screen.material) { name = "Passthrough Behind", renderQueue = (int)RenderQueue.Background };
+                // After the screen, whose depth keeps it to the cuts.
+                m_BehindMaterial = new Material(m_Screen.material) { name = "Passthrough Behind", renderQueue = (int)RenderQueue.Background + 1 };
                 m_BehindMaterial.SetFloat(k_IsFillId, 1f);
                 m_BehindMaterial.SetFloat(k_RealDepthId, 1f);
                 m_BehindMaterial.SetFloat(k_ZWriteId, 0f);
-                m_BehindMaterial.SetFloat(k_ZTestId, (float)CompareFunction.Always);
+                m_BehindMaterial.SetFloat(k_ZTestId, (float)CompareFunction.LessEqual);
                 m_Behind.sharedMaterial = m_BehindMaterial;
             }
             if (m_Behind != null)
@@ -371,6 +378,10 @@ namespace CardboardXR.Stereo
                 return;
             PlaceImage(m_BehindMaterial, center, size, distance, spread);
             m_BehindMaterial.SetTexture(k_FillMapId, m_Fill);
+            var memory = m_Memory != null ? m_Memory.Map : null;
+            m_BehindMaterial.SetFloat(k_HasMemoryId, memory != null ? 1f : 0f);
+            m_BehindMaterial.SetTexture(k_MemoryId, memory);
+            m_BehindMaterial.SetMatrix(k_CameraToSessionId, Matrix4x4.Rotate(m_ArCamera.transform.localRotation));
         }
 
         static void PlaceImage(Material material, Vector2 center, Vector2 size, float distance, float spread)
@@ -654,9 +665,17 @@ namespace CardboardXR.Stereo
             screen.localScale = Vector3.one;
 
             // Here rather than as the image arrives, when the AR camera may not have its pose yet.
-            // A focus means a hand is in the image.
-            if (m_NewImage && m_Memory != null && VisionSettings.FillEdges.On)
-                m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, m_FocusDistance.HasValue);
+            // A focus means a hand is in the image. The room behind near things comes from the memory too, so with
+            // measured depth it's kept even when it isn't shown around the image.
+            if (m_NewImage && m_Memory != null && (VisionSettings.FillEdges.On || m_RealDepth))
+            {
+                var hasHand = m_FocusDistance.HasValue;
+                if (m_RealDepth)
+                    m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, false,
+                        m_Small, m_Fill, hasHand ? k_HandStep : k_LikelyHandStep);
+                else
+                    m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, hasHand);
+            }
             m_NewImage = false;
         }
     }

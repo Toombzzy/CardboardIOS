@@ -1,6 +1,7 @@
 // The room behind whatever is near in the camera's picture, for the passthrough screen to show where the eyes see past a
-// near thing's edge and the camera didn't (PassthroughController.TakeDepth). Nothing knows what's really there, so it's the
-// colors around the thing, spread in behind it: soft, and never the thing's own.
+// near thing's edge and the camera didn't (PassthroughController.TakeDepth). It gives how far away that is, and a color for
+// where the camera never saw what's there (RoomMemory has it otherwise): the colors around the thing, spread in behind it, soft,
+// and never the thing's own. A hand is told from the room by it too (RoomMemoryPaint).
 //   Shrink makes a small copy of the picture with, in alpha, one over the depth (0 without any). Spread then gives each
 // place the average of those around it, by far the most of it from the farthest, in color and in depth.
 Shader "CardboardXR/PassthroughFill"
