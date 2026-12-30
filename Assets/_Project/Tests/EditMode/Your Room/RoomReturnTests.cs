@@ -33,6 +33,21 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void OnlyWhatIsFarOffMovesInPlainSight()
+        {
+            Assert.IsFalse(HeadPoseFusion.GoesAtOnce(0.12f, 3f));
+            Assert.IsTrue(HeadPoseFusion.GoesAtOnce(0.6f, 0f));
+            Assert.IsTrue(HeadPoseFusion.GoesAtOnce(0f, -25f));
+        }
+
+        [Test]
+        public void WalkingAwayForgetsWhatWasSeen()
+        {
+            Assert.IsFalse(RoomMemory.IsElsewhere(Vector3.one, Vector3.one + Vector3.right * 0.05f));
+            Assert.IsTrue(RoomMemory.IsElsewhere(Vector3.one, Vector3.one + Vector3.back * 0.2f));
+        }
+
+        [Test]
         public void WhatAJumpLeftIsPutRightInFullHeadingToo()
         {
             var right = new Pose(new Vector3(0.5f, 0.1f, 1f), Quaternion.Euler(0f, 70f, 0f));

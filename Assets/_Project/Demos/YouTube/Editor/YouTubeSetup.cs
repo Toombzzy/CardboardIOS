@@ -66,7 +66,7 @@ namespace ProjectBootstrap
             var plist = new PlistDocument();
             plist.ReadFromFile(plistPath);
             plist.root.SetString("NSMicrophoneUsageDescription", "The microphone hears what you say when you search YouTube by voice.");
-            plist.root.SetString("NSSpeechRecognitionUsageDescription", "Speech recognition turns what you say into a YouTube search.");
+            plist.root.SetString("NSSpeechRecognitionUsageDescription", "Speech recognition turns what you say into a search.");
             plist.WriteToFile(plistPath);
             Debug.Log("[YouTube] WebKit, Speech and AVFoundation linked; microphone and speech recognition explained");
         }

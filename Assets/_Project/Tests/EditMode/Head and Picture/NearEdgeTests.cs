@@ -324,6 +324,44 @@ namespace CardboardXR.Stereo.Tests
             Assert.Less(most, 60);
         }
 
+        // Around the live picture there's only its own edge, blurred and fading, and nothing from before.
+        [Test]
+        public void AroundThePictureAreItsOwnColors()
+        {
+            See(40f, 0f);
+            See(0f, 0f);
+            m_Memory.Show(true, false);
+            Assert.IsNull(m_Memory.Behind, "what was seen before it was turned on");
+            m_Memory.ShowLive(m_Layers.Small, Quaternion.identity, k_Frustum);
+            const int wide = 800, high = 600;
+            var target = new RenderTexture(wide, high, 24, RenderTextureFormat.ARGB32);
+            var surround = m_Memory.GetComponent<MeshRenderer>();
+            using var commands = new CommandBuffer();
+            commands.SetRenderTarget(target);
+            commands.ClearRenderTarget(true, true, Color.magenta);
+            commands.SetViewProjectionMatrices(Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Translate(-m_Eyes),
+                Matrix4x4.Frustum(-0.06f, 0.06f, -0.045f, 0.045f, 0.05f, 100f));
+            commands.DrawMesh(m_Memory.GetComponent<MeshFilter>().sharedMesh, Matrix4x4.Scale(Vector3.one * 6f), surround.sharedMaterial, 0, 0);
+            foreach (var layer in new[] { m_Farther, m_Screen })
+                commands.DrawMesh(m_Grid, Matrix4x4.identity, layer, 0, 0);
+            Graphics.ExecuteCommandBuffer(commands);
+            var before = RenderTexture.active;
+            RenderTexture.active = target;
+            var read = Made(new Texture2D(wide, high, TextureFormat.RGBA32, false));
+            read.ReadPixels(new Rect(0, 0, wide, high), 0, 0);
+            RenderTexture.active = before;
+            target.Release();
+            Object.DestroyImmediate(target);
+            if (System.Environment.GetEnvironmentVariable("CARDBOARD_SHOTS") is { Length: > 0 } folder)
+                File.WriteAllBytes(Path.Combine(folder, "around-live.png"), read.EncodeToPNG());
+            // Tangents of 1.2 across: the picture ends at 0.65.
+            Color At(float x, float y) => read.GetPixel((int)((x / 2.4f + 0.5f) * wide), (int)((y / 1.8f + 0.5f) * high));
+            Color inside = At(0.5f, 0.2f), beside = At(0.72f, 0.2f), far = At(1.15f, 0.2f);
+            TestContext.WriteLine($"Inside {inside}, beside {beside}, far {far}");
+            Assert.Greater(beside.b, 0.35f, "the wall's blue goes on");
+            Assert.Less(far.grayscale, 0.8f * beside.grayscale, "and fades");
+        }
+
         // A hand is taken out of what's behind it: what was seen there shows, and never the hand again, nor less of the things.
         [Test]
         public void AHandIsStillTakenOut()

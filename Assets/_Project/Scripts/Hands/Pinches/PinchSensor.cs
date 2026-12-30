@@ -89,6 +89,9 @@ namespace CardboardXR.Hands
         readonly PinchRule m_Rule = new();
         readonly HandPose m_Pose = new();
         readonly HandTurnGate m_Turn = new();
+        // Whether it's the user's own hand, and has opened, so its pinch counts.
+        readonly HandTrust m_Trust = new();
+        bool m_LoggedTrust;
         readonly HandGrace m_Grace = new();
         HandRegion? m_Region;
         float m_NextSearch;
@@ -101,6 +104,8 @@ namespace CardboardXR.Hands
 
         public bool IsPinched => m_Rule.IsPinched;
         public bool SeesHand => m_Grace.Following;
+        // Whether a pinch of it would click.
+        public bool MayPinch => SeesHand && m_Trust.MayPinch;
 
         // The latest result's landmarks in the camera image, in pixels (x right, y down, upright on the
         // screen), the image's size, and the chance it's a right hand: for which way the palm faces
@@ -143,6 +148,7 @@ namespace CardboardXR.Hands
             if (m_Rule.IsPinched)
                 PinchRouter.End();
             m_Rule.Reset();
+            m_Trust.Reset();
             m_Turn.Reset();
             m_Grace.Reset();
             m_Region = null;
@@ -371,6 +377,16 @@ namespace CardboardXR.Hands
                           Mathf.Max(1f, HandGeometry.PalmSpan(m_ImageLandmarks));
             if (!m_Rule.IsPinched && ratio < closeRatio && m_Pose.Denies(inImage, closeRatio))
                 ratio = closeRatio;
+            // Nor from a foot, somebody else's hand, or one that hasn't opened since it came into view.
+            HandTrust.Read(m_ImageLandmarks, m_Shape, ImageSize, out var tips, out var distance);
+            m_Trust.Add(tips, distance, float.NaN, false, 0f);
+            if (!m_Rule.IsPinched && ratio < closeRatio && !m_Trust.MayPinch)
+            {
+                if (!m_LoggedTrust)
+                    Debug.Log($"[Pinch] Not a pinch: {(m_Trust.IsUsers ? "it hasn't opened since it came into view" : $"about {distance:F2} m away, too far to be the user's hand")}");
+                m_LoggedTrust = true;
+                ratio = closeRatio;
+            }
             var change = m_Rule.Update(true, ratio, closeRatio);
             if (change == PinchRule.Change.Closed)
             {
@@ -410,6 +426,8 @@ namespace CardboardXR.Hands
         {
             m_Region = null;
             m_Turn.Reset();
+            m_Trust.Reset();
+            m_LoggedTrust = false;
             if (m_Rule.Update(false, 0f, PinchGap.CloseRatio) == PinchRule.Change.Opened)
                 PinchRouter.End();
             m_NextSearch = Time.unscaledTime + m_SearchInterval;

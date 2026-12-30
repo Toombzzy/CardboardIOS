@@ -32,6 +32,8 @@ namespace CardboardXR.Demos.Maps
         RectTransform m_Panel;
         RectTransform m_Page;
         RectTransform m_Search;
+        SearchKeyboard m_Keyboard;
+        VoiceSearch m_Voice;
         TMP_Text m_Words;
         TMP_Text m_Hint;
         M3Button m_Paste;
@@ -87,8 +89,10 @@ namespace CardboardXR.Demos.Maps
 
         public override void OnUseChanged(bool inUse)
         {
-            if (!inUse)
-                AskPicture();
+            if (inUse)
+                return;
+            m_Voice?.Stop();
+            AskPicture();
         }
 
         void OnSettingsOpened(bool open)
@@ -135,6 +139,7 @@ namespace CardboardXR.Demos.Maps
         {
             Application.onBeforeRender -= Place;
             core.Settings.OpenChanged -= OnSettingsOpened;
+            m_Voice.Stop();
             MapsNative.Shutdown();
             m_InStreet = false;
         }
@@ -178,6 +183,7 @@ namespace CardboardXR.Demos.Maps
             if (m_Core == null || !m_HasKey)
                 return;
             TakePicture();
+            m_Voice.Update();
             var note = MapsNative.TakeNote();
             if (note.Length > 0)
                 m_Hint.text = note;
@@ -455,6 +461,8 @@ namespace CardboardXR.Demos.Maps
 
         void ShowSearch(bool shown)
         {
+            if (!shown)
+                m_Voice.Stop();
             m_Search.gameObject.SetActive(shown);
             m_Page.gameObject.SetActive(!shown);
         }
@@ -463,6 +471,15 @@ namespace CardboardXR.Demos.Maps
         {
             MapsNative.Search(wanted);
             ShowSearch(false);
+        }
+
+        // Starts listening for a place, or stops.
+        void Speak()
+        {
+            if (!m_HasKey)
+                return;
+            ShowSearch(true);
+            m_Voice.Toggle();
         }
 
         void SwitchKind()
@@ -499,7 +516,10 @@ namespace CardboardXR.Demos.Maps
             last.gameObject.SetActive(false);
 
             m_Search = WorldUi.CreateGroup("Search", m_Panel);
-            SearchKeyboard.InWindow(m_Search, null, "Google Maps").Submitted += Search;
+            m_Keyboard = SearchKeyboard.InWindow(m_Search, Speak, "Google Maps");
+            m_Keyboard.Submitted += Search;
+            m_Voice = new VoiceSearch(m_Keyboard);
+            m_Voice.Heard += Search;
             m_Search.gameObject.SetActive(false);
 
             var bar = WorldUi.Bar("Buttons", m_Panel, k_ToolbarHeight + k_HintHeight);
@@ -511,6 +531,7 @@ namespace CardboardXR.Demos.Maps
                 ("zoom_out", "Farther", () => MapsNative.Zoom(-1)),
                 ("layers", "Satellite", SwitchKind),
                 ("search", "Search", () => ShowSearch(!m_Search.gameObject.activeSelf)),
+                ("mic", "Speak", Speak),
             };
             const float across = WorldUi.k_InnerWidth;
             var width = across / buttons.Length;

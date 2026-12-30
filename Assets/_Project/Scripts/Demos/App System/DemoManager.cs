@@ -13,7 +13,7 @@ namespace CardboardXR.Demos
     // Opens apps as windows in the lobby. The Core scene (rig, AR, hands, gaze) and the lobby stay loaded the
     // whole time, so tracking, placed anchors and the viewer's calibration carry across; each app is a scene
     // loaded on top, and any number can be open. Their windows open side by side around the user, each facing them (WindowRow).
-    //   One app is in use, and gets the pinches. Looking at another's window for 1.5 s (WindowFocus), or a pinch on it,
+    //   One app is in use, and gets the pinches. Looking at another's window for 1.5 s, or a game's for 0.8 (WindowFocus), or a pinch on it,
     // moves on to it. The others go on in the background, and only update now and then (Demo.BackgroundSeconds). At most k_Running run:
     // those used longest ago rest, with a dulled picture of each in its window's place (WindowStill), until they're looked at or pinched like any other.
     //   Opening an app switches on what it needs in Core (DemoRequirements), and closing the last puts back what was on before.
@@ -84,6 +84,9 @@ namespace CardboardXR.Demos
         readonly List<App> m_Apps = new();
         readonly Queue<Func<IEnumerator>> m_Work = new();
         readonly WindowFocus m_Focus = new();
+        // The same for a game that waits while the settings panel is open.
+        readonly WindowFocus m_PastPanel = new();
+        bool m_SawPanel;
         readonly WindowRow m_Row = new();
         readonly List<Slide> m_Slides = new();
         bool m_MenuShown;
@@ -92,6 +95,7 @@ namespace CardboardXR.Demos
         RectTransform m_FullWindow;
         Vector2 m_FullSize;
         float m_FullDegrees;
+        float m_FullShare;
         float m_FullDistance;
         float m_DistanceBeforeFull;
         Pose m_BeforeFull;
@@ -762,8 +766,9 @@ namespace CardboardXR.Demos
             }
             if (m_Alone != null || m_Scanning || SettingsSummoner.IsPanelOpen)
                 m_Focus.Reset();
-            else if (m_Focus.Update(on, m_InUse, Time.unscaledDeltaTime) is App next)
+            else if (m_Focus.Update(on, m_InUse, Time.unscaledDeltaTime, DwellOf(on)) is App next)
                 Use(next);
+            LookPastPanel(on);
             RestOthers();
             HoldOthers();
             Refresh();
@@ -775,6 +780,28 @@ namespace CardboardXR.Demos
                     prefab = demo.ObjectPrefab != null ? demo.ObjectPrefab : prefab;
             }
             m_Core.Placer.ObjectPrefab = prefab;
+        }
+
+        static float DwellOf(App app) => app is { Demos: { Length: > 0 } demos } && demos[0] != null ? demos[0].DwellSeconds : WindowFocus.k_DwellSeconds;
+
+        // Games wait while the settings panel is open, also the one in use. Looking at a game again closes the panel, and it goes on.
+        void LookPastPanel(App on)
+        {
+            var isGame = on is { Demos: { Length: > 0 } demos } && demos[0] is IControllerGame;
+            if (m_Alone != null || m_Scanning || !SettingsSummoner.IsPanelOpen)
+            {
+                m_PastPanel.Reset();
+                m_SawPanel = false;
+                return;
+            }
+            // Not while the panel is only coming up over the game.
+            m_SawPanel |= !isGame;
+            if (!m_SawPanel)
+                return;
+            if (m_PastPanel.Update(isGame ? on : null, null, Time.unscaledDeltaTime, DwellOf(on)) is not App game)
+                return;
+            CloseSettings();
+            Use(game);
         }
 
         // The room's notice goes just over whatever menu shows, not on it.
@@ -1152,8 +1179,12 @@ namespace CardboardXR.Demos
         {
             m_FullSize = WindowBar.SizeWith(m_FullWindow);
             m_FullDegrees = FullAcross(m_Full);
-            SetDistance(m_FullWindow, m_FullDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance), m_FullDegrees));
+            m_FullShare = FullShare(m_Full);
+            SetDistance(m_FullWindow, m_FullDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance), m_FullDegrees) * m_FullShare);
         }
+
+        // Games have a size of their own.
+        static float FullShare(App app) => app.Demos.Length > 0 && app.Demos[0] is IControllerGame ? 1f : VisionSettings.VideoSize.Value / 100f;
 
         static float FullAcross(App app) => app.Demos.Length > 0 ? app.Demos[0].FullAcross : k_FullAcross;
 
@@ -1171,7 +1202,7 @@ namespace CardboardXR.Demos
                 return;
             if (m_FullWindow == null || !M3Fade.IsShown(m_FullWindow.gameObject))
                 LeaveFull();
-            else if (WindowBar.SizeWith(m_FullWindow) != m_FullSize || FullAcross(m_Full) != m_FullDegrees)
+            else if (WindowBar.SizeWith(m_FullWindow) != m_FullSize || FullAcross(m_Full) != m_FullDegrees || FullShare(m_Full) != m_FullShare)
                 Fill();
         }
 

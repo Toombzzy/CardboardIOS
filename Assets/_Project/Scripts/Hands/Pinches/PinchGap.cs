@@ -12,7 +12,7 @@ namespace CardboardXR.Hands
     {
         // A shape that misses the palm in the image by more than this share of the image's width isn't
         // used: HandTracker's 25 pixels of 640.
-        const float k_MaxFitError = 25f / 640f;
+        public const float k_MaxFitError = 25f / 640f;
         // The image's width over the camera's focal length, for its 64 degrees across (SettingsSummoner).
         const float k_FocalLength = 0.8f;
 

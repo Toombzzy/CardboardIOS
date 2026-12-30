@@ -162,8 +162,8 @@ namespace CardboardXR.Stereo
         public static IReadOnlyList<VisionSetting> All => s_All;
 
         // Lenses: what to change when the picture is blurred, doubled or bent.
-        public static readonly VisionSetting FocalLength = Range(VisionPage.Lenses, "focalLength", "Focal length",
-            "Distance from screen to lens. Change it if the world looks too big, too small or bent", 25f, 70f, 0.5f,
+        public static readonly VisionSetting FocalLength = Range(VisionPage.Lenses, "focalLength", "Zoom",
+            "Lower it if everything looks zoomed in, raise it if too small. It's your viewer's lens distance", 25f, 70f, 0.5f,
             () => Viewer.screenToLensDistance * 1000f, Millimeters);
         public static readonly VisionSetting LensSpacing = Range(VisionPage.Lenses, "lensSpacing", "Lens spacing",
             "Distance between the lens centers. Change it if you see double", 50f, 75f, 0.5f,
@@ -201,7 +201,9 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting EdgeFade = Percent(VisionPage.Edges, "edgeFade", "Edge fade",
             "Darkens the edges softly, which can ease motion sickness. Viewer view only", 0f, 100f, 10f, 0f);
         public static readonly VisionSetting FillEdges = Toggle(VisionPage.Edges, "fillEdges", "Fill in the room",
-            "Shows what the camera saw earlier around its live picture", true);
+            "Shows what the camera saw earlier around its live picture. Off, everything you see is live", false);
+        public static readonly VisionSetting VideoSize = Percent(VisionPage.Edges, "videoSize", "Full screen size",
+            "How large videos and windows are full screen, and videos all around you", 60f, 150f, 5f, 100f);
 
         // Picture. The first four are drawn with the lens correction, so the phone view doesn't have them.
         public static readonly VisionSetting Brightness = Percent(VisionPage.Picture, "brightness", "Brightness",
@@ -323,7 +325,7 @@ namespace CardboardXR.Stereo
         // Whether a setting changes how the picture meets the lenses, so the eyes have to be made again.
         public static bool IsLens(VisionSetting setting) =>
             setting.Page == VisionPage.Lenses && setting != SideView && setting != CameraAside && setting != CameraAbove &&
-            setting != CameraAhead || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges &&
+            setting != CameraAhead || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges && setting != VideoSize &&
             setting != LiveView;
 
         public static void ResetPage(VisionPage page)

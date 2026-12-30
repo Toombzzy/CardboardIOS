@@ -10,7 +10,7 @@ namespace CardboardXR.Stereo
     // background material into a texture, with its display transform widened so the texture holds
     // the whole camera image instead of the screen-shaped crop ARCore shows. A screen quad in front
     // of the AR camera shows it to both eyes at the angle the camera saw it, so the room appears at
-    // true scale, with what the camera saw earlier around it (RoomMemory). The AR camera's pose driver moves it only with each new ARCore pose, which comes
+    // true scale, with its colors carried on around it, or what the camera saw earlier if the user wants (RoomMemory). The AR camera's pose driver moves it only with each new ARCore pose, which comes
     // with each new image, so the picture stays fixed to the room as the head turns and only its
     // edges trail. The camera sees less than a Cardboard eye, so the image is a window with a dark
     // border. The Live picture size setting makes it reach further than the camera sees: the middle stays at
@@ -61,7 +61,9 @@ namespace CardboardXR.Stereo
         const float k_RoomDistance = 3f;
         const float k_FarDistance = 50f;
         // Without a depth image for this long, in seconds, the view goes back to flat.
-        const float k_DepthHoldSeconds = 0.5f;
+        const float k_DepthHoldSeconds = 3f;
+        // A phone that has measured depth before is about to again: the picture isn't shown flat meanwhile, for at most this long.
+        const float k_ExpectDepthSeconds = 1.5f;
         // The nearest the image comes, in meters.
         const float k_MinDistance = 0.2f;
         // How quickly the image follows a change of focus: most of the way in this many seconds.
@@ -113,6 +115,10 @@ namespace CardboardXR.Stereo
         Mesh m_Grid;
         bool m_RealDepth;
         float m_LastDepth = float.NegativeInfinity;
+        bool m_HasHadDepth;
+        float m_TurnedOn;
+        bool m_Logged;
+        CameraFormat m_Format;
         float m_ShownDistance;
         // The picture's other layers: what's behind near things, and the farther side of every step (CardboardXR/Passthrough).
         readonly (MeshRenderer shown, Material material)[] m_Others = new (MeshRenderer, Material)[2];
@@ -121,6 +127,8 @@ namespace CardboardXR.Stereo
         RoomDepth m_RoomDepth;
         // This image's depth, until the camera has its place.
         Texture m_NewDepth;
+        // The depth shown last, for images that come without any.
+        Texture m_ShownDepth;
         Matrix4x4 m_ImageToDepth;
 
         // How far in front of the camera the image is shown without a focus: the user's Room distance.
@@ -131,6 +139,12 @@ namespace CardboardXR.Stereo
 
         // Whether it's on and showing what the camera sees now, which takes a moment, or longer from 3DoF.
         public bool IsLive => m_On && m_IsLive && Time.unscaledTime - m_LastImage < k_LiveSeconds;
+
+        // Whether the camera has the image size it's going to keep: changing it starts AR's camera over.
+        public bool HasSettledFormat => m_Format == null || m_Format.IsSettled;
+
+        bool ExpectsDepth => m_On && m_HasHadDepth && !m_RealDepth && VisionSettings.RealDepth.On && m_Rig != null && !m_Rig.IsMono &&
+                             Time.unscaledTime - m_TurnedOn < k_ExpectDepthSeconds;
 
         // For the log, when it isn't.
         public string CameraState => $"passthrough {(m_On ? "on" : "off")}, camera {(m_CameraManager.enabled ? "on" : "off")}, allowed " +
@@ -155,6 +169,7 @@ namespace CardboardXR.Stereo
             m_CameraManager = m_ArCamera.GetComponent<ARCameraManager>();
             m_PoseDriver = m_ArCamera.GetComponent<TrackedPoseDriver>();
             m_Occlusion = m_ArCamera.GetComponent<AROcclusionManager>();
+            m_Format = m_ArCamera.GetComponent<CameraFormat>();
             m_ScreenFilter = m_Screen.GetComponent<MeshFilter>();
             m_ShownDistance = Distance;
             VisionSettings.Changed += OnSettingChanged;
@@ -163,7 +178,7 @@ namespace CardboardXR.Stereo
         void OnSettingChanged(VisionSetting setting)
         {
             if (setting == VisionSettings.FillEdges && m_Memory != null)
-                m_Memory.Show(m_On && setting.On);
+                m_Memory.Show(m_On, setting.On);
         }
 
         // After the other components' OnEnable, so the mode set here sticks.
@@ -218,6 +233,9 @@ namespace CardboardXR.Stereo
 
             m_On = on;
             m_IsLive = false;
+            m_TurnedOn = Time.unscaledTime;
+            // The last picture from before is an old one.
+            m_HasImage = false;
             if (on)
             {
                 m_Fusion.SetMode(HeadPoseFusion.Mode.SixDof);
@@ -237,12 +255,16 @@ namespace CardboardXR.Stereo
             m_RoomDepth?.Reset();
             SetRealDepth(false);
             if (m_Rig != null)
-                m_Rig.MonoEyes = on;
+                m_Rig.MonoEyes = on && !ExpectsDepth;
             // Shown once the first image has arrived.
-            m_Screen.enabled = on && m_HasImage;
+            m_Screen.enabled = false;
             m_NewImage = false;
+            m_ShownDepth = null;
             if (m_Memory != null)
-                m_Memory.Show(on && VisionSettings.FillEdges.On);
+            {
+                m_Memory.Show(on, VisionSettings.FillEdges.On);
+                m_Memory.ShowLive(null, Quaternion.identity, Vector4.one);
+            }
             VirtualEnvironment.SetAllHidden(on);
             if (m_Toggle != null)
                 m_Toggle.Selected = on;
@@ -289,7 +311,9 @@ namespace CardboardXR.Stereo
                 return;
 
             m_HasImage = true;
-            m_Screen.enabled = m_On;
+            if (m_Logged)
+                return;
+            m_Logged = true;
             Debug.Log($"[Passthrough] Camera image {m_Texture.width}x{m_Texture.height}, " +
                       $"{2f * Mathf.Atan(m_FrustumSize.x / 2f) * Mathf.Rad2Deg:F0} x " +
                       $"{2f * Mathf.Atan(m_FrustumSize.y / 2f) * Mathf.Rad2Deg:F0} deg");
@@ -311,6 +335,8 @@ namespace CardboardXR.Stereo
         public void ShowDepth(Texture depth)
         {
             m_LastDepth = Time.unscaledTime;
+            m_HasHadDepth = true;
+            m_ShownDepth = depth;
             if (!m_RealDepth)
                 SetRealDepth(true);
             m_RoomDepth ??= new RoomDepth(m_FillMaterial);
@@ -370,7 +396,7 @@ namespace CardboardXR.Stereo
                 material.mainTexture = m_Screen.material.mainTexture;
                 m_Layers.Show(material);
                 material.SetTexture(k_RoomMapId, m_RoomDepth?.Map);
-                var memory = m_Memory != null ? m_Memory.Map : null;
+                var memory = m_Memory != null ? m_Memory.Behind : null;
                 material.SetFloat(k_HasMemoryId, memory != null ? 1f : 0f);
                 material.SetTexture(k_MemoryId, memory);
                 material.SetTexture(k_MemoryNearId, m_Memory != null ? m_Memory.NearMap : null);
@@ -403,7 +429,7 @@ namespace CardboardXR.Stereo
             if (m_Memory != null)
                 m_Memory.SetDistance(real ? k_RoomDistance : k_FarDistance);
             if (m_Rig != null)
-                m_Rig.MonoEyes = m_On && !real;
+                m_Rig.MonoEyes = m_On && !real && !ExpectsDepth;
         }
 
         // Where the room is seen from, from the camera, with its depth measured: as far back as the eyes are, so everything is as large as it should be,
@@ -654,16 +680,27 @@ namespace CardboardXR.Stereo
                 ShowDepth(m_Steady.Add(m_NewDepth, m_ImageToDepth, Frustum,
                     Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one)));
             }
+            // Its colors and outlines come from the picture, which would otherwise be the one before in them.
+            else if (m_NewImage && m_RealDepth && m_ShownDepth != null && m_Layers != null)
+            {
+                m_Layers.Add(m_Texture, m_ShownDepth, 1f / Distance);
+            }
             m_NewDepth = null;
             if (m_RealDepth && (Time.unscaledTime - m_LastDepth > k_DepthHoldSeconds || !VisionSettings.RealDepth.On || m_Rig.IsMono))
                 SetRealDepth(false);
             // Only its measured depth lets the image be shown from anywhere but the camera. Through a moment without
             // depth the eyes stay, rather than go to the camera and back.
-            var measured = VisionSettings.RealDepth.On && m_Rig != null && !m_Rig.IsMono && !float.IsNegativeInfinity(m_LastDepth);
+            var measured = VisionSettings.RealDepth.On && m_Rig != null && !m_Rig.IsMono && (!float.IsNegativeInfinity(m_LastDepth) || ExpectsDepth);
+            var waits = ExpectsDepth;
+            if (m_Rig != null)
+                m_Rig.MonoEyes = !m_RealDepth && !waits;
+            m_Screen.enabled = !waits;
             m_Fusion.ViewFrom = measured ? ViewFrom(HeadPoseFusion.TrueCameraToEyes, VisionSettings.SideView.Value / 100f) : Vector3.zero;
             if (m_Memory != null)
                 m_Memory.HeadToCamera = -m_Fusion.ShownCameraToEyes;
             // Eased in proportion, so moving from 2 m to 0.3 m takes as long as 0.3 m to 0.045 m would.
+            if (m_Memory != null)
+                m_Memory.ShowLive(waits ? null : m_RealDepth && m_Layers != null ? m_Layers.Small : m_Texture, m_ArCamera.transform.localRotation, Frustum);
             var target = Mathf.Max(Distance, k_MinDistance);
             var step = 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FocusSeconds);
             m_ShownDistance = Mathf.Exp(Mathf.Lerp(Mathf.Log(m_ShownDistance), Mathf.Log(target), step));
@@ -681,6 +718,7 @@ namespace CardboardXR.Stereo
             // measured depth it's kept even when it isn't shown around the image.
             if (m_NewImage && m_Memory != null && (VisionSettings.FillEdges.On || m_RealDepth))
             {
+                m_Memory.KeepNear(m_ArCamera.transform.localPosition);
                 var hasHand = m_FocusDistance.HasValue;
                 if (m_RealDepth && m_Layers != null)
                     m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, false,

@@ -57,6 +57,11 @@ namespace CardboardXR.Stereo
         bool m_Busy;
         int m_Searches;
         int m_Quick;
+        float m_LinesUpUntil;
+        const float k_LineUpSeconds = 10f;
+
+        // Whether the room has only just been found and is still being lined up with what's seen, which says nothing about AR's own space.
+        public bool IsLiningUp => m_Quick > 0 && Time.unscaledTime < m_LinesUpUntil;
         float m_NextLook;
         float m_NextCheck;
         float m_NextSearch;
@@ -111,6 +116,7 @@ namespace CardboardXR.Stereo
                     m_FixedRoom = m_Room.Id;
                     m_Fix.Set(m_Room.InSession);
                     m_Quick = k_QuickChecks;
+                    m_LinesUpUntil = now + k_LineUpSeconds;
                 }
                 if (now >= m_NextCheck && m_Looks.Count >= 3)
                 {
@@ -214,6 +220,8 @@ namespace CardboardXR.Stereo
                     return;
                 var jumped = m_Fix.Add(found.Room, found.Share, eyes, m_Quick > 0);
                 m_Quick = jumped ? k_QuickChecks : m_Fix.LastOff > k_Off ? Mathf.Max(m_Quick - 1, k_MoreChecks) : Mathf.Max(0, m_Quick - 1);
+                if (jumped || m_Quick == 0)
+                    m_LinesUpUntil = 0f;
                 if (jumped)
                     Debug.Log("[Room] AR's space had moved from the scanned room; the room has been found in it again");
                 m_Room.Moved(m_Fix.Room);
@@ -268,6 +276,7 @@ namespace CardboardXR.Stereo
                 m_Fix.Set(best.Room);
                 m_FixedRoom = best.Id;
                 m_Quick = k_QuickChecks;
+                m_LinesUpUntil = Time.unscaledTime + k_LineUpSeconds;
                 m_Room.Found(best.Id, best.Room);
             }
             catch (Exception e)

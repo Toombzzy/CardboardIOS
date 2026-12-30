@@ -537,7 +537,7 @@ function skip(s) {
   const t = Math.max(0, left.getCurrentTime() + s);
   left.seekTo(t, true); if (right !== left) right.seekTo(t, true); drifts = []; settle = performance.now() + 1500;
 }
-function resize(d) { if (isSolo() && isRound()) { setNear(near + Math.sign(d) * 0.15); return; } const was = cfg.size; cfg.size = isSolo() && inCinema() ? sizeAt(Math.min(14, Math.max(2, rowsAhead() - Math.sign(d)))) : Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
+function resize(d) { if (isSolo() && isRound()) { setNear(near + Math.sign(d) * 0.15); return; } const was = cfg.size; cfg.size = isSolo() && inCinema() ? sizeAt(Math.min(14, Math.max(2, rowsAhead() - Math.sign(d)))) : Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; if (isSolo()) show(`${Math.round(Math.tan(cfg.size / 2 * RAD) / Math.tan(30 * RAD) * 100)}%`, 700); layout(); }
 all(".panel").forEach(p => buttons.forEach(([t]) => { const d = document.createElement("div"); d.append(t, document.createElement("i")); p.append(d); }));
 function label() { all(".panel").forEach(p => p.children[0].firstChild.data = playing ? "Pause" : "Play"); }
 
@@ -600,8 +600,8 @@ function pressRound() {
   if (!roundView) eyes()?.postMessage({ ytvrLook: { id: current } }, "*");
   setView(roundView || 1);
 }
-// How much nearer the world of a round video is than it was filmed: everyone in it looks that many times larger. Smaller and Bigger change it.
-const NEAR_LEAST = 1, NEAR_MOST = 2.2;
+// How much nearer the world of a round video is than it was filmed: everyone in it looks that many times larger, or smaller under 1. Smaller and Bigger change it.
+const NEAR_LEAST = 0.6, NEAR_MOST = 2.2;
 const nearWithin = n => Math.min(NEAR_MOST, Math.max(NEAR_LEAST, Math.round(n * 100) / 100));
 let near = nearWithin(store.get("near", 1.45));
 function setNear(n) { near = nearWithin(n); store.set("near", near); show(`${Math.round(near * 100)}%`, 700); }

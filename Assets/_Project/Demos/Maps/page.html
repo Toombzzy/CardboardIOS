@@ -31,9 +31,32 @@ function start() {
   new google.maps.StreetViewCoverageLayer().setMap(map);
   // Nothing of its own to press: the app turns it with the head.
   pano = new google.maps.StreetViewPanorama(by("street"), { visible: false, disableDefaultUI: true, clickToGo: false, scrollwheel: false, linksControl: false,
-    motionTracking: false, motionTrackingControl: false, zoom: 0.7 });
+    motionTracking: false, motionTrackingControl: false, zoom: WIDE });
   service = new google.maps.StreetViewService();
+  // The app makes the page another size as Street View opens, which Street View has to be told: it went on drawing at the old one, in a small box.
+  addEventListener("resize", fit);
   tell({ ready: 1 });
+}
+
+const WIDE = 0.7;
+function fit() {
+  if (pano) google.maps.event.trigger(pano, "resize");
+  if (map && !inStreet) google.maps.event.trigger(map, "resize");
+}
+
+// All the way around, not a user's photo of a part of it, which is a small box in the dark.
+const isWhole = data => { const size = data.tiles?.worldSize; return !size || Math.abs(size.width / size.height - 2) < 0.2 && size.width >= 1600; };
+
+// Google's own streets first, and then what others have sent in.
+async function find(location, radius) {
+  let problem = null;
+  for (const source of ["google", "outdoor"]) {
+    try {
+      const { data } = await service.getPanorama({ location, radius, preference: "nearest", source });
+      if (isWhole(data)) return data;
+    } catch (error) { problem = error; }
+  }
+  throw problem ?? { code: "ZERO_RESULTS" };
 }
 
 // The place at a share of the view across and down.
@@ -48,7 +71,7 @@ async function enter(x, y) {
   // About a fingertip on the map, however far out it's zoomed.
   const radius = Math.min(10000, Math.max(50, 40 * 156543 * Math.cos(location.lat() * rad) / 2 ** map.getZoom()));
   try {
-    const { data } = await service.getPanorama({ location, radius, preference: "nearest", source: "outdoor" });
+    const data = await find(location, radius);
     if (inStreet) return;
     inStreet = true;
     const heading = data.tiles?.centerHeading ?? 0;
@@ -57,6 +80,8 @@ async function enter(x, y) {
     pano.setVisible(true);
     by("map").style.visibility = "hidden";
     by("street").style.visibility = "visible";
+    pano.setZoom(WIDE);
+    fit();
     by("hint").style.display = "block";
     clearTimeout(hinting);
     hinting = setTimeout(() => by("hint").style.display = "none", 7000);
@@ -80,6 +105,8 @@ function leave() {
 // Where the head looks. What's drawn for it is on the page about two frames later, and the app puts it where the head was looking then.
 function look(count, heading, pitch) {
   if (!inStreet) return;
+  // Some places come up closer than the last.
+  if (Math.abs(pano.getZoom() - WIDE) > 0.01) pano.setZoom(WIDE);
   pano.setPov({ heading, pitch });
   // The way back lies on the ground under the viewer, whichever way they face.
   const half = 2 ** (1 - pano.getZoom()), below = pitch + 58, back = by("back");

@@ -66,6 +66,8 @@ namespace CardboardXR.Demos.Games
                 yield return game.Installed();
         }
 
+        public override float DwellSeconds => WindowFocus.k_GameDwellSeconds;
+
         public override float FullAcross => m_Game != null ? VisionSettings.GameSize.Value : base.FullAcross;
 
         public override void OnDemoEnter(CoreServices core)

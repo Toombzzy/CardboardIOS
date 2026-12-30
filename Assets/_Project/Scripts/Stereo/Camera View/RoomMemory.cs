@@ -12,6 +12,9 @@ namespace CardboardXR.Stereo
     // things when the user walks; looking that way again repaints it. While a hand is tracked only
     // directions not seen yet are painted, or the hand would stay behind in the room. Where depth is measured
     // the hand is told apart by that instead, tracked or not, and everything around it is painted. The
+    // By default none of it shows around the image: what's there is then the edge of the live picture, blurred and fading (ShowLive), as an old
+    // picture of the room beside the live one looked like frames left behind. Behind near things it's still used, but only what was
+    // seen from about where the camera is now (KeepNear). The
     // passthrough screen then takes from here what the hand hides from the camera but not from an eye. Other near things are remembered
     // like the room, with how near they were (NearMap), as they'd otherwise be shown a second time behind themselves.
     public class RoomMemory : MonoBehaviour
@@ -44,6 +47,16 @@ namespace CardboardXR.Stereo
         CommandBuffer m_Commands;
         float m_NextPaint;
 
+        // Walking this far, in meters, puts what's remembered in the wrong direction.
+        const float k_WalkedAway = 0.12f;
+        static readonly int k_LiveId = Shader.PropertyToID("_Live");
+        static readonly int k_LiveImageId = Shader.PropertyToID("_LiveImage");
+        static readonly int k_LiveFrustumId = Shader.PropertyToID("_LiveFrustum");
+        static readonly int k_LiveSessionToCameraId = Shader.PropertyToID("_SessionToCamera");
+        bool m_ShowsPast;
+        Vector3 m_SeenFrom;
+        bool m_IsEmpty = true;
+
         void Awake() => m_Surround.enabled = false;
 
         void OnDestroy()
@@ -74,11 +87,55 @@ namespace CardboardXR.Stereo
         // How far away it seems to eyes that are apart, in meters: far enough to be the room behind.
         public void SetDistance(float meters) => m_Surround.transform.localScale = Vector3.one * (2f * meters);
 
-        public void Show(bool shown)
+        // past: with what was seen earlier, rather than the live picture's own colors.
+        public void Show(bool shown, bool past)
         {
             if (shown)
                 EnsureMap();
+            // From before it was turned off, or walked about in.
+            if (shown && !past)
+                Forget();
+            m_ShowsPast = past;
             m_Surround.enabled = shown;
+            m_Surround.sharedMaterial.SetFloat(k_LiveId, past ? 0f : 1f);
+        }
+
+        // The image the colors around it come from, small or not, or null for none; its camera's rotation in session space, and frustum.
+        public void ShowLive(Texture image, Quaternion cameraRotation, Vector4 frustum)
+        {
+            if (m_ShowsPast || !m_Surround.enabled)
+                return;
+            var material = m_Surround.sharedMaterial;
+            material.SetTexture(k_LiveImageId, image != null ? image : Texture2D.blackTexture);
+            material.SetVector(k_LiveFrustumId, frustum);
+            material.SetMatrix(k_LiveSessionToCameraId, Matrix4x4.Rotate(Quaternion.Inverse(cameraRotation)));
+        }
+
+        // What there is to show behind near things, or null while nothing's been seen from here.
+        public Texture Behind => m_IsEmpty ? null : m_Map;
+
+        // Before an image taken from here, in session space, is painted: forgets what was seen from elsewhere, unless that's to be shown.
+        public void KeepNear(Vector3 camera)
+        {
+            if (m_ShowsPast)
+                return;
+            if (m_IsEmpty)
+                m_SeenFrom = camera;
+            else if (IsElsewhere(m_SeenFrom, camera))
+                Forget();
+        }
+
+        // Public, for testing.
+        public static bool IsElsewhere(Vector3 seenFrom, Vector3 camera) => (camera - seenFrom).sqrMagnitude > k_WalkedAway * k_WalkedAway;
+
+        void Forget()
+        {
+            if (m_IsEmpty || m_Map == null)
+                return;
+            m_IsEmpty = true;
+            // The next image goes in at once.
+            m_NextPaint = 0f;
+            Clear();
         }
 
         // Paints the image, seen by a camera with this rotation in session space and this frustum at
@@ -91,6 +148,7 @@ namespace CardboardXR.Stereo
                 return;
             m_NextPaint = Time.unscaledTime + k_PaintSeconds;
             EnsureMap();
+            m_IsEmpty = false;
             if (small == null || behind == null)
                 handStep = 0f;
             m_Commands.Clear();
@@ -149,6 +207,12 @@ namespace CardboardXR.Stereo
             // New, or lost while the app was in the background: nothing has been seen.
             m_Map.Create();
             m_NearMap.Create();
+            m_IsEmpty = true;
+            Clear();
+        }
+
+        void Clear()
+        {
             m_Commands.Clear();
             m_Commands.SetRenderTarget(m_Maps, m_Map);
             m_Commands.ClearRenderTarget(false, true, Color.clear);

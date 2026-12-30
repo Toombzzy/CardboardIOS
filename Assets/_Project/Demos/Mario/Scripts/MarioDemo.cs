@@ -50,6 +50,8 @@ namespace CardboardXR.Demos.Mario
                 yield return new InstalledGame { App = "mario", Title = "Mario 64", Console = "Nintendo 64", Tint = new Color(0.78f, 0.12f, 0.12f) };
         }
 
+        public override float DwellSeconds => WindowFocus.k_GameDwellSeconds;
+
         public override float FullAcross => VisionSettings.GameSize.Value;
 
         public override void OnDemoEnter(CoreServices core)

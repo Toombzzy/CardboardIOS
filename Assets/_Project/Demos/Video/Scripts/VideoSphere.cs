@@ -28,6 +28,8 @@ namespace CardboardXR.Demos.Video
         GameObject m_ClickSurface;
         Texture m_Picture;
         Mesh m_Mesh;
+        static readonly int k_NearId = Shader.PropertyToID("_Near");
+        bool m_IsAround;
         UnityEngine.Rendering.CommandBuffer m_Commands;
 
         // A tap or pinch with the gaze on the video, rather than on a panel.
@@ -37,6 +39,7 @@ namespace CardboardXR.Demos.Video
         {
             m_Full = BuildMesh(Projection.Full360, m_Radius);
             m_Half = BuildMesh(Projection.Half180, m_Radius);
+            var shader = Resources.Load<Shader>("VideoAround");
             for (var eye = 0; eye < 2; eye++)
             {
                 var eyeObject = new GameObject(eye == 0 ? "Left Eye" : "Right Eye");
@@ -46,6 +49,8 @@ namespace CardboardXR.Demos.Video
                 m_Eyes[eye].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 m_Eyes[eye].receiveShadows = false;
                 m_Materials[eye] = new Material(m_Material) { name = $"Video {eyeObject.name}" };
+                if (shader != null)
+                    m_Materials[eye].shader = shader;
                 m_Eyes[eye].sharedMaterial = m_Materials[eye];
                 eyeObject.SetActive(false);
             }
@@ -70,6 +75,9 @@ namespace CardboardXR.Demos.Video
 
         void LateUpdate()
         {
+            // The user's Full screen size, as it's changed. In a window it's as filmed.
+            foreach (var material in m_Materials)
+                material.SetFloat(k_NearId, m_IsAround ? Stereo.VisionSettings.VideoSize.Value / 100f : 1f);
             var core = CoreServices.Instance;
             if (core != null)
                 transform.SetPositionAndRotation(core.Head.position, Quaternion.identity);
@@ -86,6 +94,7 @@ namespace CardboardXR.Demos.Video
                 texture = null;
                 SetPicture(0, picture, format);
             }
+            m_IsAround = around;
             m_ClickSurface.SetActive(texture != null);
             for (var eye = 0; eye < 2; eye++)
             {

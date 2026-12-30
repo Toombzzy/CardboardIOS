@@ -33,6 +33,17 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AGameGoesOnSoonerThanAnotherApp()
+        {
+            var focus = new WindowFocus();
+            var game = new object();
+            var looked = 0f;
+            while (looked < 3f && focus.Update(game, null, 1f / 60f, WindowFocus.k_GameDwellSeconds) != game)
+                looked += 1f / 60f;
+            Assert.AreEqual(0.8f, looked, 0.05f);
+        }
+
+        [Test]
         public void AGlanceOrTheOneInUseDoesNothing()
         {
             var focus = new WindowFocus();

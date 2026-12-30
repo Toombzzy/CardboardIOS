@@ -16,6 +16,8 @@ namespace CardboardXR.Stereo
     public class CameraFormat : MonoBehaviour
     {
         const float k_CheckSeconds = 1f;
+        // The same once it has the right one, which it only loses if the session starts over.
+        const float k_SettledSeconds = 5f;
         // Larger images cost more to convert for the hand models, which scale them down anyway.
         const int k_MaxWidth = 1920;
         const int k_MinWidth = 1280;
@@ -28,9 +30,13 @@ namespace CardboardXR.Stereo
         int m_Tries;
         bool m_Logged;
 
+        // Whether it has the one it wants, or has given up on it. Changing it starts AR's camera over.
+        public bool IsSettled { get; private set; }
+
         void Awake()
         {
             m_Manager = GetComponent<ARCameraManager>();
+            IsSettled = Application.platform != RuntimePlatform.IPhonePlayer;
             gameObject.AddComponent<CameraShutter>();
         }
 
@@ -44,6 +50,8 @@ namespace CardboardXR.Stereo
 
         void OnFrame(ARCameraFrameEventArgs args)
         {
+            if (m_Tries >= k_MaxTries)
+                IsSettled = true;
             if (m_Tries >= k_MaxTries || Time.unscaledTime < m_NextCheck)
                 return;
             m_NextCheck = Time.unscaledTime + k_CheckSeconds;
@@ -83,9 +91,12 @@ namespace CardboardXR.Stereo
             if (best == current.Value)
             {
                 m_Tries = 0;
+                IsSettled = true;
+                m_NextCheck = Time.unscaledTime + k_SettledSeconds;
                 return;
             }
             m_Tries++;
+            IsSettled = false;
             Debug.Log($"[Camera] Switching to {best.width}x{best.height} at {best.framerate} fps");
             m_Manager.currentConfiguration = best;
         }

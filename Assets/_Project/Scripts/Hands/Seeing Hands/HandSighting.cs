@@ -17,6 +17,9 @@ namespace CardboardXR.Hands
         // x and y as shares of the image, y down, and the confidence.
         public readonly Vector3[] Joints = new Vector3[HandGeometry.JointCount];
 
+        // For working out a gap: used many times a second, and only by one thread.
+        static readonly Vector2[] s_Points = new Vector2[HandGeometry.JointCount];
+
         public bool HasPalm => Has(HandGeometry.Palm);
 
         // Whether every joint that places the hand's region (HandRegion.FromLandmarks) is seen.
@@ -55,10 +58,16 @@ namespace CardboardXR.Hands
             var index = Joints[HandGeometry.IndexTip];
             if (!HasPalm || !(thumb.z >= k_MinConfidence) || !(index.z >= k_MinConfidence))
                 return float.NaN;
-            var points = new Vector2[HandGeometry.JointCount];
-            ToPixels(width, height, points);
-            return Vector2.Distance(points[HandGeometry.ThumbTip], points[HandGeometry.IndexTip]) /
-                   Mathf.Max(1f, HandGeometry.PalmSpan(points));
+            ToPixels(width, height, s_Points);
+            return Vector2.Distance(s_Points[HandGeometry.ThumbTip], s_Points[HandGeometry.IndexTip]) /
+                   Mathf.Max(1f, HandGeometry.PalmSpan(s_Points));
+        }
+
+        // The palm's size in pixels of an image this size (HandGeometry.PalmSpan).
+        public float Span(int width, int height)
+        {
+            ToPixels(width, height, s_Points);
+            return HandGeometry.PalmSpan(s_Points);
         }
 
         // Which way up Apple's model should read the camera image, as an EXIF orientation, from the

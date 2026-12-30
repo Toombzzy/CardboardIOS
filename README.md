@@ -164,11 +164,12 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   a room scan take the whole view, and hide the windows until they end. So does a YouTube video on the *Big screen* or in *Theatre*, unless the camera's view is behind it.
   Windows open about 2.2 m away. Once your scanned room is recognized, they go toward the middle of it if that's roughly ahead of you, and never behind a wall.
   Three apps run at once, and go on while you use another. Open a fourth and the one you used longest ago rests: a dulled picture of it stays
-  in its place, and looking at that for 1.5 seconds, or pinching it, brings it back where it was. *Open apps* on the settings panel shows a small menu close to
+  in its place, and looking at that for 1.5 seconds, or pinching it, brings it back where it was. A game goes on after 0.8 seconds, also from behind the settings panel, which then closes. *Open apps* on the settings panel shows a small menu close to
   you with a little square picture of each open app: pinch the red X at its corner to close it, or the picture to go to it.
   While you're inside a 360 video, on YouTube or in the 360 Video app, everything else stops, and goes on when you're out of it.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
-  click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
+  click it. A screen tap works too. The reticle turns light blue once a pinch would count: the camera has to see your own hand
+  within reach, with the thumb and index finger apart first, so feet and other people's hands don't press anything.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
   watches for pinches, from a plain camera feed, and slows down while no hand is in view.
   Every pinch goes through one order (`PinchRouter`): the palm's settings gear, then a button under
@@ -220,10 +221,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   where it opened when you turn, and comes along when you walk. To move it, or any other panel, look at an
   empty part of it, pinch and drag. The *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
-- **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: focal length, lens
+- **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: *Zoom* (the viewer's lens distance: lower it if everything looks zoomed in), lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
-  far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
-  camera's picture. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
+  far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, *Fill in the room* (what the camera saw earlier around its
+  picture; off by default, so all you see is live, with the picture's own colors fading out around it), and *Full screen size*, 60 to 150%, for videos and windows full screen. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
   in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, crispness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
@@ -244,7 +245,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   box behind you and only the video and a few dim lamps for light. *Bigger* moves you a row nearer to the screen, so there's one row fewer in front, and *Smaller* a row back.
   *Cinema* among its buttons turns it on or off, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. The *360* button puts a 360 video all around you, the way it was made, or back on the screen; most do so by themselves.
-  Around you, *Bigger* and *Smaller* set how large people and things in it look, and holding a pinch and moving your hand turns the video around you, so you needn't turn all the way yourself.
+  Around you, *Bigger* and *Smaller* set how large people and things in it look, down to 60%, and holding a pinch and moving your hand turns the video around you, so you needn't turn all the way yourself.
   With *Show hand joints* on, your hand's skeleton shows over the video. From 3DoF the camera takes a moment longer to start.
 - **Crunchyroll** (iPhone only) is Crunchyroll's own site in a window, with your own account: sign in once with *By touch*. Then look and pinch
   to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page.
@@ -254,7 +255,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
   Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
   look down at the ground and pinch to go back to the map. Street View is flat pictures from one spot, so there's no depth in it, and leaning doesn't move you.
-  Google asks every app for a key: make your own in the Google Cloud console, with the *Maps JavaScript API* on (and the *Geocoding API* for *Search*). Copy it on the
+  Google asks every app for a key: make your own in the Google Cloud console, with the *Maps JavaScript API* on (and the *Geocoding API* for *Search* and *Speak*, which takes a place by voice). Copy it on the
   phone and press *Paste key* in the window, or put it in `google-maps-key.txt` in the app's folder in the Files app. It stays on the phone. Google bills use beyond its
   free amount to you, so set a quota. To limit the key to this app, allow the website `https://com.brenpoly.extrudedreality/*`.
 - **Mario 64** (iPhone only) is the whole game in a window, played with a Bluetooth controller; the window's full screen

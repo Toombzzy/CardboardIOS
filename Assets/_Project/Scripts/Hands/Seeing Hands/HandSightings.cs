@@ -82,9 +82,7 @@ namespace CardboardXR.Hands
                 }
                 else
                 {
-                    var points = new Vector2[HandGeometry.JointCount];
-                    hand.ToPixels(width, height, points);
-                    score = -HandGeometry.PalmSpan(points);
+                    score = -hand.Span(width, height);
                 }
                 if (score >= bestScore)
                     continue;

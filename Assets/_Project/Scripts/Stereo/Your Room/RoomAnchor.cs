@@ -20,6 +20,7 @@ namespace CardboardXR.Stereo
         [SerializeField] ARAnchorManager m_Anchors;
 
         SavedRoom m_Room;
+        RoomFinder m_Finder;
         bool m_ByScan;
         // A spot in the scanned room near the user, in its axes, and which room and space that was in.
         Vector3 m_Spot;
@@ -30,7 +31,11 @@ namespace CardboardXR.Stereo
         float m_TrackedFor;
         float m_NextTry;
 
-        void Awake() => TryGetComponent(out m_Room);
+        void Awake()
+        {
+            TryGetComponent(out m_Room);
+            TryGetComponent(out m_Finder);
+        }
 
         void Update()
         {
@@ -53,6 +58,8 @@ namespace CardboardXR.Stereo
             if (byScan)
             {
                 m_Fusion.SetRoomAnchor(m_Room.InSession, m_Spot, Stability.IsTracking);
+                if (m_Finder != null && m_Finder.IsLiningUp)
+                    m_Fusion.AcceptRoomAnchor();
                 return;
             }
             if (m_Anchor == null)

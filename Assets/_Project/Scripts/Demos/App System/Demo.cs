@@ -38,6 +38,9 @@ namespace CardboardXR.Demos
         // around in. A game's reaches out of the corners of the eyes.
         public virtual float FullAcross => DemoManager.k_FullAcross;
 
+        // How long its window has to be looked at, in seconds, before it's the one in use.
+        public virtual float DwellSeconds => WindowFocus.k_DwellSeconds;
+
         // Whether it draws over everything Unity does, so what isn't on another window is for it, and whether the gaze is
         // on something it draws there.
         public virtual bool IsOnTop => false;

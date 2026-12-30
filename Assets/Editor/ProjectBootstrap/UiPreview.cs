@@ -192,6 +192,19 @@ namespace ProjectBootstrap
         {
             Call(youTube, "ShowRecents");
             Render(camera, Path.Combine(folder, "youtube-first-run.png"), M3Theme.k_PanelPitch, 0f, scene);
+            ShowSampleVideos(youTube);
+            Render(camera, Path.Combine(folder, "youtube.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Keyboard);
+            Render(camera, Path.Combine(folder, "youtube-keyboard.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Site);
+            Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Player);
+            Render(camera, Path.Combine(folder, "youtube-player.png"), M3Theme.k_PanelPitch, 0f, scene);
+        }
+
+        // YouTube's first page with made-up recent videos.
+        internal static void ShowSampleVideos(Component youTube)
+        {
             var recents = Get(youTube, "m_Recents");
             var videos = (List<CardboardXR.Demos.YouTube.YouTubeDemo.Video>)recents.GetType().GetField("Videos").GetValue(recents);
             foreach (var title in new[]
@@ -200,13 +213,6 @@ namespace ProjectBootstrap
                      })
                 videos.Add(new CardboardXR.Demos.YouTube.YouTubeDemo.Video { Id = "sample", Title = title });
             Call(youTube, "ShowRecents");
-            Render(camera, Path.Combine(folder, "youtube.png"), M3Theme.k_PanelPitch, 0f, scene);
-            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Keyboard);
-            Render(camera, Path.Combine(folder, "youtube-keyboard.png"), M3Theme.k_PanelPitch, 0f, scene);
-            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Site);
-            Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
-            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Player);
-            Render(camera, Path.Combine(folder, "youtube-player.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
         // A window over a floor and the end of a table, with the line under it, locked; then the room as the camera sees it, and a scan's waves over it.
@@ -634,7 +640,7 @@ namespace ProjectBootstrap
             surface.GetComponent<MeshRenderer>().sharedMaterial = material;
         }
 
-        static Component Demo(string typeName)
+        internal static Component Demo(string typeName)
         {
             var type = System.Type.GetType(typeName);
             if (type == null)
@@ -648,12 +654,12 @@ namespace ProjectBootstrap
         const System.Reflection.BindingFlags k_Private = System.Reflection.BindingFlags.Instance |
                                                           System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
 
-        static void Call(Component target, string method, params object[] arguments) =>
+        internal static void Call(Component target, string method, params object[] arguments) =>
             target.GetType().GetMethod(method, k_Private).Invoke(target, arguments);
 
-        static object Get(Component target, string field) => target.GetType().GetField(field, k_Private).GetValue(target);
+        internal static object Get(Component target, string field) => target.GetType().GetField(field, k_Private).GetValue(target);
 
-        static void Set(Component target, string field, object value) => target.GetType().GetField(field, k_Private).SetValue(target, value);
+        internal static void Set(Component target, string field, object value) => target.GetType().GetField(field, k_Private).SetValue(target, value);
 
         // A panel straight ahead at a distance and pitch, facing away from the camera as GazeCanvas expects.
         static RectTransform Show(Component target, string field, float distance, float pitch)

@@ -58,6 +58,10 @@ namespace CardboardXR.Hands
         int m_LastSighting;
         int m_AgreedPinches;
         readonly HandTurnGate m_Turn = new();
+        // Whether it's the user's own hand and may pinch at all, which hand that's about, and whether one was held back by it, to log it once.
+        readonly HandTrust m_Trust = new();
+        int m_TrustedHand;
+        bool m_LoggedTrust;
         // The hand's pose by all of its fingers, whether a pinch was held back by it, to log it once, and how many it started sooner.
         readonly HandPose m_Pose = new();
         bool m_LoggedPose;
@@ -100,9 +104,14 @@ namespace CardboardXR.Hands
 
         public bool IsPinching => m_Pinch != null && m_Pinch.IsPinched;
 
+        // Whether what's tracked is the user's hand, and whether its fingers would click if they pinched (HandTrust).
+        public bool IsUsersHand => m_HasHand && m_Trust.IsUsers;
+        public bool MayPinch => m_HasHand && m_Trust.MayPinch;
+
         // From 0 with the fingertips open to 1 once they pinch; 0 while there's no hand.
         public float PinchValue => !m_HasHand ? 0f
             : IsPinching ? 1f
+            : !m_Trust.MayPinch ? 0f
             : Mathf.InverseLerp(m_OpenDistance, m_PinchDistance, m_Tracker.PinchDistance);
 
         Transform TrackingSpace => m_TrackingSpace != null ? m_TrackingSpace : transform;
@@ -196,6 +205,14 @@ namespace CardboardXR.Hands
                 m_Side = HandTurnGate.Side(m_Tracker.ImageLandmarks);
                 m_Pose.Read(m_Tracker.ImageLandmarks);
                 m_Turn.Update(m_Side, Time.unscaledTime);
+                if (m_TrustedHand != m_Tracker.HandCount)
+                {
+                    m_TrustedHand = m_Tracker.HandCount;
+                    m_Trust.Reset();
+                    m_LoggedTrust = false;
+                }
+                m_Trust.Add(m_Tracker.ShapeFits ? m_Tracker.PinchDistance : float.NaN, m_Tracker.HandDistance, m_Tracker.MeasuredDistance,
+                    m_Tracker.HasSecondModel, m_Tracker.SightedFor);
             }
             if (m_Tracker.SightingCount != m_LastSighting)
             {
@@ -227,6 +244,8 @@ namespace CardboardXR.Hands
         // On iOS, Apple's hand model has a say as well (PinchVote): the two agreeing starts or ends a pinch
         // on the first image, and while MediaPipe's has lost the hand it can only end one.
         //
+        // Before all that it has to be the user's own hand, seen open since it came into view (HandTrust).
+        //
         // So does the hand's whole pose (HandPose): it agrees to a pinch as Apple's does, and one the shape alone reads in a
         // thumbs up or an open palm isn't one.
         void UpdatePinch()
@@ -250,6 +269,18 @@ namespace CardboardXR.Hands
             if (!m_Pinch.IsPinched)
             {
                 m_OpenResults = 0;
+                // A foot, somebody else's hand, or one that hasn't opened yet (HandTrust).
+                if (!m_Trust.MayPinch)
+                {
+                    m_CloseResults = 0;
+                    if (!m_LoggedTrust && m_Tracker.ShapeFits && m_Tracker.PinchDistance < m_PinchDistance)
+                    {
+                        m_LoggedTrust = true;
+                        Debug.Log($"[Hands] Not a pinch: {(m_Trust.IsUsers ? "it hasn't opened since it came into view" : "it doesn't seem to be the user's hand")} " +
+                                  $"({m_Tracker.HandDistance:F2} m away, measured {m_Tracker.MeasuredDistance:F2}, Apple's model saw it {m_Tracker.SightedFor:F1} s ago)");
+                    }
+                    return;
+                }
                 if (!m_Tracker.ShapeFits)
                 {
                     if (!newResult)

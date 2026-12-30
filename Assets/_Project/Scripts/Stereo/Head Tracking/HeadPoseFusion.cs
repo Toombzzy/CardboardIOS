@@ -71,6 +71,10 @@ namespace CardboardXR.Stereo
         const float k_LockedNearDegrees = 2f;
         const float k_LockedReturnSpeed = 0.5f;
         const float k_LockedTurnSpeed = 20f;
+        // Only when it's farther off than this does the user see it go back at once. Less is left to the head's own movement to hide: it came again
+        // and again, a few centimeters at a time, and each looked like the room jumping.
+        const float k_FarOff = 0.3f;
+        const float k_FarOffDegrees = 10f;
         // The floor's height gets better by a few centimeters as AR sees more of it. Only this much is worth moving the room for.
         const float k_FloorWrong = 0.1f;
 
@@ -110,6 +114,7 @@ namespace CardboardXR.Stereo
         Vector3 m_SpotInRoom;
         bool m_RoomAnchorTracked;
         bool m_WasReturning;
+        bool m_RoomIsRight;
         float m_LastReturnTime;
         float m_HeightWithoutFloor;
         // Learns the gyroscope bias behind the heading drift; kept across modes, since it applies in
@@ -202,6 +207,16 @@ namespace CardboardXR.Stereo
             var turn = after.rotation * Quaternion.Inverse(before.rotation);
             return new Pose(after.position - turn * before.position, turn);
         }
+
+        // Nothing of the view shows (StartCover), so whatever has to move can at once.
+        public bool IsCovered { get; set; }
+
+        // Whether the view is where it's going to stay: the eyes at their place, on the floor, and in the room.
+        public bool IsArranged => m_Mode != Mode.SixDof || !m_RecenterPending && m_EyesAtCameraAmount == (EyesAtCamera ? 1f : 0f) &&
+            m_ViewFrom == ViewFrom && m_HasMetFloor && !m_Return.IsReturning;
+
+        // Whether something that's off by this much, in meters and degrees, goes back where the user can see it. Public, for testing.
+        public static bool GoesAtOnce(float way, float turn) => way > k_FarOff || Mathf.Abs(turn) > k_FarOffDegrees;
 
         // Goes up whenever the mode changes: a place in AR's session space from before then means nothing.
         public int Spaces { get; private set; }
@@ -550,6 +565,9 @@ namespace CardboardXR.Stereo
             m_RoomAnchorTracked = tracked;
         }
 
+        // The anchor is still being measured, not AR drifting: where it's seen to be now is right, and the view stays.
+        public void AcceptRoomAnchor() => m_RoomIsRight = true;
+
         public void ForgetRoomAnchor()
         {
             if (m_HasRoomAnchor)
@@ -570,6 +588,9 @@ namespace CardboardXR.Stereo
                 m_Return.AcceptHeight(SessionToWorld);
             var trusted = m_RoomAnchorTracked && m_Tracking && m_Yaw.IsInitialized && m_ConsecutiveRejections == 0 && !m_Hold.IsSliding;
             m_Return.Update(SessionToWorld, m_RoomAnchor, EyesInSession, trusted, seconds);
+            if (m_RoomIsRight)
+                m_Return.Accept(SessionToWorld);
+            m_RoomIsRight = false;
             if (m_Return.IsReturning != m_WasReturning)
             {
                 m_WasReturning = m_Return.IsReturning;
@@ -582,7 +603,7 @@ namespace CardboardXR.Stereo
             var speed = m_Tracking ? m_Filter.Velocity.Length : 0;
             // The camera's picture stays put while the windows go back, but without it all there is to see would move, so then the head's own movement
             // hides it on the iPhone too.
-            var atOnce = IsLocked && EyesAtCamera;
+            var atOnce = IsLocked && EyesAtCamera && (IsCovered || GoesAtOnce(m_Return.Way.magnitude, m_Return.Turn));
             var turn = (atOnce ? k_LockedTurnSpeed : (float)HiddenCorrection.TurnSpeed(speed, m_Turn) * Mathf.Rad2Deg) * seconds;
             TurnRecentering(Quaternion.Euler(0f, Mathf.Clamp(m_Return.Turn, -turn, turn), 0f));
             var way = m_Return.Way;

@@ -128,6 +128,8 @@ namespace CardboardXR.Demos
             Debug.Log($"[Demos] Room scan in the lobby {how} after {Time.unscaledTime - started:F0} s: " +
                       $"{boundary.SurfaceCount} surfaces, {boundary.SurfaceArea:F1} m2, {(boundary.HasFloor ? "floor found" : "no floor")}");
             M3Fade.Hide(m_Panel.gameObject);
+            while (m_Core.Cover != null && m_Core.Cover.IsOn)
+                yield return null;
             m_Library.Open();
         }
 

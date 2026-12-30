@@ -49,6 +49,9 @@ namespace CardboardXR.Hands
         bool m_Pinched;
         // A pinch the open hand stopped doesn't go on: the fingers have to open first.
         bool m_Stopped;
+        // How long one that started on the way, or too soon, waits to count, in seconds, and since when it has. Later it's a hand come to rest, not a click.
+        const float k_WaitSeconds = 0.3f;
+        float m_WaitsSince = -1f;
         // Whether this pinch took hold of something, rather than clicking.
         bool m_Grabbing;
         // Whether a demo claimed this pinch (PinchRouter.Handler), rather than it clicking.
@@ -59,6 +62,10 @@ namespace CardboardXR.Hands
         Quaternion m_AimTurn = Quaternion.identity;
 
         public bool IsPinching => m_Pinched;
+
+        // Whether it's the user's own hand, as far as can be told, and whether a pinch of it would count (HandTrust).
+        public bool IsUsersHand => m_Feed.IsUsersHand;
+        public bool MayPinch => m_Feed.MayPinch;
 
         // Whether the hand shows a gesture at all, or is only open or on its way.
         public GestureGuard Guard { get; } = new();
@@ -119,13 +126,22 @@ namespace CardboardXR.Hands
         {
             var pinched = m_Feed.IsPinching;
             if (!pinched)
+            {
                 m_Stopped = false;
+                m_WaitsSince = -1f;
+            }
             else if (m_Pinched && Guard.IsOpenBack)
             {
                 Debug.Log("[Hands] The back of an open hand stopped the pinch");
                 m_Stopped = true;
             }
-            // One that starts too soon or on the way waits, and does nothing if it's over by then.
+            else if (!m_Pinched && !m_Stopped && !Guard.MayPinch)
+            {
+                if (m_WaitsSince < 0f)
+                    m_WaitsSince = now;
+                m_Stopped = now - m_WaitsSince > k_WaitSeconds;
+            }
+            // One that starts too soon or on the way waits a moment, and does nothing if it's over by then.
             pinched &= !m_Stopped && (m_Pinched || Guard.MayPinch);
             if (pinched == m_Pinched)
                 return;

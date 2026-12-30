@@ -31,6 +31,7 @@ namespace CardboardXR.Hands
         [SerializeField] PinchSensor m_Sensor;
         [SerializeField] HandTracker m_Tracker;
         [SerializeField] GazePointer m_Gaze;
+        HandSubsystemFeed m_Feed;
         [Tooltip("Under the reticle: shown while the gaze rests on a button and no hand is in view.")]
         [SerializeField] GameObject m_HandHint;
 
@@ -42,12 +43,14 @@ namespace CardboardXR.Hands
         // Whether pinching clicks: always, unless the "pinch 0" launch option says otherwise.
         public bool IsOn => m_On;
 
-        // Whether a hand is in view, in either mode, for the settings menu to show.
+        // Whether a hand is in view, in either mode, for the settings menu to show. The reticle only turns blue once its pinch would count (HandTrust).
         public static bool HandSeen { get; private set; }
 
         void Awake()
         {
             m_On = LaunchOptions.GetInt("pinch", 1) != 0;
+            if (m_Tracker != null)
+                m_Feed = m_Tracker.GetComponent<HandSubsystemFeed>();
         }
 
         void OnEnable()
@@ -84,7 +87,7 @@ namespace CardboardXR.Hands
                 : m_Tracker.isActiveAndEnabled && m_Tracker.IsTracking;
             HandSeen = handSeen;
             if (m_Gaze.Reticle != null)
-                m_Gaze.Reticle.HandSeen = handSeen;
+                m_Gaze.Reticle.HandSeen = handSeen && (threeDof ? m_Sensor.MayPinch : m_Feed == null || m_Feed.MayPinch);
 
             var pinchRunning = threeDof ? m_Sensor.enabled : m_Tracker.isActiveAndEnabled && !m_Tracker.IsPaused;
             var deltaTime = Time.unscaledDeltaTime;

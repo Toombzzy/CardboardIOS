@@ -83,3 +83,6 @@ crashlytics-build.properties
 # Mario 64: nobody's copy of the game ever goes in the repository, nor the port that Native/Mario64/build.py downloads
 *.[zZnNvV]64
 /build/
+
+# Python leaves these beside the tools
+__pycache__/

@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace CardboardXR.Demos
 {
     // Black in front of both eyes while the app starts: until then the view has no position, the camera's picture comes up flat and then in depth,
-    // and the eyes and the floor move to their places, all of which looked broken. It goes as soon as that's over (StartWait), and shows a
+    // and the eyes, the floor and the saved room move to their places, all of which looked broken. It goes as soon as that's over (StartWait), and shows a
     // winking face if it takes over two seconds. CoreServices makes it. Logs [Start].
     [DefaultExecutionOrder(200)]
     public class StartCover : MonoBehaviour
@@ -27,6 +27,7 @@ namespace CardboardXR.Demos
         bool m_WasFlat;
         bool m_Moved;
         float m_Began;
+        RoomFinder m_Finder;
 
         // Whether the view can't be seen yet.
         public bool IsOn => !m_Wait.IsOver;
@@ -78,12 +79,28 @@ namespace CardboardXR.Demos
             var sixDof = fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             var camera = m_Core.Passthrough.IsOn;
             m_Wait.Update(!sixDof || fusion.IsArTracking, !camera || m_Core.Passthrough.IsLive, !(camera && sixDof && flat && VisionSettings.RealDepth.On),
-                moved, Time.unscaledDeltaTime);
+                IsArranged(sixDof, camera), moved, Time.unscaledDeltaTime);
+            fusion.IsCovered = IsOn;
             Show();
             if (!m_Wait.IsGone)
                 return;
             Debug.Log($"[Start] The view was ready after {Time.realtimeSinceStartup - m_Began:F1} s, {Time.realtimeSinceStartup:F1} s since launch{(m_Wait.RanOut ? ": it waited no longer" : "")}");
             Destroy(this);
+        }
+
+        // The eyes, the floor, the camera's own size and the saved room are all in place.
+        bool IsArranged(bool sixDof, bool camera)
+        {
+            if (!sixDof)
+                return true;
+            if (!m_Core.Fusion.IsArranged || camera && !m_Core.Passthrough.HasSettledFormat)
+                return false;
+            var room = m_Core.Room;
+            if (room == null || !room.IsSupported || !room.HasRoom)
+                return true;
+            if (m_Finder == null)
+                room.TryGetComponent(out m_Finder);
+            return room.State != RoomState.Looking && (!room.HasShapes || room.IsKnown && (m_Finder == null || !m_Finder.IsLiningUp));
         }
 
         void Show()
@@ -97,7 +114,10 @@ namespace CardboardXR.Demos
         void OnDestroy()
         {
             if (m_Core != null && m_Core.Fusion != null)
+            {
                 m_Core.Fusion.Shifted -= OnShifted;
+                m_Core.Fusion.IsCovered = false;
+            }
             if (m_Quad != null)
                 Destroy(m_Quad);
             if (m_Material != null)
@@ -113,11 +133,13 @@ namespace CardboardXR.Demos
         // The face comes after this long, in seconds.
         public const float k_FaceSeconds = 2f;
         // It's over after this long whatever happens, so nothing that never comes, such as a camera that isn't allowed, leaves it black.
-        public const float k_MostSeconds = 7f;
+        public const float k_MostSeconds = 16f;
         // How long the view has to be right without moving.
-        const float k_SettledSeconds = 0.3f;
+        const float k_SettledSeconds = 0.6f;
         // How much longer for the room's real depth, which a phone may not have.
-        const float k_DepthSeconds = 1.2f;
+        const float k_DepthSeconds = 2.5f;
+        // How much longer for the rest: the floor, which may not be in view, and the saved room, which this may not be.
+        public const float k_ArrangeSeconds = 6f;
         const float k_FadeSeconds = 0.25f;
         // The most one frame counts, so loading doesn't.
         const float k_MaxStep = 0.1f;
@@ -125,6 +147,7 @@ namespace CardboardXR.Demos
         float m_Waited;
         float m_SettledFor;
         float m_FlatFor;
+        float m_ArrangedFor;
         float m_FadedFor;
 
         public bool IsOver { get; private set; }
@@ -134,8 +157,8 @@ namespace CardboardXR.Demos
         public float Black => 1f - Mathf.Clamp01(m_FadedFor / k_FadeSeconds);
         public float Face { get; private set; }
 
-        // Each frame: AR knows where the head is, the camera's picture is live, it's in real depth, and something put the view elsewhere.
-        public void Update(bool tracks, bool isLive, bool isDeep, bool moved, float deltaTime)
+        // Each frame: AR knows where the head is, the camera's picture is live, it's in real depth, everything else has its place, and something put the view elsewhere.
+        public void Update(bool tracks, bool isLive, bool isDeep, bool isArranged, bool moved, float deltaTime)
         {
             m_Waited += deltaTime;
             var step = Mathf.Min(deltaTime, k_MaxStep);
@@ -147,7 +170,8 @@ namespace CardboardXR.Demos
             }
             var ready = tracks && isLive;
             m_FlatFor = ready && !isDeep ? m_FlatFor + step : 0f;
-            m_SettledFor = ready && !moved && (isDeep || m_FlatFor >= k_DepthSeconds) ? m_SettledFor + step : 0f;
+            m_ArrangedFor += ready && !isArranged ? step : 0f;
+            m_SettledFor = ready && !moved && (isArranged || m_ArrangedFor >= k_ArrangeSeconds) && (isDeep || m_FlatFor >= k_DepthSeconds) ? m_SettledFor + step : 0f;
             if (m_Waited > k_FaceSeconds)
                 Face = Mathf.MoveTowards(Face, 1f, step / k_FadeSeconds);
             RanOut = m_Waited >= k_MostSeconds;

@@ -85,6 +85,22 @@ namespace ProjectGuide
             ["Main Light"] = "the light",
         };
 
+        // The colors of the same things in the 3D model (LookAround).
+        static readonly Dictionary<string, string> k_Colors = new()
+        {
+            ["Head"] = "You",
+            ["AR Session"] = "Room",
+            ["XR Origin"] = "Room",
+            ["Main Light"] = "Room",
+            ["Viewer Setup"] = "Phone and Headset",
+            ["Demos"] = "Windows",
+            ["Gaze Panel"] = "Menus",
+            ["Settings Button"] = "Menus",
+            ["XR Interaction Manager"] = "Hands",
+            ["Hand Ray"] = "Hands",
+            ["Hand Joints"] = "Hands",
+        };
+
         static GUIStyle s_Style;
 
         static FolderNotes()
@@ -150,9 +166,32 @@ namespace ProjectGuide
 
         static void OnObject(EntityId id, Rect row)
         {
-            if (Shown && EditorUtility.EntityIdToObject(id) is GameObject thing && thing.transform.parent == null && thing.scene.name == "Core" &&
-                k_Objects.TryGetValue(thing.name, out var note))
-                Draw(row, thing.name, note);
+            if (!Shown || EditorUtility.EntityIdToObject(id) is not GameObject thing)
+                return;
+            // The 3D model: every object in its layer's color, and a note where there is one of its own.
+            if (LookAround.Root is { } model && thing.transform.root == model.transform)
+            {
+                if (LookAround.GroupOf(thing) is { } group)
+                    Tint(row, group.Color, thing.transform.parent == model.transform);
+                if (LookAround.NoteOf(thing.transform, out var name) is { } about && name == thing.name)
+                    Draw(row, thing.name, about.Short);
+                return;
+            }
+            if (thing.transform.parent != null || thing.scene.name != "Core" || !k_Objects.TryGetValue(thing.name, out var note))
+                return;
+            if (k_Colors.TryGetValue(thing.name, out var kind))
+                Tint(row, System.Array.Find(LookAround.Groups, group => group.Name == kind).Color, true);
+            Draw(row, thing.name, note);
+        }
+
+        // A bar at the left edge, and for the top of a group a wash of its color over the row.
+        static void Tint(Rect row, Color color, bool isTop)
+        {
+            if (Event.current.type != EventType.Repaint)
+                return;
+            EditorGUI.DrawRect(new Rect(32f, row.y + 1f, 4f, row.height - 2f), color);
+            if (isTop)
+                EditorGUI.DrawRect(new Rect(36f, row.y, row.xMax - 36f, row.height), new Color(color.r, color.g, color.b, 0.14f));
         }
 
         static void Draw(Rect row, string name, string note)

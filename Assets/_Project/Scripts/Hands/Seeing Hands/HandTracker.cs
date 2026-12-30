@@ -75,6 +75,8 @@ namespace CardboardXR.Hands
         // stretch, the phone held at the chest, was measured 1.03 m away. What does is how they
         // arrive: a stray appears far away, and the real hand gets there by being followed outward.
         const float k_MaxReach = 0.8f;
+        // One found again just after it was lost can be a little farther out, by the depth sensor, but not across the room.
+        const float k_MaxReachBack = 1f;
         // A depth sensor sees the hand's skin; the fit places its joints, about this far inside.
         const float k_SkinToJoints = 0.01f;
         // Shapes that miss their landmarks by more than this, in pixels, are replaced by the last good
@@ -177,6 +179,16 @@ namespace CardboardXR.Hands
 
         // Goes up by one with each result placed.
         public int ResultCount { get; private set; }
+
+        // Goes up by one with each new hand taken, and not for one found again just after it was lost.
+        public int HandCount { get; private set; }
+
+        // How far away the depth sensor has the latest result's palm, in meters; NaN where it can't tell.
+        public float MeasuredDistance { get; private set; } = float.NaN;
+
+        // Whether Apple's model is looking at the images as well, and how long ago it last saw this hand, in seconds.
+        public bool HasSecondModel => UsesVision && Time.unscaledTime - m_AnsweredAt <= HandTrust.k_WitnessSeconds;
+        public float SightedFor => Time.unscaledTime - m_SightedAt;
 
         // For the latest result: the thumb and index fingertips' distance in the image over the palm's
         // size there, from the model's 2D landmarks, its most reliable output; its hand presence
@@ -305,6 +317,7 @@ namespace CardboardXR.Hands
         readonly List<HandSighting> m_Seen = new();
         readonly Vector2[] m_SightedPoints = new Vector2[HandGeometry.JointCount];
         float m_SightedAt = float.NegativeInfinity;
+        float m_AnsweredAt = float.NegativeInfinity;
         float m_NextLook;
         float m_NextHeatCheck;
         bool m_Hot;
@@ -564,6 +577,7 @@ namespace CardboardXR.Hands
         {
             m_LookMs += m_Vision.Milliseconds;
             m_Answers++;
+            m_AnsweredAt = Time.unscaledTime;
             SightingCount++;
             SightedGap = float.NaN;
             // Its joints are shares of the image, measured in the size MediaPipe's models get.
@@ -1193,7 +1207,7 @@ namespace CardboardXR.Hands
             var measured = float.NaN;
             if (m_UseDepth && m_DepthSampler.TimestampNs == imageNs && !TryMeasurePalm(out measured))
                 m_DepthNoPixels++;
-            if (m_Acquiring && !WithinReach(distance, measured))
+            if (m_Acquiring && !WithinReach(distance, measured) || m_IsBack && measured > k_MaxReachBack)
             {
                 DropOutOfReach(distance, measured);
                 return true;
@@ -1203,6 +1217,9 @@ namespace CardboardXR.Hands
                 DropOutOfReach(distance, measured);
                 return true;
             }
+            if (m_Acquiring)
+                HandCount++;
+            MeasuredDistance = float.IsNaN(measured) ? measured : measured + k_SkinToJoints;
             m_Acquiring = m_IsBack = false;
             m_DroppingStray = false;
             m_Grace.Hit();
