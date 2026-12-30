@@ -176,8 +176,8 @@ namespace CardboardXR.Stereo
 
         // Where the camera is from the eyes, which is as much the viewer's doing as the phone's. The defaults suit a phone
         // with its camera at the left end, in a Cardboard viewer.
-        public static readonly VisionSetting NaturalView = Percent(VisionPage.Lenses, "naturalView", "Real viewpoint",
-            "Shows the room from your eyes, not the camera. Lower it if edges stretch. Needs Real room depth", 0f, 100f, 10f, 100f);
+        public static readonly VisionSetting SideView = Percent(VisionPage.Lenses, "sideView", "Real viewpoint",
+            "Higher puts your hands exactly where they are, but blurs more beside near things", 0f, 100f, 10f, 0f);
         public static readonly VisionSetting CameraAside = Range(VisionPage.Lenses, "cameraAside", "Camera to the left",
             "How far left of your nose the camera is. Change it if your hands look off to one side", -100f, 100f, 2f,
             () => 62f, v => Signed(v, "0", " mm"));
@@ -236,7 +236,9 @@ namespace CardboardXR.Stereo
             "How far around you games reach full screen. Lower it to see their corners more easily", 70f, 120f, 5f, () => 110f, Degrees);
 
         public static readonly VisionSetting WindowShadows = Toggle(VisionPage.Picture, "windowShadows", "Window shadows",
-            "A soft shadow straight under each window and menu, on whatever is below it", true);
+            "A soft dark line right under each large window", true);
+        public static readonly VisionSetting WindowOpacity = Percent(VisionPage.Picture, "windowOpacity", "Window opacity",
+            "How solid windows and menus are. Lower shows more of what's behind them", 30f, 100f, 5f, 80f);
 
         // Speed: what costs heat and battery.
         public static readonly VisionSetting Sharpness = Percent(VisionPage.Speed, "sharpness", "Sharpness",
@@ -263,7 +265,7 @@ namespace CardboardXR.Stereo
             v => v < 0.5f ? "Low" : v < 1.5f ? "Normal" : "High");
         public static readonly VisionSetting HandHint = Toggle(VisionPage.Controls, "handHint", "Raise hand reminder",
             "Says so when the camera can't see a hand to pinch with", true);
-        public static readonly VisionSetting HoldTime = Range(VisionPage.Controls, "holdTime", "Hold to recenter",
+        public static readonly VisionSetting HoldTime = Range(VisionPage.Comfort, "holdTime", "Hold to recenter",
             "How long to hold a screen tap before the view recenters", 0.5f, 3f, 0.25f, () => 1f, v => Number(v, "0.##") + " s");
 
         public static readonly VisionSetting HandWait = Range(VisionPage.Controls, "handWait", "Hand wait",
@@ -274,6 +276,8 @@ namespace CardboardXR.Stereo
             "Draws your tracked hand's joints and bones, with 6DoF on", true);
         public static readonly VisionSetting VolumeByThumb = Toggle(VisionPage.Controls, "volumeByThumb", "Thumbs up volume",
             "Hold a thumbs up, then turn it: upright is full volume, a quarter turn left is silent", true);
+        public static readonly VisionSetting PhotoGestures = Toggle(VisionPage.Controls, "photoGestures", "Photo gestures",
+            "With 6DoF on. Two C hands facing each other take a photo, two L hands a screenshot", true);
 
         // Room, with how steady the view has been below them (VisionPanel).
         public static readonly VisionSetting SteadyStill = Toggle(VisionPage.Room, "steadyStill", "Steady when still",
@@ -313,7 +317,7 @@ namespace CardboardXR.Stereo
 
         // Whether a setting changes how the picture meets the lenses, so the eyes have to be made again.
         public static bool IsLens(VisionSetting setting) =>
-            setting.Page == VisionPage.Lenses && setting != NaturalView && setting != CameraAside && setting != CameraAbove &&
+            setting.Page == VisionPage.Lenses && setting != SideView && setting != CameraAside && setting != CameraAbove &&
             setting != CameraAhead || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges &&
             setting != LiveView;
 

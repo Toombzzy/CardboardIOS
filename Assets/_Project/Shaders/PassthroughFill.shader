@@ -5,6 +5,7 @@
 //   Shrink makes a small copy of the picture with, in alpha, one over the depth (0 without any). Spread then gives each
 // place the average of those around it, by far the most of it from the farthest, in color and in depth.
 //   Before both, Steady averages the depth itself with that of the images before (DepthSteady).
+//   Reach and Outline tell the two sides of every step from near to far apart, for the picture's layers (PictureLayers).
 //   Gather and Smooth make the smooth depth of the whole room, without what's within reach (RoomDepth).
 Shader "CardboardXR/PassthroughFill"
 {
@@ -308,6 +309,127 @@ Shader "CardboardXR/PassthroughFill"
                 float2 inside = min(at, 1.0 - at);
                 float known = smoothstep(0.0, 0.12, min(inside.x, inside.y));
                 return float4(lerp(room, past, (1.0 - _Share) * known), 0.0, 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        // For the picture's grid: around each place, one over the depth of the nearer side of a step (red) and of the farther (green), the same without
+        // a step, and whether one is close by (blue).
+        Pass
+        {
+            Name "Reach"
+            HLSLPROGRAM
+            #pragma fragment Frag
+            #include "PictureSteps.hlsl"
+
+            // How far the sides reach over each other, in pixels of the depth map: more than Outline looks, so that where the grid goes from the one to
+            // the other is out of its sight. And how far the farther side has to be drawn.
+            #define SIDES 3
+            #define CLOSE 5
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float2 uv = input.uv;
+                float nearest = 0.0, farthest = 1e3, closest = 0.0, farOff = 1e3, steep = 0.0, steepClose = 0.0;
+                for (int y = -CLOSE; y <= CLOSE; y++)
+                    for (int x = -CLOSE; x <= CLOSE; x++)
+                    {
+                        float2 found = NearAndSteep(uv + float2(x, y) * _DepthMap_TexelSize.xy);
+                        float there = found.x;
+                        closest = max(closest, there);
+                        farOff = min(farOff, there);
+                        steepClose = max(steepClose, found.y);
+                        if (max(abs(x), abs(y)) > SIDES)
+                            continue;
+                        nearest = max(nearest, there);
+                        farthest = min(farthest, there);
+                        steep = max(steep, found.y);
+                    }
+                float isClose = IsStep(closest, farOff, steepClose) ? 1.0 : 0.0;
+                bool isStep = IsStep(nearest, farthest, steep);
+                float2 sum = 0.0, count = 0.0;
+                for (int j = -SIDES; j <= SIDES; j++)
+                    for (int i = -SIDES; i <= SIDES; i++)
+                    {
+                        float there = NearAndSteep(uv + float2(i, j) * _DepthMap_TexelSize.xy).x;
+                        float side = SideOf(there, nearest, farthest);
+                        float2 weight = isStep ? float2(saturate(2.0 * side - 1.0), saturate(1.0 - 2.0 * side)) : 1.0;
+                        weight *= exp(-(i * i + j * j) / (isStep ? 6.0 : 1.5));
+                        sum += there * weight;
+                        count += weight;
+                    }
+                return float4(sum / max(count, 1e-5), isClose, 1.0);
+            }
+            ENDHLSL
+        }
+
+        // As fine as the picture: the two sides again, and in blue how much of this place is the nearer one's. The depth map is coarse and off at a
+        // step, so the places around vote, those of the same color the most: the outline comes from the picture. In alpha, whether there's a step.
+        Pass
+        {
+            Name "Outline"
+            HLSLPROGRAM
+            #pragma fragment Frag
+            #include "PictureSteps.hlsl"
+
+            TEXTURE2D(_CameraImage);
+
+            #define AROUND 2
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                // By whole pixels of the map, or the outline would have its steps.
+                float2 at = input.uv * _DepthMap_TexelSize.zw - 0.5, middle = round(at);
+                float nearest = 0.0, farthest = 1e3, steep = 0.0;
+                int x, y;
+                for (y = -AROUND; y <= AROUND; y++)
+                    for (x = -AROUND; x <= AROUND; x++)
+                    {
+                        float2 found = NearAndSteep((middle + float2(x, y) + 0.5) * _DepthMap_TexelSize.xy);
+                        nearest = max(nearest, found.x);
+                        farthest = min(farthest, found.x);
+                        steep = max(steep, found.y);
+                    }
+                if (!IsStep(nearest, farthest, steep))
+                {
+                    float here = NearAndSteep(input.uv).x;
+                    return float4(here, here, 1.0, 0.0);
+                }
+                float3 color = SAMPLE_TEXTURE2D_LOD(_CameraImage, sampler_LinearClamp, input.uv, 0).rgb;
+                float2 sum = 0.0, count = 0.0;
+                float votes = 0.0, all = 0.0;
+                for (y = -AROUND; y <= AROUND; y++)
+                    for (x = -AROUND; x <= AROUND; x++)
+                    {
+                        float2 place = middle + float2(x, y), off = place - at;
+                        float there = NearAndSteep((place + 0.5) * _DepthMap_TexelSize.xy).x;
+                        float side = SideOf(there, nearest, farthest);
+                        float2 weight = float2(saturate(2.0 * side - 1.0), saturate(1.0 - 2.0 * side));
+                        sum += there * weight;
+                        count += weight;
+                        float3 other = SAMPLE_TEXTURE2D_LOD(_CameraImage, sampler_LinearClamp, input.uv + off * _DepthMap_TexelSize.xy, 0).rgb - color;
+                        float vote = exp(-dot(off, off) / 3.0 - dot(other, other) / 0.02) * abs(2.0 * side - 1.0) + 1e-6 * exp(-dot(off, off));
+                        votes += side > 0.5 ? vote : 0.0;
+                        all += vote;
+                    }
+                return float4(sum / max(count, 1e-5), smoothstep(0.35, 0.65, votes / all), 1.0);
+            }
+            ENDHLSL
+        }
+
+        // One over the depth, and in green the most it changes from the pixel before to the one after, across or down.
+        Pass
+        {
+            Name "Near"
+            HLSLPROGRAM
+            #pragma fragment Frag
+            #include "PictureSteps.hlsl"
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float2 across = float2(_DepthMap_TexelSize.x, 0.0), down = float2(0.0, _DepthMap_TexelSize.y);
+                float steep = max(abs(Nearness(input.uv + across) - Nearness(input.uv - across)), abs(Nearness(input.uv + down) - Nearness(input.uv - down)));
+                return float4(Nearness(input.uv), steep, 0.0, 1.0);
             }
             ENDHLSL
         }

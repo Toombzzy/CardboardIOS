@@ -83,6 +83,19 @@ namespace CardboardXR.Demos.Video
             return entries;
         }
 
+        // Where a video is in a list, which may have been made anew since: by what it is, not which object. Or -1.
+        public static int IndexOf(List<VideoEntry> library, VideoEntry entry) => entry == null ? -1 : library.FindIndex(each =>
+            entry.DriveId != null ? each.DriveId == entry.DriveId : each.DriveId == null && each.Url == entry.Url);
+
+        // The one in use stays the same object in a new list, with how its download stands and the format the user picked. Where it is, or -1.
+        public static int Keep(List<VideoEntry> library, VideoEntry entry)
+        {
+            var index = IndexOf(library, entry);
+            if (index >= 0)
+                library[index] = entry;
+            return index;
+        }
+
         static bool IsVideo(string path) => Array.IndexOf(k_Extensions, Path.GetExtension(path).ToLowerInvariant()) >= 0;
 
         // The video files among present: your own first, by name, then the placeholders that are there,

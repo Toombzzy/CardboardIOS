@@ -30,6 +30,7 @@ uniform float grand;       // how many times larger the cinema is than that room
 uniform float curve;       // the radius the screen is bent to, or 0
 uniform int view;          // how the video is laid out, by its place in player.html's VIEWS
 uniform mat3 around;       // from the head to the world of a video that goes all around
+uniform float near;        // how many times larger than filmed that world looks
 uniform vec2 videoSize;
 uniform vec4 sideList, topList;
 uniform sampler2D sideMap, topMap;
@@ -133,7 +134,7 @@ void main() {
   // Flat 3D: each eye has its own half.
   if (view == 6) at3.x = at3.x * .5 + (side > 0. ? .5 : 0.);
   vec3 v = texture(video, at3).rgb;
-  if (view >= 1 && view <= 5) { rgb = roundAt(around * vec3(tangent, -1.), side); solid = 1.; }
+  if (view >= 1 && view <= 5) { rgb = roundAt(around * vec3(tangent / near, -1.), side); solid = 1.; }
   vec4 ls = texture(sideMap, qs * flip + .5), lt = texture(topMap, qt * flip + .5);
   vec4 c = texture(captionMap, qc * flip + .5), m = texture(panelMap, qp * flip + .5);
   if (ahead) {
@@ -831,6 +832,76 @@ function picture(f) {
   window.webkit.messageHandlers.vrPicture.postMessage(jpeg.slice(jpeg.indexOf(",") + 1)).catch(() => {}).then(() => { sending = false; });
 }
 
+// ---------- the hand's skeleton ----------
+// As HandJointsView draws it in Unity: a ball for each joint and a rod for each bone, colored by finger. Each is a line with round ends, put
+// where its ends are seen through the lens.
+const HAND_VERTEX = `#version 300 es
+in vec2 p; in vec4 ends; in vec4 look;
+uniform vec2 px;
+flat out vec4 line; flat out vec4 tone;
+void main() { line = ends; tone = look; gl_Position = vec4(p / px * 2. - 1., 0., 1.); }`;
+const HAND_FRAGMENT = `#version 300 es
+precision highp float;
+flat in vec4 line; flat in vec4 tone;   // its ends, then its color and half its width, in pixels
+out vec4 color;
+void main() {
+  vec2 q = gl_FragCoord.xy - line.xy, d = line.zw - line.xy;
+  float r = distance(q, d * clamp(dot(q, d) / max(dot(d, d), 1e-4), 0., 1.)), a = clamp(tone.a - r + .5, 0., 1.);
+  color = vec4(tone.rgb * (1. - .35 * r / tone.a) * a, a);
+}`;
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+const FINGERS = [[1, .15, .1], [1, .5, 0], [1, .92, .1], [.1, .9, .2], [.2, .4, 1]];
+const toneOf = joint => joint ? FINGERS[(joint - 1) >> 2] : [1, 1, 1];
+const hand = {};
+// Where a point seen at this tangent is on the canvas, in pixels: main() in FRAGMENT the other way around. Null where the view ends.
+function seenAt(x, y, side, w, h) {
+  if (!set.stereo) return [(x / set.zoom * h / w + 1) / 2 * w, (y / set.zoom + 1) / 2 * h];
+  const [outer, inner, bottom, top] = set.fov;
+  if (x < -(side < 0 ? outer : inner) || x > (side < 0 ? inner : outer) || y < -bottom || y > top) return null;
+  // What the lens bends to this far out: by Newton's method, as it only goes one way.
+  const far = Math.hypot(x, y), bend = r => { let f = 1, p = 1; for (const k of set.k) { p *= r * r; f += k * p; } return f * r; };
+  let r = far;
+  for (let i = 0; i < 6; i++) { const e = 1e-3, slope = (bend(r + e) - bend(r - e)) / (2 * e); r = Math.max(0, r - (bend(r) - far) / Math.max(.2, slope)); }
+  const s = far > 1e-6 ? r / far : 1;
+  return [(x * s * set.lens + (set.width + side * set.spacing) / 2) / set.width * w, (y * s * set.lens + set.height) / set.tall * h];
+}
+// The rods and then the balls of one eye's hand, as [x, y, x, y, r, g, b, half width].
+function handLines(joints, pinched, side, w, h) {
+  const at = [], lines = [], scale = set.stereo ? set.lens / set.width * w : h / 2 / set.zoom;
+  for (let i = 0; i < 21; i++) {
+    const [x, y, z] = [joints[i * 3], joints[i * 3 + 1], joints[i * 3 + 2]], p = z > .05 ? seenAt((x - side * set.spacing / 2 * set.depth) / z, y / z, side, w, h) : null;
+    at.push(p && [...p, z]);
+  }
+  for (const [a, b] of BONES) if (at[a] && at[b])
+    lines.push([at[a][0], at[a][1], at[b][0], at[b][1], ...(b - a === 1 || a === 0 ? toneOf(b) : [1, 1, 1]), .003 / ((at[a][2] + at[b][2]) / 2) * scale]);
+  at.forEach((p, i) => { if (p) lines.push([p[0], p[1], p[0], p[1], ...toneOf(i), .006 * (pinched && (i === 4 || i === 8) ? 1.7 : 1) / p[2] * scale]); });
+  return lines;
+}
+function drawHand(joints, pinched, w, h) {
+  if (!hand.main) {
+    hand.main = program(HAND_VERTEX, HAND_FRAGMENT, ["p", "ends", "look"]);
+    hand.px = gl.getUniformLocation(hand.main, "px"); hand.array = gl.createVertexArray(); hand.buffer = gl.createBuffer();
+    gl.bindVertexArray(hand.array); gl.bindBuffer(gl.ARRAY_BUFFER, hand.buffer);
+    [[0, 2, 0], [1, 4, 2], [2, 4, 6]].forEach(([i, size, from]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 40, from * 4); });
+    gl.bindVertexArray(null);
+  }
+  gl.useProgram(hand.main); gl.uniform2f(hand.px, w, h);
+  gl.bindVertexArray(hand.array); gl.bindBuffer(gl.ARRAY_BUFFER, hand.buffer);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST);
+  for (const side of set.stereo ? [-1, 1] : [0]) {
+    const data = [];
+    for (const line of handLines(joints, pinched, side, w, h)) {
+      const [ax, ay, bx, by] = line, m = line[7] + 1, l = Math.min(ax, bx) - m, r = Math.max(ax, bx) + m, b = Math.min(ay, by) - m, t = Math.max(ay, by) + m;
+      for (const [x, y] of [[l, b], [r, b], [r, t], [l, b], [r, t], [l, t]]) data.push(x, y, ...line);
+    }
+    // Each eye's stays on its own half.
+    gl.scissor(side > 0 ? Math.round(w / 2) : 0, 0, side ? Math.round(w / 2) : w, h);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, data.length / 10);
+  }
+  gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(null);
+}
+
 function draw(f) {
   // What was on the way to the window says nothing of what's drawn here.
   if (windowed) { windowed = false; hasFrame = false; }
@@ -864,7 +935,7 @@ function draw(f) {
   gl.uniform1f(at.theatre, cinema ? f.theatre : 0); gl.uniform1f(at.grand, f.grand); gl.uniform1f(at.clear, f.clear);
   gl.uniform1f(at.far, f.far); gl.uniform1f(at.dotFar, f.dotFar);
   gl.uniform3fv(at.headAt, f.eye);
-  gl.uniform1f(at.curve, f.curve); gl.uniform1i(at.view, hasFrame ? f.view : 0); gl.uniformMatrix3fv(at.around, true, f.around);
+  gl.uniform1f(at.curve, f.curve); gl.uniform1i(at.view, hasFrame ? f.view : 0); gl.uniformMatrix3fv(at.around, true, f.around); gl.uniform1f(at.near, f.near || 1);
   gl.uniform2f(at.videoSize, video?.videoWidth || 1, video?.videoHeight || 1);
   gl.uniform4fv(at.sideList, f.lists && others.side.length ? f.lists.side : [0, 0, 0, 0]);
   gl.uniform4fv(at.topList, f.lists && others.top.length ? f.lists.top : [0, 0, 0, 0]);
@@ -881,6 +952,7 @@ function draw(f) {
   gl.uniform1f(at.dotShown, f.dot ? 1 : 0); gl.uniform3fv(at.dotColor, f.seen ? [.5, .83, 1] : [1, 1, 1]);
   gl.uniform4fv(at.wheel, f.wheel ?? [0, 0, 0, 0]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (f.joints) drawHand(f.joints, f.pinched, w, h);
 }
 
 let learnt = "";
@@ -895,6 +967,8 @@ addEventListener("message", e => {
       tell({ kind: "ready" });
     }
     if (m?.ytvrAbout) { about = m.ytvrAbout; if (about.id !== learnt) { learnt = about.id; looks = 0; learnView(); } if (about.lists) findOthers(); }
+    // The user says it goes around, and nothing else has.
+    if (m?.ytvrLook && about?.id === m.ytvrLook.id && looks <= 0) { looks = 40; cubeOrMap = VIEW.map; }
     if (m?.ytvrMoreShorts) findShorts(m.ytvrMoreShorts.id, m.ytvrMoreShorts.more);
     if (m?.ytvrPicture && set) picture(m.ytvrPicture);
     if (m?.ytvrFrame && set) draw(m.ytvrFrame);

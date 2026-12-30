@@ -88,6 +88,16 @@ namespace ProjectBootstrap
                     Render(camera, Path.Combine(folder, "crunchyroll-search.png"), 0f, 0f, preview);
                     ((RectTransform)Get(crunchyroll, "m_Panel")).gameObject.SetActive(false);
                 }
+                var maps = Demo("CardboardXR.Demos.Maps.MapsDemo, CardboardXR.Demos.Maps");
+                if (maps != null)
+                {
+                    Set(maps, "m_Core", core);
+                    Call(maps, "Build");
+                    MoveNew();
+                    Show(maps, "m_Panel", M3Theme.k_PanelDistance, 0f);
+                    Render(camera, Path.Combine(folder, "maps.png"), 0f, 0f, preview);
+                    ((RectTransform)Get(maps, "m_Panel")).gameObject.SetActive(false);
+                }
                 var games = Demo("CardboardXR.Demos.Games.GamesDemo, CardboardXR.Demos.Games");
                 if (games != null)
                 {
@@ -100,7 +110,7 @@ namespace ProjectBootstrap
                 foreach (var window in preview.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<M3Canvas>()))
                     window.gameObject.SetActive(false);
                 RenderDemoPanels(camera, folder, preview, MoveNew, core);
-                RenderFloorShadow(camera, preview, folder);
+                RenderShadow(camera, preview, folder);
                 Debug.Log($"[UiPreview] Wrote previews to {folder}");
             }
             finally
@@ -199,8 +209,8 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-player.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
-        // A window over a floor and the end of a table, with its shadow; then the same as the camera would see the room, and a scan's waves over it.
-        static void RenderFloorShadow(Camera camera, Scene scene, string folder)
+        // A window over a floor and the end of a table, with the line under it, locked; then the room as the camera sees it, and a scan's waves over it.
+        static void RenderShadow(Camera camera, Scene scene, string folder)
         {
             foreach (var root in scene.GetRootGameObjects())
                 root.SetActive(root == camera.gameObject);
@@ -219,25 +229,71 @@ namespace ProjectBootstrap
             var window = WorldUi.Panel("Shadow Window", null, WorldUi.WindowSize, M3Theme.k_PanelDistance);
             window.position = new Vector3(0f, 0f, M3Theme.k_PanelDistance);
             SceneManager.MoveGameObjectToScene(window.gameObject, scene);
-            var corners = new Vector3[4];
-            window.GetWorldCorners(corners);
-            var mesh = new Mesh();
-            var shadow = new GameObject("Shadow", typeof(MeshFilter), typeof(MeshRenderer));
-            SceneManager.MoveGameObjectToScene(shadow, scene);
-            shadow.GetComponent<MeshFilter>().sharedMesh = mesh;
-            shadow.GetComponent<MeshRenderer>().sharedMaterial = FloorShadow.Material;
-            FloorShadow.Material.SetFloat("_Alpha", 1f);
-            FloorShadow.Build(FloorShadow.From(corners),
-                from => from.x is > 0.25f and < 1.25f && from.z is > 1.35f and < 2.05f ? -0.775f : -1.3f, mesh);
+            window.GetComponent<WindowShadow>().Refresh();
+            var grab = window.GetComponent<PanelGrab>();
+            grab.Lock(true);
+            foreach (var badge in window.GetComponentsInChildren<WindowBadge>())
+                badge.Refresh();
             Render(camera, Path.Combine(folder, "window-shadow.png"), -22f, 0f, scene);
+            Render(camera, Path.Combine(folder, "window-locked.png"), 0f, 0f, scene);
+            RenderResting(camera, scene, folder, window);
             foreach (var root in scene.GetRootGameObjects())
                 root.SetActive(root == camera.gameObject || root == window.gameObject);
-            RenderCameraRoom(camera, scene, folder, FloorShadow.From(corners));
+            RenderCameraRoom(camera, scene, folder);
+        }
+
+        // A window whose app rests, with a picture of it in its place, and without one; then the menu of open apps.
+        static void RenderResting(Camera camera, Scene scene, string folder, RectTransform window)
+        {
+            M3.Text("Sample", window, "A sample window", M3Theme.Type.HeadlineSmall, new Vector2(0f, 60f), new Vector2(500f, 40f));
+            M3.Button("Sample Button", window, "Button", M3Button.Variant.Filled, new Vector2(0f, -40f), null);
+            var bar = WorldUi.Bar("Sample Bar", window, 84f);
+            M3.Button("Bar Button", bar, "In the bar", M3Button.Variant.Tonal, Vector2.zero, null);
+            foreach (var text in window.GetComponentsInChildren<TMP_Text>())
+                text.ForceMeshUpdate();
+            Canvas.ForceUpdateCanvases();
+            window.GetComponent<WindowShadow>().Refresh();
+            var picture = WindowPicture.Take(window);
+            var catalog = AssetDatabase.LoadAssetAtPath<DemoCatalog>("Assets/_Project/Demos/DemoCatalog.asset");
+            foreach (var (name, shown) in new[] { ("window-resting.png", picture), ("window-resting-no-picture.png", null) })
+            {
+                window.gameObject.SetActive(true);
+                var still = WindowStill.Make(window, catalog.Demos[1], shown, () => 0.4f);
+                SceneManager.MoveGameObjectToScene(still.gameObject, scene);
+                Call(still, "LateUpdate");
+                var shadow = still.gameObject.AddComponent<WindowShadow>();
+                Call(shadow, "OnEnable");
+                shadow.Refresh();
+                window.gameObject.SetActive(false);
+                Render(camera, Path.Combine(folder, name), 0f, 0f, scene);
+                // The next picture still needs the texture.
+                still.gameObject.SetActive(false);
+            }
+            var open = Object.FindObjectsByType<OpenAppsPanel>(FindObjectsInactive.Include).FirstOrDefault(found => found.gameObject.scene == scene) ??
+                       scene.GetRootGameObjects().Select(root => root.GetComponentInChildren<OpenAppsPanel>(true)).FirstOrDefault(found => found != null);
+            if (open != null)
+            {
+                var menu = (RectTransform)Get(open, "m_Root");
+                var panel = (RectTransform)menu.parent;
+                panel.gameObject.SetActive(true);
+                menu.gameObject.SetActive(true);
+                foreach (var count in new[] { 0, 3, 6 })
+                {
+                    open.Fill(catalog.Demos.Take(count).ToList());
+                    if (count > 0)
+                        open.Show(catalog.Demos[0], picture);
+                    CardboardXR.Hands.SettingsSummoner.Place(panel, menu, Vector3.zero, 0f, CardboardXR.Hands.SettingsSummoner.k_NearDistance);
+                    Render(camera, Path.Combine(folder, $"open-apps-{count}.png"), -8f, 0f, scene);
+                }
+                panel.gameObject.SetActive(false);
+            }
+            picture?.Drop();
+            window.gameObject.SetActive(true);
         }
 
         // The camera's picture of a striped room with a sensor's depth, at an eye 9 cm away: the stripes should be straight. The floor is 1.3 m down,
-        // with a table, and the window's shadow on both.
-        static void RenderCameraRoom(Camera camera, Scene scene, string folder, FloorShadow.Window window)
+        // with a table.
+        static void RenderCameraRoom(Camera camera, Scene scene, string folder)
         {
             const int w = 256, h = 192, detail = 4;
             var frustum = new Vector4(0f, 0f, 1.5f, 1.125f);
@@ -287,28 +343,32 @@ namespace ProjectBootstrap
 
             var fill = new Material(Shader.Find("CardboardXR/PassthroughFill"));
             using var room = new CardboardXR.Stereo.RoomDepth(fill);
-            var material = new Material(Shader.Find("CardboardXR/Passthrough")) { mainTexture = picture };
-            material.SetTexture("_DepthMap", depth);
-            material.SetMatrix("_DepthTransform", Matrix4x4.identity);
-            material.SetVector("_DepthFrustum", frustum);
-            material.SetFloat("_RealDepth", 1f);
-            material.SetFloat("_DepthWrite", 1f);
-            material.SetFloat("_DepthTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
-            material.SetFloat("_FlatDistance", 3f);
-            var screen = new GameObject("Screen", typeof(MeshFilter), typeof(MeshRenderer));
-            SceneManager.MoveGameObjectToScene(screen, scene);
-            screen.transform.rotation = tilt;
-            screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(w, h);
-            screen.GetComponent<MeshRenderer>().sharedMaterial = material;
-            FloorShadow.ForPicture(window, 1f, out var place, out var shape);
-            var (places, shapes) = (new Vector4[FloorShadow.k_Most], new Vector4[FloorShadow.k_Most]);
-            (places[0], shapes[0]) = (place, shape);
-            FloorShadow.SetOnPicture(places, shapes, 1);
+            using var layers = new CardboardXR.Stereo.PictureLayers(fill);
+            layers.Add(picture, depth, 1f / 3f);
+            var materials = new Material[3];
+            for (var layer = 0; layer < materials.Length; layer++)
+            {
+                var material = materials[layer] = new Material(Shader.Find("CardboardXR/Passthrough")) { mainTexture = picture, renderQueue = 1002 - layer };
+                layers.Show(material);
+                material.SetVector("_DepthFrustum", frustum);
+                material.SetFloat("_RealDepth", 1f);
+                material.SetFloat("_Layer", layer);
+                material.SetFloat("_DepthWrite", layer == CardboardXR.Stereo.PictureLayers.k_Behind ? 0f : 1f);
+                material.SetFloat("_DepthTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
+                material.SetFloat("_FlatDistance", 3f);
+                var screen = new GameObject("Screen", typeof(MeshFilter), typeof(MeshRenderer));
+                SceneManager.MoveGameObjectToScene(screen, scene);
+                screen.transform.rotation = tilt;
+                screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(w, h);
+                screen.GetComponent<MeshRenderer>().sharedMaterial = material;
+            }
             var from = camera.transform.position;
             camera.transform.position = new Vector3(0.05f, 0.03f, -0.07f);
             // As it was, every edge of the depth in it, and now.
             Render(camera, Path.Combine(folder, "camera-room-own-depth.png"), -22f, 0f, scene);
-            material.SetTexture("_RoomMap", room.Add(depth, Matrix4x4.identity, frustum, Matrix4x4.identity, 1f / 3f, 0f));
+            var smooth = room.Add(depth, Matrix4x4.identity, frustum, Matrix4x4.identity, 1f / 3f, 0f);
+            foreach (var material in materials)
+                material.SetTexture("_RoomMap", smooth);
             Render(camera, Path.Combine(folder, "camera-room.png"), -22f, 0f, scene);
 
             var ripple = new Material(Resources.Load<Shader>("RoomRipple"));
@@ -327,7 +387,6 @@ namespace ProjectBootstrap
             }
             Render(camera, Path.Combine(folder, "scan-ripple.png"), -22f, 0f, scene);
             camera.transform.position = from;
-            FloorShadow.SetOnPicture(places, shapes, 0);
         }
 
         static void WithSampleGames(System.Action<string> use)

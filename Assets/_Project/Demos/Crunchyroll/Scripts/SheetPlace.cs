@@ -41,17 +41,26 @@ namespace CardboardXR.Demos.Crunchyroll
         }
 
         // The part of the page that stays on each eye's own half of the screen: the two eyes' pictures are one layer shown twice, so what
-        // one may not show, neither does. Corners in order, none if nothing is left.
+        // one may not show, neither does. Corners in order, none if nothing is left. The list is the same one each time: this is asked every frame.
         public static List<Vector2> Visible(float[] left, float[] right)
         {
-            var page = new List<Vector2> { new(0f, 0f), new(1f, 0f), new(1f, 1f), new(0f, 1f) };
-            return Cut(Cut(page, left, -1f), right, 1f);
+            s_Shape.Clear();
+            s_Shape.Add(Vector2.zero);
+            s_Shape.Add(Vector2.right);
+            s_Shape.Add(Vector2.one);
+            s_Shape.Add(Vector2.up);
+            Cut(s_Shape, s_Cut, left, -1f);
+            Cut(s_Cut, s_Shape, right, 1f);
+            return s_Shape;
         }
 
-        static List<Vector2> Cut(List<Vector2> shape, float[] map, float side)
+        static readonly List<Vector2> s_Shape = new();
+        static readonly List<Vector2> s_Cut = new();
+
+        static void Cut(List<Vector2> shape, List<Vector2> kept, float[] map, float side)
         {
             float Inside(Vector2 p) => side * (map[0] * p.x + map[1] * p.y + map[2] - 0.5f * (map[6] * p.x + map[7] * p.y + map[8]));
-            var kept = new List<Vector2>();
+            kept.Clear();
             for (var i = 0; i < shape.Count; i++)
             {
                 var (from, to) = (shape[i], shape[(i + 1) % shape.Count]);
@@ -61,7 +70,6 @@ namespace CardboardXR.Demos.Crunchyroll
                 if (a >= 0f != b >= 0f)
                     kept.Add(Vector2.Lerp(from, to, a / (a - b)));
             }
-            return kept;
         }
     }
 }

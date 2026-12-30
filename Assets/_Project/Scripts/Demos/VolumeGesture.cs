@@ -54,7 +54,7 @@ namespace CardboardXR.Demos
             var guard = m_Core.HandRig.Guard;
             float? shown = null;
             if (PhoneVolume.Supported && VisionSettings.VolumeByThumb.On && tracker != null && tracker.isActiveAndEnabled && tracker.IsTracking &&
-                !guard.IsOpenBack && (m_Thumb.IsOn || !m_Core.HandRig.IsPinching))
+                !guard.IsOpenBack && !GestureGuard.Framing && (m_Thumb.IsOn || !m_Core.HandRig.IsPinching))
             {
                 ReadPose(tracker);
                 // To begin, nothing the whole hand plainly isn't.

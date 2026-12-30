@@ -58,6 +58,22 @@ namespace CardboardXR.Demos.Crunchyroll
 
         public override float BackgroundSeconds => m_ByTouch ? 0f : 0.5f;
 
+        // Its videos are protected, so there's no picture of them: its icon stands for it.
+        public override bool HasPicture => false;
+
+        public override bool CanSleep => !m_ByTouch;
+
+        PlaysOn m_PlaysOn;
+
+        public override void OnSleep(bool asleep)
+        {
+            if (asleep)
+                m_PlaysOn.Sleep(m_Status[0] > 0f);
+            CrunchyrollNative.Sleep(asleep);
+            if (!asleep)
+                m_PlaysOn.Wake(Time.unscaledTime);
+        }
+
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
@@ -109,6 +125,8 @@ namespace CardboardXR.Demos.Crunchyroll
         {
             CrunchyrollNative.Status(m_Status);
             var playing = m_Status[0] > 0f;
+            if (m_PlaysOn.Needs(playing, Time.unscaledTime))
+                CrunchyrollNative.Play();
             Label(m_Play, playing ? "pause" : "play_arrow", playing ? "Pause" : "Play");
             // An episode begins: it gets all of the window.
             if (playing && !m_WasPlaying)
@@ -117,9 +135,15 @@ namespace CardboardXR.Demos.Crunchyroll
             // The page it was on is gone.
             if (m_Filled && m_Status[2] <= 0f && !playing)
                 Fill(false);
-            if (m_Status[2] > 0f)
-                m_Hint.text = $"{YouTubeDemo.Clock(m_Status[1])} / {YouTubeDemo.Clock(m_Status[2])}";
+            // Worded once a second, not for every frame.
+            var shown = m_Status[2] > 0f ? new Vector2Int(Mathf.FloorToInt(m_Status[1]), Mathf.FloorToInt(m_Status[2])) : -Vector2Int.one;
+            if (shown == m_ShownClock)
+                return;
+            m_ShownClock = shown;
+            m_Hint.text = m_Status[2] > 0f ? $"{YouTubeDemo.Clock(m_Status[1])} / {YouTubeDemo.Clock(m_Status[2])}" : k_Hint;
         }
+
+        Vector2Int m_ShownClock = -Vector2Int.one;
 
         void Fill(bool on)
         {

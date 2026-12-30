@@ -136,6 +136,12 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
     _stage = nil;
 }
 
+// While the app rests.
+- (void)sleep:(BOOL)on
+{
+    [_web setAllMediaPlaybackSuspended:on completionHandler:nil];
+}
+
 // ---------- on the window ----------
 
 // From shares of the page to shares of the screen, as one of the page's points to one from the screen's middle.
@@ -423,6 +429,8 @@ extern "C" void CardboardXR_CrunchyrollShutdown()
     [s_Crunchyroll shutdown];
     s_Crunchyroll = nil;
 }
+
+extern "C" void CardboardXR_CrunchyrollSleep(int on) { [s_Crunchyroll sleep:on != 0]; }
 
 extern "C" void CardboardXR_CrunchyrollPlace(const float* maps, int eyes, const float* shape, int corners, float dotX, float dotY)
 {

@@ -125,6 +125,9 @@ namespace CardboardXR.Stereo
         Vector3 m_LastEyes;
         // How far the eyes have moved onto the camera, from 0 to 1.
         float m_EyesAtCameraAmount;
+        // ViewFrom, on the way there, and how fast that goes, in m/s.
+        Vector3 m_ViewFrom;
+        const float k_ViewShiftSpeed = 0.2f;
         // The heading correction in use while YawAligner starts over.
         Quaternion m_HeldCorrection = Quaternion.identity;
         // The full rotation from the tracker's space to ARCore's at the latest consistent pose, for
@@ -186,6 +189,23 @@ namespace CardboardXR.Stereo
         // of it again. In 3DoF the head has turned by the frame after.
         public int RecenteredFrame { get; private set; }
 
+        // Whether it's about to be, so the world isn't settled yet.
+        public bool IsRecentering => m_RecenterPending;
+
+        // The view was moved in the world while the user stood still, to meet the floor or go back to its place in the room: what this did to
+        // the world, as the user sees it. A panel that's there for the user, and not for the room, has to move along or it floats off.
+        public event System.Action<Pose> Shifted;
+
+        // From where AR's space was in the world to where it is, which moves what was seen in one place to be seen there still. Public, for testing.
+        public static Pose ShiftFrom(Pose before, Pose after)
+        {
+            var turn = after.rotation * Quaternion.Inverse(before.rotation);
+            return new Pose(after.position - turn * before.position, turn);
+        }
+
+        // Goes up whenever the mode changes: a place in AR's session space from before then means nothing.
+        public int Spaces { get; private set; }
+
         // Where the floor is in the world, and whether AR has found the real one there.
         public float VirtualFloorHeight => m_VirtualFloorHeight;
         public bool HasFloor => m_HasFloor;
@@ -215,9 +235,9 @@ namespace CardboardXR.Stereo
         // world. The eyes move there over m_EyeShiftSeconds.
         public bool EyesAtCamera { get; set; }
 
-        // How much of the way back to the viewer's eyes EyesAtCamera leaves them, from 0 to 1: with the room's
-        // depth measured, its image can be shown as the eyes would have seen it (PassthroughController).
-        public float NaturalView { get; set; }
+        // Where from the AR camera EyesAtCamera puts the eyes, in head axes: at it, or with the room's depth measured, where its image can be shown
+        // from another place too, farther back (PassthroughController).
+        public Vector3 ViewFrom { get; set; }
 
         // From the AR camera to the eyes, in head axes: as the view is drawn now, and as the user has set them.
         public Vector3 ShownCameraToEyes => CameraToEyes;
@@ -232,7 +252,7 @@ namespace CardboardXR.Stereo
         // the image's own delay, which doesn't matter in a hand-held view as it does in a viewer.
         public Transform FollowPose { get; set; }
 
-        Vector3 CameraToEyes => Vector3.Lerp(TrueCameraToEyes, Vector3.zero, m_EyesAtCameraAmount);
+        Vector3 CameraToEyes => Vector3.Lerp(TrueCameraToEyes, m_ViewFrom, m_EyesAtCameraAmount);
 
         // A detected real floor's height in ARCore's session space; the world eases to line it up
         // with the virtual floor.
@@ -271,6 +291,7 @@ namespace CardboardXR.Stereo
 
             ModeChanging?.Invoke(mode);
             m_Mode = mode;
+            Spaces++;
             var sixDof = mode == Mode.SixDof;
             m_ArPose.enabled = sixDof;
             m_Tracker.DrivesTransform = !sixDof;
@@ -357,8 +378,9 @@ namespace CardboardXR.Stereo
             if (wasTracking && m_Tracking && m_Filter.IsInitialized && m_Anchors == reanchors)
                 m_Ease = Vector3.ClampMagnitude(m_Ease + expected - ToVector3(m_Filter.PredictPosition(predictNs)), k_MaxEase);
 
-            m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f - NaturalView : 0f,
+            m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f : 0f,
                 Time.unscaledDeltaTime / Mathf.Max(0.01f, m_EyeShiftSeconds));
+            m_ViewFrom = Vector3.MoveTowards(m_ViewFrom, ViewFrom, k_ViewShiftSpeed * Time.unscaledDeltaTime);
             HoldHeading(nowNs);
             var rotation = Correction * trackerRotation;
             var eyes = m_LastEyes;
@@ -395,8 +417,12 @@ namespace CardboardXR.Stereo
                 m_Return.Accept(SessionToWorld);
             }
 
+            var before = SessionToWorld;
             UpdateHeightOffset();
             ReturnToRoom();
+            var after = SessionToWorld;
+            if (Shifted != null && (before.position != after.position || before.rotation != after.rotation))
+                Shifted(ShiftFrom(before, after));
             transform.SetPositionAndRotation(
                 m_RecenterRotation * (eyes - m_RecenterPivot) + Vector3.up * m_HeightOffset, m_RecenterRotation * rotation);
             // Kept fused while AR has lost track, so the view doesn't freeze.

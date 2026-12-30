@@ -63,6 +63,12 @@ namespace CardboardXR.Hands
         [SerializeField] RectTransform m_Above;
         [Tooltip("Optional: takes m_Above's place while it shows (the settings menu).")]
         [SerializeField] RectTransform m_AboveInstead;
+        [Tooltip("Optional: the same, but nearer to the user (the open apps).")]
+        [SerializeField] RectTransform m_AboveNear;
+
+        // How far away that one is, in meters. Its scale under the panel makes it look no larger for it.
+        public const float k_NearDistance = 0.85f;
+        public const float k_NearScale = k_NearDistance / M3Theme.k_OverlayDistance;
 
         static SettingsSummoner s_Instance;
 
@@ -92,8 +98,9 @@ namespace CardboardXR.Hands
         // Whether the panel is open, for PinchRouter: demos don't take pinches meanwhile.
         public static bool IsPanelOpen => s_Instance != null && s_Instance.IsOpen;
 
-        // What shows above the open panel, the app library or the settings menu, or null.
+        // What shows above the open panel, the app library, the settings menu or the open apps, or null.
         public RectTransform MenuShown => !IsOpen ? null
+            : m_AboveNear != null && M3Fade.IsShown(m_AboveNear.gameObject) ? m_AboveNear
             : m_AboveInstead != null && M3Fade.IsShown(m_AboveInstead.gameObject) ? m_AboveInstead
             : m_Above != null && M3Fade.IsShown(m_Above.gameObject) ? m_Above : null;
 
@@ -198,7 +205,15 @@ namespace CardboardXR.Hands
         }
 
         // M3Theme.k_OverlayDistance from the head along the panel's heading, a little below eye level, facing it.
-        void PlacePanel() => Place(m_Panel, m_AboveInstead != null && m_AboveInstead.gameObject.activeSelf ? m_AboveInstead : m_Above, m_Center, m_PanelYaw);
+        void PlacePanel() => PlaceAt(m_Center, m_PanelYaw);
+
+        // The panel and what's above it, for a head at center.
+        public void PlaceAt(Vector3 center, float yaw)
+        {
+            var near = m_AboveNear != null && m_AboveNear.gameObject.activeSelf;
+            Place(m_Panel, near ? m_AboveNear : m_AboveInstead != null && m_AboveInstead.gameObject.activeSelf ? m_AboveInstead : m_Above, center, yaw,
+                near ? k_NearDistance : M3Theme.k_OverlayDistance);
+        }
 
         // How far below the line of sight the panel goes, in degrees, for a panel and the one above it
         // of these heights in dp: k_MinPanelDrop, or enough that they clear each other by k_PanelGap.
@@ -209,8 +224,8 @@ namespace CardboardXR.Hands
         }
 
         // The panel below the line of sight from a head at center, facing it, and what's above it at
-        // eye level, upright and facing it too, both M3Theme.k_OverlayDistance away in the heading yaw.
-        public static void Place(RectTransform panel, RectTransform above, Vector3 center, float yaw)
+        // eye level, upright and facing it too, both M3Theme.k_OverlayDistance away in the heading yaw, unless what's above is nearer.
+        public static void Place(RectTransform panel, RectTransform above, Vector3 center, float yaw, float aboveDistance = M3Theme.k_OverlayDistance)
         {
             var drop = PanelDrop(panel.rect.height, above != null ? WindowBar.SizeWith(above).y : 0f);
             var direction = Quaternion.Euler(drop, yaw, 0f) * Vector3.forward;
@@ -218,7 +233,7 @@ namespace CardboardXR.Hands
             if (above == null)
                 return;
             var ahead = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-            above.SetPositionAndRotation(center + ahead * M3Theme.k_OverlayDistance, Quaternion.LookRotation(ahead, Vector3.up));
+            above.SetPositionAndRotation(center + ahead * aboveDistance, Quaternion.LookRotation(ahead, Vector3.up));
         }
 
         void LateUpdate()
@@ -261,7 +276,7 @@ namespace CardboardXR.Hands
             }
 
             // Not while the panel's open: it's already there.
-            if (m_Palm.Update(seen && !IsOpen, facing, Time.unscaledDeltaTime))
+            if (m_Palm.Update(seen && !IsOpen && !GestureGuard.Framing, facing, Time.unscaledDeltaTime))
             {
                 Debug.Log($"[Settings] Palm {(m_Palm.IsFacing ? "toward" : "away from")} the user " +
                           $"(facing {facing:F2}, {(sixDof ? "hand tracking" : "pinch sensor")})");

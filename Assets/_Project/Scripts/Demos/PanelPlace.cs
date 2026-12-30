@@ -60,11 +60,35 @@ namespace CardboardXR.Demos
         public bool IsHeld { get; private set; }
         public bool IsCarried { get; private set; }
 
+        // Whether it stays exactly where it is: no pinch carries it, and it doesn't come along.
+        public bool IsLocked { get; private set; }
+
+        public void Lock(bool locked, Vector3 head)
+        {
+            IsLocked = locked;
+            IsWalking = IsHeld = IsCarried = false;
+            // From here on, however far they've walked since.
+            StandAt(head, Point);
+        }
+
         public void Put(Vector3 head, Vector3 point, float facing)
         {
             Facing = facing;
             IsWalking = IsHeld = IsCarried = false;
             StandAt(head, point);
+        }
+
+        // The view was moved in the world (HeadPoseFusion.Shifted): the panel goes along, to stay where the user sees it.
+        public void Shift(Pose by)
+        {
+            var turn = by.rotation.eulerAngles.y;
+            m_Stand = by.rotation * m_Stand + by.position;
+            m_LastHead = by.rotation * m_LastHead + by.position;
+            m_Yaw += turn;
+            m_TargetYaw += turn;
+            m_YawFrom += turn;
+            m_FacingFrom += turn;
+            Facing += turn;
         }
 
         // The same place, seen from where the head is now.
@@ -88,7 +112,7 @@ namespace CardboardXR.Demos
             var step = Flat(head - m_LastHead).magnitude / deltaTime;
             m_LastHead = head;
             m_Speed = Mathf.Lerp(m_Speed, step, 1f - Mathf.Exp(-deltaTime / k_SpeedSmoothSeconds));
-            if (IsHeld)
+            if (IsHeld || IsLocked)
                 return false;
             if (!IsWalking)
             {
@@ -123,6 +147,8 @@ namespace CardboardXR.Demos
         // A pinch takes hold of it. hand is where it is from the head.
         public void Grab(Vector3 head, Vector3 hand)
         {
+            if (IsLocked)
+                return;
             StandAt(head, Point);
             IsWalking = IsCarried = false;
             IsHeld = true;

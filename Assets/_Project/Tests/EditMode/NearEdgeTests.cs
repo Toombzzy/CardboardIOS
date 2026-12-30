@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -18,18 +19,22 @@ namespace CardboardXR.Stereo.Tests
         const int k_Seen = 640;
         static readonly Vector4 k_Frustum = new(0f, 0f, 1.3f, 0.975f);
         static readonly Vector3 k_CameraToEyes = new(0.062f, -0.02f, -0.066f);
+        // As the app has them, unless a test says otherwise.
+        Vector3 m_Eyes = PassthroughController.ViewFrom(k_CameraToEyes, 0f);
+        // Whether the depth is off as a real sensor's is: by a little everywhere, and mixed over edges.
+        bool m_IsNoisy;
 
         enum Thing { Room, Bottle, Drawer, Hand }
 
         readonly List<Object> m_Made = new();
         Material m_FillMaterial;
         Material m_Screen;
+        Material m_Farther;
         Material m_Behind;
         Mesh m_Grid;
         RoomMemory m_Memory;
         RoomDepth m_Room;
-        RenderTexture m_Small;
-        RenderTexture m_Fill;
+        PictureLayers m_Layers;
         Texture2D m_Depth;
         Texture2D m_Picture;
 
@@ -48,11 +53,11 @@ namespace CardboardXR.Stereo.Tests
             LogAssert.ignoreFailingMessages = true;
             m_FillMaterial = Made(new Material(Shader.Find("CardboardXR/PassthroughFill")));
             m_Screen = Made(new Material(Shader.Find("CardboardXR/Passthrough")));
+            m_Farther = Made(new Material(Shader.Find("CardboardXR/Passthrough")));
             m_Behind = Made(new Material(Shader.Find("CardboardXR/Passthrough")));
             m_Grid = Made(PassthroughController.CreateGrid(k_DepthWidth, k_DepthHeight));
             m_Room = new RoomDepth(m_FillMaterial);
-            m_Small = Made(new RenderTexture(192, 144, 0, RenderTextureFormat.ARGBHalf) { wrapMode = TextureWrapMode.Clamp });
-            m_Fill = Made(new RenderTexture(192, 144, 0, RenderTextureFormat.ARGBHalf) { wrapMode = TextureWrapMode.Clamp });
+            m_Layers = new PictureLayers(m_FillMaterial);
             m_Depth = Made(new Texture2D(k_DepthWidth, k_DepthHeight, TextureFormat.RFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
             m_Picture = Made(new Texture2D(k_DepthWidth * k_Detail, k_DepthHeight * k_Detail, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp });
             var surround = Made(GameObject.CreatePrimitive(PrimitiveType.Cube));
@@ -69,6 +74,7 @@ namespace CardboardXR.Stereo.Tests
         public void TearDown()
         {
             m_Room?.Dispose();
+            m_Layers?.Dispose();
             foreach (var made in m_Made)
             {
                 if (made is RenderTexture texture)
@@ -115,50 +121,105 @@ namespace CardboardXR.Stereo.Tests
         {
             var turn = Quaternion.Euler(pitch, yaw, 0f);
             var meters = new float[k_DepthWidth * k_DepthHeight];
-            for (var i = 0; i < meters.Length; i++)
-                Trace(Vector3.zero, turn * Ray(i % k_DepthWidth, i / k_DepthWidth, k_DepthWidth, k_DepthHeight), hand, out meters[i], out _);
+            Parallel.For(0, meters.Length, i =>
+                Trace(Vector3.zero, turn * Ray(i % k_DepthWidth, i / k_DepthWidth, k_DepthWidth, k_DepthHeight), hand, out meters[i], out _));
+            if (m_IsNoisy)
+                meters = Sensed(meters);
             m_Depth.SetPixelData(meters, 0);
             m_Depth.Apply(false);
             var colors = new Color[m_Picture.width * m_Picture.height];
-            for (var i = 0; i < colors.Length; i++)
-                Trace(Vector3.zero, turn * Ray(i % m_Picture.width, i / m_Picture.width, m_Picture.width, m_Picture.height), hand, out _, out colors[i]);
+            var (width, tall) = (m_Picture.width, m_Picture.height);
+            Parallel.For(0, colors.Length, i => Trace(Vector3.zero, turn * Ray(i % width, i / width, width, tall), hand, out _, out colors[i]));
             m_Picture.SetPixels(colors);
             m_Picture.Apply(false);
 
-            m_FillMaterial.SetTexture("_CameraImage", m_Picture);
-            m_FillMaterial.SetTexture("_DepthMap", m_Depth);
-            m_FillMaterial.SetMatrix("_DepthTransform", Matrix4x4.identity);
-            m_FillMaterial.SetVector("_SmallSize", new Vector4(1f / 192f, 1f / 144f, 192f, 144f));
-            m_FillMaterial.SetFloat("_Unknown", 0.5f);
-            m_FillMaterial.SetTexture("_Small", m_Small);
-            using var commands = new CommandBuffer();
-            commands.SetRenderTarget(m_Small);
-            commands.DrawProcedural(Matrix4x4.identity, m_FillMaterial, 0, MeshTopology.Triangles, 3);
-            commands.SetRenderTarget(m_Fill);
-            commands.DrawProcedural(Matrix4x4.identity, m_FillMaterial, 1, MeshTopology.Triangles, 3);
-            Graphics.ExecuteCommandBuffer(commands);
+            m_Layers.Add(m_Picture, m_Depth, 0.5f);
             var room = m_Room.Add(m_Depth, Matrix4x4.identity, k_Frustum, Matrix4x4.Rotate(turn), 0.5f, 100f);
-            foreach (var material in new[] { m_Screen, m_Behind })
+            foreach (var material in new[] { m_Screen, m_Farther, m_Behind })
             {
+                m_Layers.Show(material);
                 material.mainTexture = m_Picture;
-                material.SetTexture("_DepthMap", m_Depth);
-                material.SetMatrix("_DepthTransform", Matrix4x4.identity);
                 material.SetVector("_DepthFrustum", k_Frustum);
                 material.SetFloat("_RealDepth", 1f);
                 material.SetFloat("_FlatDistance", 2f);
-                material.SetTexture("_FillMap", m_Fill);
                 material.SetTexture("_RoomMap", room);
-                material.SetTexture("_Small", m_Small);
                 material.SetMatrix("_CameraToSession", Matrix4x4.Rotate(turn));
                 material.SetFloat("_DepthTest", (float)CompareFunction.LessEqual);
             }
             m_Screen.SetFloat("_DepthWrite", 1f);
             m_Behind.SetFloat("_DepthWrite", 0f);
-            m_Behind.SetFloat("_IsFill", 1f);
+            m_Farther.SetFloat("_DepthWrite", 1f);
+            m_Farther.SetFloat("_Layer", PictureLayers.k_Farther);
+            m_Behind.SetFloat("_Layer", PictureLayers.k_Behind);
             if (!paint)
                 return;
             Set("m_NextPaint", 0f);
-            m_Memory.Paint(m_Picture, turn, Vector2.zero, new Vector2(k_Frustum.z, k_Frustum.w), false, m_Small, m_Fill, hand ? 0.4f : 1f);
+            m_Memory.Paint(m_Picture, turn, Vector2.zero, new Vector2(k_Frustum.z, k_Frustum.w), false, m_Layers.Small, m_Layers.Fill, hand ? 0.4f : 1f);
+        }
+
+        // As a sensor with a third of the map's detail has it, a percent or so off.
+        static float[] Sensed(float[] meters)
+        {
+            var sensed = new float[meters.Length];
+            for (var i = 0; i < meters.Length; i++)
+            {
+                var (x, y) = (i % k_DepthWidth, i / k_DepthWidth);
+                float sum = 0f, count = 0f;
+                for (var dy = -1; dy <= 1; dy++)
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        if (x + dx < 0 || x + dx >= k_DepthWidth || y + dy < 0 || y + dy >= k_DepthHeight)
+                            continue;
+                        sum += meters[(y + dy) * k_DepthWidth + x + dx];
+                        count++;
+                    }
+                sensed[i] = sum / count * (1f + 0.03f * (Mathf.PerlinNoise(x * 0.23f, y * 0.23f) - 0.5f));
+            }
+            return sensed;
+        }
+
+        // How much of an eye's picture, in percent, is nothing like what's really to be seen within a couple of pixels.
+        float Wrong(int eye, string name)
+        {
+            var (shown, _) = Look(eye, true, false, name);
+            var from = m_Eyes + new Vector3(eye * 0.031f, 0f, 0f);
+            var height = k_Seen * 3 / 4;
+            var truth = new Color[shown.Length];
+            for (var i = 0; i < truth.Length; i++)
+                Trace(from, new Vector3(((i % k_Seen + 0.5f) / k_Seen * 2f - 1f) * 0.5f, ((i / k_Seen + 0.5f) / height * 2f - 1f) * 0.375f, 1f), false, out _, out truth[i]);
+            var wrong = 0;
+            for (var i = 0; i < truth.Length; i++)
+            {
+                var (x, y) = (i % k_Seen, i / k_Seen);
+                var isRight = false;
+                for (var dy = -2; dy <= 2 && !isRight; dy++)
+                    for (var dx = -2; dx <= 2 && !isRight; dx++)
+                    {
+                        if (x + dx < 0 || x + dx >= k_Seen || y + dy < 0 || y + dy >= height)
+                            continue;
+                        var c = truth[(y + dy) * k_Seen + x + dx];
+                        isRight = Mathf.Abs(c.r - shown[i].r) + Mathf.Abs(c.g - shown[i].g) + Mathf.Abs(c.b - shown[i].b) < 0.25f;
+                    }
+                wrong += isRight ? 0 : 1;
+            }
+            return 100f * wrong / truth.Length;
+        }
+
+        // One eye was once three times as far from the camera as the other, and saw that much more of what the camera hadn't.
+        [Test]
+        public void BothEyesSeeTheRoomAboutAsWell()
+        {
+            m_IsNoisy = true;
+            LookAround();
+            var worst = new Dictionary<string, float>();
+            foreach (var (name, eyes) in new[] { ("true", k_CameraToEyes), ("app", m_Eyes) })
+            {
+                m_Eyes = eyes;
+                float left = Wrong(-1, "place-" + name), right = Wrong(1, "place-" + name);
+                worst[name] = Mathf.Max(left, right);
+                TestContext.WriteLine($"Eyes at {name}: {left:F2}% wrong on the left, {right:F2}% on the right");
+            }
+            Assert.Less(worst["app"], 0.6f * worst["true"]);
         }
 
         // What an eye gets, and the same traced.
@@ -167,7 +228,7 @@ namespace CardboardXR.Stereo.Tests
             m_Behind.SetFloat("_HasMemory", memory ? 1f : 0f);
             m_Behind.SetTexture("_Memory", m_Memory.Map);
             m_Behind.SetTexture("_MemoryNear", m_Memory.NearMap);
-            var from = k_CameraToEyes + new Vector3(eye * 0.031f, 0f, 0f);
+            var from = m_Eyes + new Vector3(eye * 0.031f, 0f, 0f);
             var height = k_Seen * 3 / 4;
             // A little less than the camera sees.
             const float half = 0.5f;
@@ -178,8 +239,8 @@ namespace CardboardXR.Stereo.Tests
             commands.SetGlobalVector("_ScreenParams", new Vector4(k_Seen, height, 1f + 1f / k_Seen, 1f + 1f / height));
             commands.SetViewProjectionMatrices(Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Translate(-from),
                 Matrix4x4.Frustum(-half * 0.05f, half * 0.05f, -half * 0.0375f, half * 0.0375f, 0.05f, 100f));
-            commands.DrawMesh(m_Grid, Matrix4x4.identity, m_Screen, 0, 0);
-            commands.DrawMesh(m_Grid, Matrix4x4.identity, m_Behind, 0, 0);
+            foreach (var layer in new[] { m_Behind, m_Farther, m_Screen })
+                commands.DrawMesh(m_Grid, Matrix4x4.identity, layer, 0, 0);
             Graphics.ExecuteCommandBuffer(commands);
             var before = RenderTexture.active;
             RenderTexture.active = target;

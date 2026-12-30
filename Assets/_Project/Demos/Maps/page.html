@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!-- The map and Street View for the Maps app (CardboardXRMaps.mm), with Google's own Maps JavaScript API and the user's own key. The app says what's
+pinched and where the head looks; this answers through the "maps" message handler. Google's logo and notices stay where Google puts them. -->
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 600 22px -apple-system, sans-serif; }
+#map, #street { position: absolute; inset: 0; }
+#street { visibility: hidden; }
+#back, #hint { position: absolute; left: 50%; transform: translate(-50%, -50%); padding: 14px 24px; border-radius: 28px; color: #fff;
+  background: rgba(20, 20, 24, .8); text-align: center; white-space: nowrap; display: none; }
+#back.at { background: #fff; color: #111; }
+#hint { top: 62%; font-size: 17px; }
+</style>
+</head>
+<body>
+<div id="map"></div><div id="street"></div><div id="hint">Pinch to walk where you look<br>Look down to go back to the map</div><div id="back">Pinch for the map</div>
+<script>
+"use strict";
+const tell = message => { try { webkit.messageHandlers.maps.postMessage(message); } catch {} };
+const by = id => document.getElementById(id);
+const rad = Math.PI / 180;
+let map, pano, service, inStreet = false, hinting = 0;
+window.gm_authFailure = () => tell({ problem: "Google didn't accept the key. Check that it's right and that the Maps JavaScript API is on for it.", badKey: 1 });
+
+function start() {
+  map = new google.maps.Map(by("map"), { center: { lat: 25, lng: 5 }, zoom: 3, disableDefaultUI: true, gestureHandling: "none", keyboardShortcuts: false,
+    clickableIcons: false, isFractionalZoomEnabled: false, tilt: 0 });
+  // Blue lines wherever there's a Street View to go to.
+  new google.maps.StreetViewCoverageLayer().setMap(map);
+  // Nothing of its own to press: the app turns it with the head.
+  pano = new google.maps.StreetViewPanorama(by("street"), { visible: false, disableDefaultUI: true, clickToGo: false, scrollwheel: false, linksControl: false,
+    motionTracking: false, motionTrackingControl: false, zoom: 0.7 });
+  service = new google.maps.StreetViewService();
+  tell({ ready: 1 });
+}
+
+// The place at a share of the view across and down.
+function placeAt(x, y) {
+  const projection = map.getProjection(), middle = projection.fromLatLngToPoint(map.getCenter()), scale = 2 ** map.getZoom();
+  return projection.fromPointToLatLng(new google.maps.Point(middle.x + (x - .5) * innerWidth / scale, middle.y + (y - .5) * innerHeight / scale));
+}
+
+async function enter(x, y) {
+  if (inStreet || !map.getProjection()) return;
+  const location = placeAt(x, y);
+  // About a fingertip on the map, however far out it's zoomed.
+  const radius = Math.min(10000, Math.max(50, 40 * 156543 * Math.cos(location.lat() * rad) / 2 ** map.getZoom()));
+  try {
+    const { data } = await service.getPanorama({ location, radius, preference: "nearest", source: "outdoor" });
+    if (inStreet) return;
+    inStreet = true;
+    const heading = data.tiles?.centerHeading ?? 0;
+    pano.setPano(data.location.pano);
+    pano.setPov({ heading, pitch: 0 });
+    pano.setVisible(true);
+    by("map").style.visibility = "hidden";
+    by("street").style.visibility = "visible";
+    by("hint").style.display = "block";
+    clearTimeout(hinting);
+    hinting = setTimeout(() => by("hint").style.display = "none", 7000);
+    tell({ street: heading, note: data.location.description || "Street View" });
+  } catch (error) {
+    tell({ note: error?.code === "ZERO_RESULTS" ? "No Street View there. The blue lines show where there is" : "Street View didn't open. Check your connection and try again" });
+  }
+}
+
+function leave() {
+  if (!inStreet) return;
+  inStreet = false;
+  const at = pano.getPosition();
+  pano.setVisible(false);
+  by("street").style.visibility = "hidden";
+  by("map").style.visibility = "visible";
+  by("hint").style.display = by("back").style.display = "none";
+  if (at) map.setCenter(at);
+}
+
+// Where the head looks. What's drawn for it is on the page about two frames later, and the app puts it where the head was looking then.
+function look(count, heading, pitch) {
+  if (!inStreet) return;
+  pano.setPov({ heading, pitch });
+  // The way back lies on the ground under the viewer, whichever way they face.
+  const half = 2 ** (1 - pano.getZoom()), below = pitch + 58, back = by("back");
+  back.style.display = below < 60 ? "block" : "none";
+  back.style.top = 50 + 50 * Math.tan(Math.min(below, 80) * rad) / half + "%";
+  back.className = pitch < -40 ? "at" : "";
+  requestAnimationFrame(() => requestAnimationFrame(() => tell({ drawn: [count, pano.getZoom()] })));
+}
+
+function walk(heading) {
+  const off = link => Math.abs(((link.heading - heading) % 360 + 540) % 360 - 180);
+  const next = (pano.getLinks() ?? []).filter(link => link && off(link) < 50).sort((a, b) => off(a) - off(b))[0];
+  if (inStreet && next) pano.setPano(next.pano);
+}
+
+window.mapsDo = (what, a, b, c) => {
+  if (!map) return;
+  if (what === "pan") map.panBy(-a * innerWidth, -b * innerHeight);
+  if (what === "zoom") map.setZoom(Math.min(20, Math.max(2, map.getZoom() + a)));
+  if (what === "satellite") map.setMapTypeId(a ? "hybrid" : "roadmap");
+  if (what === "enter") enter(a, b);
+  if (what === "leave") leave();
+  if (what === "look") look(a, b, c);
+  if (what === "walk") walk(a);
+};
+
+window.mapsSearch = async address => {
+  if (!map) return;
+  try {
+    const { results } = await new google.maps.Geocoder().geocode({ address });
+    map.fitBounds(results[0].geometry.viewport, 0);
+    tell({ note: results[0].formatted_address });
+  } catch (error) {
+    tell({ note: error?.code === "ZERO_RESULTS" ? "Nothing found for that" : error?.code === "REQUEST_DENIED" ? "To search, turn on the Geocoding API for your key" :
+      "The search didn't work. Check your connection and try again" });
+  }
+};
+
+const script = document.createElement("script");
+script.src = "https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=start&key=" + encodeURIComponent(window.mapsKey ?? "");
+script.onerror = () => tell({ problem: "Google Maps didn't load. Check your connection, then open Maps again." });
+document.head.append(script);
+</script>
+</body>
+</html>

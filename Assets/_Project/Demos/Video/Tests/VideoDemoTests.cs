@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using CardboardXR.Demos.Video;
 using NUnit.Framework;
 using UnityEngine;
@@ -161,6 +162,27 @@ namespace CardboardXR.Demos.Video.Tests
             Assert.Greater(View(0f, 10f, Projection.Full360).y, 0.4f);
             // No further than there's a picture.
             Assert.That(Vector3.Angle(Vector3.forward, View(80f, 0f, Projection.Half180)), Is.EqualTo(45f).Within(0.1f));
+        }
+
+        // Looking for videos again while one plays or downloads makes a new list, where that one may be elsewhere or gone.
+        [Test]
+        public void TheVideoInUseIsFoundInANewList()
+        {
+            var playing = new VideoEntry { Title = "b", Url = "/b.mp4" };
+            var loading = new VideoEntry { Title = "c", DriveId = "1AbCdEfGhIj", Status = "Downloading 40%" };
+            var again = new List<VideoEntry>
+            {
+                new() { Title = "a", Url = "/a.mp4" },
+                new() { Title = "b", Url = "/b.mp4" },
+                new() { Title = "c", DriveId = "1AbCdEfGhIj" },
+            };
+            Assert.AreEqual(1, VideoLibrary.Keep(again, playing));
+            Assert.AreSame(playing, again[1]);
+            Assert.AreEqual(2, VideoLibrary.Keep(again, loading));
+            Assert.AreEqual("Downloading 40%", again[2].Status);
+            Assert.AreEqual(-1, VideoLibrary.Keep(again, new VideoEntry { Url = "/gone.mp4" }));
+            Assert.AreEqual(-1, VideoLibrary.Keep(again, null));
+            Assert.AreEqual(3, again.Count);
         }
     }
 }

@@ -1,0 +1,24 @@
+{
+    "name": "CardboardXR.Demos.Maps",
+    "rootNamespace": "CardboardXR.Demos.Maps",
+    "references": [
+        "CardboardXR.Demos",
+        "CardboardXR.Demos.Crunchyroll",
+        "CardboardXR.Demos.YouTube",
+        "CardboardXR.Stereo",
+        "CardboardXR.Hands",
+        "CardboardXR.Interaction",
+        "UnityEngine.UI",
+        "CardboardXR.UI",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

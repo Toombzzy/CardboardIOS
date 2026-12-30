@@ -73,6 +73,12 @@ namespace CardboardXR.UI
             ["keyboard_arrow_down"] = 0xe313,
             ["history"] = 0xe889,
             ["sports_esports"] = 0xea28,
+            ["lock"] = 0xe897,
+            ["lock_open"] = 0xe898,
+            ["map"] = 0xe55b,
+            ["zoom_in"] = 0xe8ff,
+            ["zoom_out"] = 0xe900,
+            ["layers"] = 0xe53b,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

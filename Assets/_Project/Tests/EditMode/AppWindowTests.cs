@@ -301,13 +301,77 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void OnlyLargeWindowsHaveALineUnderThem()
+        {
+            Assert.IsTrue(WindowShadow.IsLarge(WorldUi.WindowSize));
+            Assert.IsFalse(WindowShadow.IsLarge(new Vector2(WorldUi.k_WindowWidth, 124f)), "the room scan's");
+            Assert.IsFalse(WindowShadow.IsLarge(new Vector2(400f, 300f)));
+            var line = WindowShadow.Line(WorldUi.WindowSize, 90f, WorldUi.k_WindowWidth);
+            Assert.Less(line.yMax, -WorldUi.k_WindowHeight / 2f - 90f, "clear of the window and its bar");
+            Assert.AreEqual(0f, line.center.x, 1e-3f);
+            Assert.Less(line.width, WorldUi.k_WindowWidth);
+        }
+
+        [Test]
+        public void ALockedWindowIsRedAndStaysWhereItIs()
+        {
+            var panel = WorldUi.Panel("Test", null, new Vector2(400f, 200f), M3Theme.k_PanelDistance);
+            try
+            {
+                panel.position = new Vector3(0.3f, 1.2f, 1.7f);
+                var grab = panel.GetComponent<PanelGrab>();
+                var circle = System.Array.Find(panel.GetComponentsInChildren<WindowBadge>(), badge => badge.IsLock);
+                var button = circle.GetComponent<UnityEngine.UI.Button>();
+                Color Shown()
+                {
+                    circle.Refresh();
+                    return circle.transform.Find("Circle").GetComponent<UnityEngine.UI.Image>().color;
+                }
+                Assert.IsFalse(grab.IsLocked);
+                Assert.AreEqual(Shown().r, Shown().g, 0.05f, "gray");
+                button.onClick.Invoke();
+                Assert.IsTrue(grab.IsLocked && grab.IsKept);
+                Assert.Greater(Shown().r, 3f * Shown().g, "red");
+                // Neither a pinch nor a walk moves it.
+                grab.Place.Grab(Vector3.zero, new Vector3(0f, 0f, 0.5f));
+                Assert.IsFalse(grab.Place.IsHeld);
+                var before = grab.Place.Point;
+                for (var i = 0; i < 120; i++)
+                    Assert.IsFalse(grab.Place.Walk(new Vector3(0f, 0f, -0.02f * i), 40f, 1f / 60f));
+                Assert.AreEqual(before, grab.Place.Point);
+                button.onClick.Invoke();
+                Assert.IsFalse(grab.IsLocked);
+                grab.Place.Grab(Vector3.zero, new Vector3(0f, 0f, 0.5f));
+                Assert.IsTrue(grab.Place.IsHeld, "unlocked, a pinch carries it again");
+            }
+            finally
+            {
+                Object.DestroyImmediate(panel.gameObject);
+            }
+        }
+
+        [Test]
+        public void RecenteringLeavesALockedWindowAtItsSpotInTheRoom()
+        {
+            var before = new Pose(new Vector3(0.2f, -0.3f, 0.5f), Quaternion.Euler(0f, 30f, 0f));
+            var after = new Pose(new Vector3(-1f, 0.1f, 0.7f), Quaternion.Euler(0f, -75f, 0f));
+            var spot = new Pose(new Vector3(0.4f, 1.1f, 2f), Quaternion.Euler(0f, 10f, 0f));
+            var window = spot.GetTransformedBy(before);
+            var now = PanelGrab.InSession(window, before).GetTransformedBy(after);
+            Assert.Less(Vector3.Distance(spot.GetTransformedBy(after).position, now.position), 1e-4f);
+            Assert.AreEqual(0f, Quaternion.Angle(spot.GetTransformedBy(after).rotation, now.rotation), 0.1f);
+        }
+
+        [Test]
         public void EveryPanelHasItsCirclesOverItsCorner()
         {
             var panel = WorldUi.Panel("Test", null, new Vector2(400f, 200f), M3Theme.k_PanelDistance);
             try
             {
                 var badges = panel.GetComponentsInChildren<WindowBadge>();
-                Assert.AreEqual(2, badges.Length);
+                Assert.AreEqual(3, badges.Length);
+                Assert.IsTrue(badges[2].IsLock);
+                Assert.AreEqual(48f, ((RectTransform)badges[0].transform).anchoredPosition.x - ((RectTransform)badges[2].transform).anchoredPosition.x, 1e-3f, "the lock left of the others");
                 Assert.IsFalse(badges[0].IsFullScreen, "the one that closes is found first");
                 var close = (RectTransform)badges[0].transform;
                 var badge = (RectTransform)badges[1].transform;
@@ -323,6 +387,46 @@ namespace CardboardXR.Stereo.Tests
                     Assert.AreEqual(0f, Quaternion.Angle(panel.rotation, badge.rotation), 1e-3f);
                 }
                 Assert.IsFalse(PanelGrab.IsEmptyPart(badge.gameObject, panel));
+            }
+            finally
+            {
+                Object.DestroyImmediate(panel.gameObject);
+            }
+        }
+
+        [Test]
+        public void LeavingFullScreenAfterRecenteringKeepsALockedWindowInItsSpot()
+        {
+            var before = new Pose(new Vector3(0.4f, 1.1f, 2f), Quaternion.Euler(0f, 10f, 0f));
+            var then = new Pose(new Vector3(0.2f, 0f, 0.5f), Quaternion.Euler(0f, 30f, 0f));
+            var now = new Pose(new Vector3(-1f, 0f, 0.7f), Quaternion.Euler(0f, -75f, 0f));
+            var inSession = PanelGrab.InSession(before, then);
+            Assert.AreEqual(before, DemoManager.AfterFull(before, inSession, false, true, now), "nothing has turned");
+            Assert.IsNull(DemoManager.AfterFull(before, inSession, true, false, now), "a place of its own again");
+            var back = DemoManager.AfterFull(before, inSession, true, true, now).Value;
+            Assert.Less(Vector3.Distance(inSession.position, PanelGrab.InSession(back, now).position), 1e-4f);
+            Assert.Greater(Vector3.Distance(before.position, back.position), 0.5f);
+        }
+
+        // Clearing out memory stops the picture, so not for every window that closes beside others.
+        [Test]
+        public void MemoryIsClearedAfterTheLastAppOrAFew()
+        {
+            Assert.IsTrue(DemoManager.ClearsNow(0, 1));
+            Assert.IsFalse(DemoManager.ClearsNow(2, 1));
+            Assert.IsTrue(DemoManager.ClearsNow(2, 4));
+        }
+
+        // The Editor's own garbage is counted now and then; the code's own would be there every time.
+        [Test, Retry(3)]
+        public void AskingForAWindowsSizeLeavesNoGarbage()
+        {
+            var panel = WorldUi.Panel("Test", null, WorldUi.WindowSize, M3Theme.k_PanelDistance);
+            try
+            {
+                WorldUi.Bar("Bar", panel, 80f);
+                WindowBar.SizeWith(panel);
+                Assert.That(() => { WindowBar.SizeWith(panel); }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
             }
             finally
             {

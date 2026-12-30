@@ -34,9 +34,9 @@ namespace CardboardXR.UI
         public static readonly Color OnPrimaryContainer = Hex(0xEADDFF);
         public static readonly Color SecondaryContainer = Hex(0x505050);
         public static readonly Color OnSecondaryContainer = Hex(0xF5F5F5);
-        public static readonly Color Surface = Hex(0x1C1C1C);
-        public static readonly Color SurfaceContainer = Hex(0x2D2D2D);
-        public static readonly Color SurfaceContainerHigh = Hex(0x343434);
+        public static readonly Color Surface = Hex(0x181818);
+        public static readonly Color SurfaceContainer = Hex(0x202020);
+        public static readonly Color SurfaceContainerHigh = Hex(0x282828);
         public static readonly Color SurfaceContainerHighest = Hex(0x424242);
         public static readonly Color OnSurface = Hex(0xF5F5F5);
         public static readonly Color OnSurfaceVariant = Hex(0xCCCCCC);

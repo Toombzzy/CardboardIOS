@@ -45,7 +45,7 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(VisionSettings.CameraAside.Value / 1000f, eyes.x, 1e-6f);
             Assert.AreEqual(-VisionSettings.CameraAbove.Value / 1000f, eyes.y, 1e-6f);
             Assert.AreEqual(-VisionSettings.CameraAhead.Value / 1000f, eyes.z, 1e-6f);
-            foreach (var setting in new[] { VisionSettings.NaturalView, VisionSettings.CameraAside, VisionSettings.CameraAbove, VisionSettings.CameraAhead })
+            foreach (var setting in new[] { VisionSettings.SideView, VisionSettings.CameraAside, VisionSettings.CameraAbove, VisionSettings.CameraAhead })
                 Assert.IsFalse(VisionSettings.IsLens(setting), $"{setting.Id} doesn't change the lenses");
         }
 

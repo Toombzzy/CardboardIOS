@@ -198,6 +198,32 @@ namespace CardboardXR.Hands
         public int SightingCount { get; private set; }
         public float SightedGap { get; private set; } = float.NaN;
 
+        // Both hands, as Apple's model saw them in one camera image, on iOS only. For gestures that take two (FrameGesture).
+        public event Action<IReadOnlyList<HandSighting>, long> HandsSeen;
+
+        // A sighting's joints as the user sees them, x right and y up, in pixels, and how sure each is.
+        public void ToUpright(HandSighting hand, Vector3[] points)
+        {
+            for (var i = 0; i < points.Length; i++)
+            {
+                var joint = hand.Joints[i];
+                Vector3 at = m_ImageXOnScreen * (joint.x * m_ImageWidth) + m_ImageYOnScreen * (joint.y * m_ImageHeight);
+                points[i] = new Vector3(at.x, at.y, joint.z);
+            }
+        }
+
+        // The AR session's own pointer while it runs, for plug-ins that use its camera.
+        public static IntPtr CameraSession()
+        {
+            var sessions = new List<UnityEngine.XR.ARSubsystems.XRSessionSubsystem>();
+            SubsystemManager.GetSubsystems(sessions);
+            var running = sessions.Find(session => session.running);
+            return running != null ? running.nativePtr : IntPtr.Zero;
+        }
+
+        // Which way up the camera image is, as HandSighting.Orientation.
+        public int ImageOrientation => HandSighting.Orientation(m_ImageXOnScreen, m_ImageYOnScreen);
+
         // How the models are doing, for the settings menu.
         public static string Summary { get; private set; } = "";
 
@@ -543,6 +569,7 @@ namespace CardboardXR.Hands
             // Its joints are shares of the image, measured in the size MediaPipe's models get.
             if (m_ImageWidth <= 0)
                 return;
+            HandsSeen?.Invoke(m_Seen, timeNs);
             HandRegion? where = m_Grace.Following ? m_Region ?? m_Recovery.LastRegion : null;
             if (where is { } region && IsSighted)
             {

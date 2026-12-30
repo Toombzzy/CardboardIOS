@@ -14,6 +14,7 @@ namespace CardboardXR.Demos
     // and eased back after AR jumps (RoomReturn), so a panel left alone in the world stays at its real spot.
     // Recentering turns the world around the user, so then the panel is put in front of them again, as it first
     // was, and stays there.
+    //   Locked, with the circle over its corner (WindowBadge), it stays at its spot in the room whatever happens, recentering too.
     [DefaultExecutionOrder(-105)]
     public class PanelGrab : MonoBehaviour
     {
@@ -43,7 +44,32 @@ namespace CardboardXR.Demos
         const float k_Farthest = 3.5f;
 
         // Whether it's where the user put it, now or in the saved room, so nothing else should move it (DemoManager.Arrange).
-        public bool IsKept { get; private set; }
+        public bool IsKept => m_Kept || IsLocked;
+        bool m_Kept;
+
+        public bool IsLocked => Place.IsLocked;
+
+        // Where it's locked in AR's own space, which recentering doesn't turn, and which of those spaces that was (HeadPoseFusion.Spaces).
+        Pose m_InSession;
+        int m_Space = -1;
+
+        public void Lock(bool locked)
+        {
+            var core = CoreServices.Instance;
+            if (!PlacedByOwner)
+                Place.Put(core != null ? core.Head.position : Vector3.zero, transform.position, Place.Facing);
+            Place.Lock(locked, core != null ? core.Head.position : Vector3.zero);
+            // Unlocked, it's still where the user wants it.
+            m_Kept |= !PlacedByOwner;
+            Debug.Log($"[Demos] {name} {(locked ? "locked where it is" : "unlocked")}");
+        }
+
+        // Public, for testing.
+        public static Pose InSession(Pose world, Pose sessionToWorld)
+        {
+            var back = Quaternion.Inverse(sessionToWorld.rotation);
+            return new Pose(back * (world.position - sessionToWorld.position), back * world.rotation);
+        }
 
         public bool IsHeld => Place.IsHeld;
 
@@ -57,12 +83,12 @@ namespace CardboardXR.Demos
             m_WasPutInFront = true;
             if (float.IsNaN(m_OpenedAt))
                 m_OpenedAt = Time.unscaledTime;
-            IsKept = false;
+            m_Kept = false;
             m_RecenteredFrame = CoreServices.Instance != null ? CoreServices.Instance.Fusion.RecenteredFrame : 0;
         }
 
         // It's back where the user had put it.
-        public void Keep() => IsKept = true;
+        public void Keep() => m_Kept = true;
 
         // A pose in the world from one relative to a head and its heading, and back. Public, for testing.
         public static Pose FromHead(Pose world, Vector3 head, float yaw)
@@ -85,22 +111,39 @@ namespace CardboardXR.Demos
             m_RecenteredFrame = recentered;
             if (!sixDof)
                 return;
+            // Unless it was locked in 3DoF, or AR has started over since: then nobody knows where that was.
+            if (IsLocked && m_Space == core.Fusion.Spaces && !core.Demos.IsFull(gameObject.scene))
+            {
+                var there = m_InSession.GetTransformedBy(core.Fusion.SessionToWorld);
+                transform.SetPositionAndRotation(there.position, there.rotation);
+                Place.Put(core.Head.position, there.position, Place.Facing);
+                return;
+            }
             // The user asked for it in front, so that's where it belongs now.
-            if (core.Room != null && core.Room.IsKnown)
+            if (!IsLocked && core.Room != null && core.Room.IsKnown)
             {
                 core.Room.ForgetScreen(name);
                 m_IsInRoom = true;
             }
             var pose = ToWorld(m_InFront, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f));
             Place.LetGo(core.Head.position);
-            IsKept = false;
+            m_Kept = false;
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put in front by recentering");
             transform.SetPositionAndRotation(pose.position, pose.rotation);
         }
 
+        // Every frame, as AR corrects its own space while the panel stays where it is in the room. Full screen isn't where it belongs.
+        void RememberPlace(CoreServices core, bool sixDof)
+        {
+            if (!IsLocked || PlacedByOwner || !sixDof || core.Fusion.IsRecentering || core.Demos != null && core.Demos.IsFull(gameObject.scene))
+                return;
+            m_InSession = InSession(new Pose(transform.position, transform.rotation), core.Fusion.SessionToWorld);
+            m_Space = core.Fusion.Spaces;
+        }
+
         void ReturnToRoom(CoreServices core)
         {
-            if (m_IsInRoom || PlacedByOwner || core.Room == null || float.IsNaN(m_OpenedAt))
+            if (m_IsInRoom || IsLocked || PlacedByOwner || core.Room == null || float.IsNaN(m_OpenedAt))
                 return;
             if (Time.unscaledTime - m_OpenedAt > k_ReturnSeconds)
             {
@@ -112,7 +155,7 @@ namespace CardboardXR.Demos
             m_IsInRoom = true;
             if (!core.Room.TryGetScreen(name, out var pose, out _) || !FacesUser(pose, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f)))
                 return;
-            IsKept = true;
+            m_Kept = true;
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, pose.position), $"{name} put back in the saved room");
             transform.SetPositionAndRotation(pose.position, pose.rotation);
         }
@@ -144,6 +187,7 @@ namespace CardboardXR.Demos
                 return;
             var sixDof = core.Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             FollowRecentering(core, sixDof);
+            RememberPlace(core, sixDof);
             ReturnToRoom(core);
             var pinching = IsPinching(core, sixDof);
             var began = pinching && !m_WasPinching;
@@ -172,7 +216,7 @@ namespace CardboardXR.Demos
             }
             Place.Carry(head.position, Hand(core, sixDof), Time.unscaledDeltaTime);
             m_Carried |= Place.IsCarried;
-            IsKept |= Place.IsCarried;
+            m_Kept |= Place.IsCarried;
             if (Place.IsCarried && !PlacedByOwner)
                 transform.SetPositionAndRotation(Place.Point, Quaternion.Euler(0f, Place.Facing, 0f) * m_StartRotation);
         }
@@ -188,6 +232,8 @@ namespace CardboardXR.Demos
 
         bool CanGrab(CoreServices core)
         {
+            if (IsLocked)
+                return false;
             // While the settings panel is open, only it takes pinches.
             if (core.Settings != null && core.Settings.IsOpen && !PlacedByOwner)
                 return false;

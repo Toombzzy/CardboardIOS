@@ -181,11 +181,34 @@ namespace CardboardXR.Demos.YouTube
         // A video needs to know where the head and the hand are all the time.
         public override float BackgroundSeconds => m_State == State.Menu ? 1f : 0f;
 
+        // Inside a video that goes all around, nothing else plays.
+        public override bool StopsOthers => m_State == State.Watching && IsRound(m_Status[3]);
+
+        // Of the ways a video is laid out, flat is 0 and flat 3D is 6 (VIEWS in player.html). Public, for testing.
+        public static bool IsRound(float view) => view is > 0f and < 6f;
+
         public override bool IsOnTop => m_State == State.Watching;
 
         public override bool HasGaze => YouTubeNative.HasGaze();
 
         public override void OnUseChanged(bool inUse) => m_SiteScreen.IsInUse = inUse;
+
+        public override bool CanSleep => !Covers(m_State);
+
+        PlaysOn m_PlaysOn;
+
+        public override void OnSleep(bool asleep)
+        {
+            m_SiteScreen.IsAsleep = asleep;
+            if (asleep)
+            {
+                StopVoice();
+                m_PlaysOn.Sleep(m_State == State.InWindow && m_Status[0] > 0f);
+            }
+            YouTubeNative.Sleep(asleep);
+            if (!asleep)
+                m_PlaysOn.Wake(Time.unscaledTime);
+        }
 
         void Update()
         {
@@ -211,9 +234,12 @@ namespace CardboardXR.Demos.YouTube
                 UpdatePlayer();
             if (m_State != State.Watching)
                 return;
+            YouTubeNative.Status(m_Status);
             SendPlace();
             ReturnScreen();
             SendHand();
+            SendJoints();
+            SendWords();
             SendVolume();
             UpdateCamera();
         }
@@ -378,6 +404,8 @@ namespace CardboardXR.Demos.YouTube
             m_Core.Passthrough.Choose(next == State.Watching && m_Before.SixDof);
             m_Core.HandTracker.enabled = next == State.Watching && m_Before.Hands;
             m_HandSent = false;
+            HandJointsView.DrawnElsewhere = next == State.Watching;
+            m_Messages = m_Core.Photos != null ? m_Core.Photos.Messages : 0;
         }
 
         // The video in the window, and its buttons.
@@ -385,19 +413,24 @@ namespace CardboardXR.Demos.YouTube
         {
             YouTubeNative.Status(m_Status);
             var (playing, time, length) = (m_Status[0] > 0f, m_Status[1], m_Status[2]);
+            if (m_PlaysOn.Needs(playing, Time.unscaledTime))
+                YouTubeNative.Button("Play");
             var words = m_Video.HasPicture ? "" : "Loading your video";
             if (m_VideoWords.text != words)
                 m_VideoWords.text = words;
             Label(m_Play, playing ? "pause" : "play_arrow", playing ? "Pause" : "Play");
-            // One that goes all around can only be looked around in there. Flat is 0 and Flat 3D is 6 (VIEWS in player.html).
-            var isRound = m_Status[3] is > 0f and < 6f;
+            // One that goes all around can only be looked around in there.
+            var isRound = IsRound(m_Status[3]);
             Label(m_Theatre, isRound ? "360" : "movie", isRound ? "Look around" : "Theatre");
             if (m_Big.gameObject.activeSelf == isRound)
                 m_Big.gameObject.SetActive(!isRound);
             m_Seek.Value = length > 0f ? time / length : 0f;
-            var clock = length > 0f ? $"{Clock(time)} / {Clock(length)}" : "";
-            if (m_Time.text != clock)
-                m_Time.text = clock;
+            // Worded once a second, not for every frame.
+            var shown = length > 0f ? new Vector2Int(Mathf.FloorToInt(time), Mathf.FloorToInt(length)) : -Vector2Int.one;
+            if (shown == m_ShownClock)
+                return;
+            m_ShownClock = shown;
+            m_Time.text = length > 0f ? $"{Clock(time)} / {Clock(length)}" : "";
         }
 
         static void Label(M3Button button, string icon, string label)
@@ -407,6 +440,8 @@ namespace CardboardXR.Demos.YouTube
             button.Icon = icon;
             button.Text = label;
         }
+
+        Vector2Int m_ShownClock;
 
         // Public, for testing.
         public static string Clock(float seconds)
@@ -502,6 +537,7 @@ namespace CardboardXR.Demos.YouTube
         void RestoreCore()
         {
             PinchRouter.End();
+            HandJointsView.DrawnElsewhere = false;
             m_CameraWanted = false;
             m_Core.Rig.OnlyPassthrough = false;
             m_Core.Rig.enabled = true;
@@ -630,6 +666,45 @@ namespace CardboardXR.Demos.YouTube
             m_Fingers[2] = fingers.z;
             YouTubeNative.Hand(m_Fingers, pinching);
             m_HandSent = true;
+        }
+
+        readonly float[] m_JointsSent = new float[HandGeometry.JointCount * 3];
+        bool m_JointsShown;
+        int m_Messages;
+
+        // The hand's skeleton, which the player draws over the video, for every frame.
+        void SendJoints()
+        {
+            var tracker = m_Core.HandTracker;
+            if (!VisionSettings.HandJoints.On || !tracker.isActiveAndEnabled || !tracker.IsTracking)
+            {
+                if (m_JointsShown)
+                    YouTubeNative.Joints(m_JointsSent, 0, false);
+                m_JointsShown = false;
+                return;
+            }
+            m_JointsShown = true;
+            // Over the real hand where the camera's view shows it, which is drawn from another place than the eyes'.
+            var from = ShowsRoom ? m_Core.Head.position : m_Core.Fusion.TrueEyes;
+            var turn = Quaternion.Inverse(m_Core.Head.rotation);
+            for (var i = 0; i < HandGeometry.JointCount; i++)
+            {
+                var at = turn * (tracker.Joints[i] - from);
+                m_JointsSent[i * 3] = at.x;
+                m_JointsSent[i * 3 + 1] = at.y;
+                m_JointsSent[i * 3 + 2] = at.z;
+            }
+            YouTubeNative.Joints(m_JointsSent, HandGeometry.JointCount, m_Core.HandRig.IsPinching);
+        }
+
+        // What a photo or screenshot has to say, which Unity's own notice would say under the player.
+        void SendWords()
+        {
+            var photos = m_Core.Photos;
+            if (photos == null || photos.Messages == m_Messages)
+                return;
+            m_Messages = photos.Messages;
+            YouTubeNative.Button("Say:" + photos.Message);
         }
 
         // The volume wheel, which the player draws beside the hand, as it covers Unity's.

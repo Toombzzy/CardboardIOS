@@ -1,0 +1,32 @@
+{
+    "name": "CardboardXR.Demos.Maps.Tests",
+    "rootNamespace": "CardboardXR.Demos.Maps.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "CardboardXR.Demos.Crunchyroll",
+        "CardboardXR.Demos.Maps",
+        "CardboardXR.Demos",
+        "CardboardXR.Hands",
+        "CardboardXR.Interaction",
+        "CardboardXR.Stereo",
+        "CardboardXR.UI",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

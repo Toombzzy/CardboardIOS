@@ -297,6 +297,9 @@ namespace CardboardXR.Stereo
             m_KnownFor = State == RoomState.Recognized && m_Fusion.IsArTracking ? m_KnownFor + Time.unscaledDeltaTime : 0f;
             if (m_Notice != null && M3Fade.IsShown(m_Notice) && Time.unscaledTime > m_NoticeUntil)
                 M3Fade.Hide(m_Notice);
+            // The user was put somewhere else in the world.
+            if (m_Notice != null && m_Notice.activeSelf && m_NoticeRecentered != m_Fusion.RecenteredFrame)
+                PutNotice();
         }
 
         void StartAfresh()
@@ -389,24 +392,55 @@ namespace CardboardXR.Stereo
             }
         }
 
-        // A line in front of the user for a few seconds, a little above the middle of the view, in the viewer or out of it.
+        // How far over the height of the eyes the line Say shows is, in degrees: about level, unless something's there (DemoManager).
+        public float NoticePitch { get; set; } = k_NoticePitch;
+        public const float k_NoticePitch = 2f;
+        public const float k_NoticeDistance = 1.15f;
+        int m_NoticeRecentered;
+
+        // Ahead of a head that looks along yaw, upright, however far up or down it looks. Public, for testing.
+        public static Pose NoticeAt(Vector3 head, float yaw, float pitch)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            var up = Mathf.Tan(pitch * Mathf.Deg2Rad) * k_NoticeDistance;
+            return new Pose(head + turn * new Vector3(0f, up, k_NoticeDistance), turn);
+        }
+
+        void PutNotice()
+        {
+            m_NoticeRecentered = m_Fusion.RecenteredFrame;
+            var head = m_Fusion.transform;
+            var ahead = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            var yaw = ahead.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(ahead).eulerAngles.y : 0f;
+            var at = NoticeAt(head.position, yaw, NoticePitch);
+            m_Notice.transform.SetPositionAndRotation(at.position, at.rotation);
+        }
+
+        // It stays where the user sees it while the view moves to meet the floor or the room, which is just when it's shown.
+        void OnShifted(Pose by)
+        {
+            if (m_Notice != null && m_Notice.activeSelf)
+                m_Notice.transform.SetPositionAndRotation(by.rotation * m_Notice.transform.position + by.position, by.rotation * m_Notice.transform.rotation);
+        }
+
+        void OnEnable() => m_Fusion.Shifted += OnShifted;
+
+        void OnDisable() => m_Fusion.Shifted -= OnShifted;
+
+        // A line in front of the user for a few seconds. It stays in the room as the head turns, like every panel.
         public void Say(string message)
         {
-            const float distance = 1f;
-            const float above = 9f;
             var size = new Vector2(420f, 48f);
             if (m_Notice == null)
             {
-                var canvas = M3.Canvas("Room Notice", m_Fusion.transform, size, distance, M3Theme.InverseSurface, M3Theme.k_ShapeSmall);
-                var direction = Quaternion.Euler(-above, 0f, 0f) * Vector3.forward;
-                canvas.localPosition = direction * distance;
-                canvas.localRotation = Quaternion.LookRotation(direction, Vector3.up);
+                var canvas = M3.Canvas("Room Notice", transform, size, k_NoticeDistance, M3Theme.InverseSurface, M3Theme.k_ShapeSmall);
                 m_NoticeText = M3.Text("Message", canvas, "", M3Theme.Type.BodyMedium, Vector2.zero, size - new Vector2(24f, 4f), M3Theme.InverseOnSurface);
                 m_Notice = canvas.gameObject;
                 m_Notice.SetActive(false);
             }
             m_NoticeText.text = message;
             m_NoticeUntil = Time.unscaledTime + k_NoticeSeconds;
+            PutNotice();
             M3Fade.Show(m_Notice);
         }
     }

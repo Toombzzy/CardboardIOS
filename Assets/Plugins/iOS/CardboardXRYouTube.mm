@@ -125,6 +125,7 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     BOOL _sendingHead;
     BOOL _sendingHand;
     BOOL _sendingPlace;
+    BOOL _sendingJoints;
     // Goes up with each video, so a late answer about the last one is ignored.
     int _watchCount;
 
@@ -248,6 +249,16 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     _browser = nil;
 }
 
+// Neither plays nor draws while the app rests. The page with the video isn't hidden, which could make it pause by itself.
+- (void)sleep:(BOOL)on
+{
+    if (_state == CardboardXRYouTubeWatching || _state == CardboardXRYouTubeBrowsing)
+        return;
+    [_player setAllMediaPlaybackSuspended:on completionHandler:nil];
+    [_browser setAllMediaPlaybackSuspended:on completionHandler:nil];
+    _browser.hidden = on;
+}
+
 // iOS stops a web view's process when memory runs short, which leaves it blank.
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView
 {
@@ -293,6 +304,7 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     _sendingHead = NO;
     _sendingHand = NO;
     _sendingPlace = NO;
+    _sendingJoints = NO;
     [_player evaluateJavaScript:@"window.nativeStart && stop(); 0" completionHandler:nil];
     [self hideWebView:_player frame:UnityGetGLViewController().view.bounds];
     [_bar removeFromSuperview];
@@ -714,6 +726,24 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     }];
 }
 
+// The hand's joints from the eyes, three numbers each (right, up and ahead, in meters), or none. One at a time, as they come for every frame.
+- (void)sendJoints:(const float*)joints count:(int)count pinching:(BOOL)pinching
+{
+    if (_state != CardboardXRYouTubeWatching || (_sendingJoints && count > 0))
+        return;
+    NSMutableString* list = [NSMutableString stringWithCapacity:512];
+    for (int i = 0; i < count * 3; i++)
+        [list appendFormat:i == 0 ? @"%.3f" : @",%.3f", joints[i]];
+    _sendingJoints = YES;
+    __weak CardboardXRYouTubeController* weakSelf = self;
+    [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeJoints && nativeJoints([%@],%d); 0", list, pinching ? 1 : 0]
+        completionHandler:^(id result, NSError* error) {
+        CardboardXRYouTubeController* me = weakSelf;
+        if (me != nil)
+            me->_sendingJoints = NO;
+    }];
+}
+
 // Where the head is in Unity's world, in the page's axes (right, up and back, in meters), which way it faces
 // (radians to the left), a number that changes when that world is turned or moved, and when it was
 // there, in seconds on Unity's clock.
@@ -1043,6 +1073,8 @@ extern "C" void CardboardXR_YouTubeShutdown()
     s_Controller = nil;
 }
 
+extern "C" void CardboardXR_YouTubeSleep(int on) { [s_Controller sleep:on != 0]; }
+
 // Plays the video with this id in the app's window, with the settings as they are now.
 extern "C" void CardboardXR_YouTubeWatch(const char* video, const char* settings)
 {
@@ -1097,6 +1129,12 @@ extern "C" int CardboardXR_YouTubeState()
 extern "C" void CardboardXR_YouTubeHand(const float* fingers, int pinching)
 {
     [s_Controller sendHand:fingers pinching:pinching != 0];
+}
+
+// count joints, as sendJoints has them.
+extern "C" void CardboardXR_YouTubeJoints(const float* joints, int count, int pinching)
+{
+    [s_Controller sendJoints:joints count:count pinching:pinching != 0];
 }
 
 // Four numbers, as sendPlace has them.

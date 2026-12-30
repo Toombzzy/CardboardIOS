@@ -29,11 +29,12 @@ namespace CardboardXR.Demos
             float radius = k_Radius)
         {
             var panel = M3.Canvas(name, parent, sizeDp, distance, color ?? M3Theme.SurfaceContainer, radius);
+            panel.gameObject.AddComponent<M3Backdrop>();
             panel.gameObject.AddComponent<GazeCanvas>();
             // Drawn before the settings panel, the pointer and the hand, which would otherwise show through it.
             panel.GetComponent<Canvas>().sortingOrder = k_SortingOrder;
             panel.gameObject.AddComponent<PanelGrab>();
-            panel.gameObject.AddComponent<FloorShadow>();
+            panel.gameObject.AddComponent<WindowShadow>();
             WindowBadge.Add(panel, canFill: true);
             return panel;
         }
@@ -42,6 +43,7 @@ namespace CardboardXR.Demos
         public static RectTransform Bar(string name, RectTransform window, float height, float width = k_WindowWidth)
         {
             var bar = M3.Surface(name, window, Vector2.zero, new Vector2(width, height), M3Theme.SurfaceContainerHigh, k_Radius, raycastTarget: true).rectTransform;
+            bar.gameObject.AddComponent<M3Backdrop>();
             bar.gameObject.AddComponent<M3Window>().SetRadius(k_Radius);
             bar.gameObject.AddComponent<WindowBar>();
             bar.anchorMin = bar.anchorMax = new Vector2(0.5f, 0f);

@@ -21,11 +21,16 @@ At about 15 cm the camera sees a window only about 11 cm tall, so the hand only 
 the hand model's 3D shape collapses on most results (up to 140 of 150 in five seconds). The hand's
 depth there comes from the last shape that fit.
 
-### Passthrough is flat
+### Passthrough is only as deep as the depth behind it
 
-There's one camera, so passthrough is one image, the same in both eyes, drawn at one distance. It
-gives no sense of depth, and how far the hand is from a virtual object can't be judged by eye. A
-cube turns cyan when a pinch would grab it, to make up for that.
+There's one camera. On an iPhone with LiDAR its image is drawn at the depth measured for each part
+of it, so each eye sees it from its own place. What only one eye would see, just past the edge of
+something near, was never in the image: it's filled in from what was seen there before, or from
+what's beside it, so edges close by can still look smeared.
+
+Without LiDAR the image is the same in both eyes, drawn at one distance. It gives no sense of
+depth, and how far the hand is from a virtual object can't be judged by eye. A cube turns cyan
+when a pinch would grab it, to make up for that.
 
 ### Surfaces found after the floor are missed
 

@@ -87,6 +87,8 @@ namespace CardboardXR.Demos.YouTube
         public const bool k_Available = true;
         public static void Prepare(string page, string eyes, string site, string settings) => CardboardXR_YouTubePrepare(page, eyes, site, settings);
         public static void Shutdown() => CardboardXR_YouTubeShutdown();
+        // Stops everything the web views play and draw, or goes on with it.
+        public static void Sleep(bool on) => CardboardXR_YouTubeSleep(on ? 1 : 0);
         public static void Watch(string video, string settings) => CardboardXR_YouTubeWatch(video, settings);
         // The video goes on over all of the view.
         public static void Cover(string settings) => CardboardXR_YouTubeCover(settings);
@@ -98,6 +100,8 @@ namespace CardboardXR.Demos.YouTube
         public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
         public static int State() => CardboardXR_YouTubeState();
         public static void Hand(float[] fingers, bool pinching) => CardboardXR_YouTubeHand(fingers, pinching ? 1 : 0);
+        // The hand's joints from the eyes (right, up and ahead, in meters), or none of them.
+        public static void Joints(float[] joints, int count, bool pinching) => CardboardXR_YouTubeJoints(joints, count, pinching ? 1 : 0);
         public static void Place(float[] place, int era, double seconds) => CardboardXR_YouTubePlace(place, era, seconds);
         public static void Screen(float[] at) => CardboardXR_YouTubeScreen(at);
         public static void Pinch() => CardboardXR_YouTubePinch();
@@ -128,6 +132,7 @@ namespace CardboardXR.Demos.YouTube
 
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePrepare(string page, string eyes, string site, string settings);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeShutdown();
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeSleep(int on);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeWatch(string video, string settings);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeCover(string settings);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeClose();
@@ -137,6 +142,7 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeBrowse(string settings);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] fingers, int pinching);
+        [DllImport("__Internal")] static extern void CardboardXR_YouTubeJoints(float[] joints, int count, int pinching);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePlace(float[] place, int era, double seconds);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeScreen(float[] at);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubePinch();
@@ -165,6 +171,7 @@ namespace CardboardXR.Demos.YouTube
         public const bool k_Available = false;
         public static void Prepare(string page, string eyes, string site, string settings) { }
         public static void Shutdown() { }
+        public static void Sleep(bool on) { }
         public static void Watch(string video, string settings) { }
         public static void Cover(string settings) { }
         public static void Close() { }
@@ -174,6 +181,7 @@ namespace CardboardXR.Demos.YouTube
         public static void Browse(string settings) { }
         public static int State() => 0;
         public static void Hand(float[] fingers, bool pinching) { }
+        public static void Joints(float[] joints, int count, bool pinching) { }
         public static void Place(float[] place, int era, double seconds) { }
         public static bool HasGaze() => false;
         public static void Screen(float[] at) { }

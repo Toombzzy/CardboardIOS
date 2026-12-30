@@ -309,6 +309,7 @@ namespace ProjectBootstrap
             controllerInput.ApplyModifiedPropertiesWithoutUndo();
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
             BuildVisionMenu(panel, demos, settings, toolbar[5]);
+            BuildOpenApps(panel, demos, settings, toolbar[6]);
             BuildArDebugView(origin, rig, fusion, boundary, arCamera, arViewOnly);
             BuildPassthrough(passthrough, fusion, rig, arCamera, passthroughToggle, passthroughShader);
             BuildRoomMemory(passthrough, head.transform, arCamera, memoryShader, memoryPaintShader);
@@ -326,6 +327,7 @@ namespace ProjectBootstrap
             placement.FindProperty("m_Panel").objectReferenceValue = panel;
             placement.FindProperty("m_Library").objectReferenceValue = panel.Find("App Library");
             placement.FindProperty("m_Menu").objectReferenceValue = panel.Find("Settings Menu");
+            placement.FindProperty("m_OpenApps").objectReferenceValue = panel.Find("Open Apps Menu");
             placement.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, CoreScene);
@@ -988,12 +990,12 @@ namespace ProjectBootstrap
         }
 
         // Core's controls, as a game console's dock: round buttons over their labels on a pill-shaped surface,
-        // in three groups split by dividers: Apps and Settings, which show the app library and the
+        // in three groups split by dividers: Apps, Open apps and Settings, which show the app library, the open apps to close and the
         // settings menu above it; the actions,
         // Recenter and Scan Room (6DoF only); and the toggles, 6DoF and Passthrough, shown selected
         // while on. (Pinching is always on: see PinchInput.) M3Toolbar lays out only the items
         // showing. Scan Room is added once the room boundary exists, then ArrangeToolbar finishes it.
-        // Returns the items (Apps, Recenter, 6DoF, Passthrough, one empty for Scan Room, then Settings) and the panel.
+        // Returns the items (Apps, Recenter, 6DoF, Passthrough, one empty for Scan Room, Settings, then Open apps) and the panel.
         static (M3Button[] items, RectTransform panel) BuildToolbar(HeadPoseFusion fusion,
             PassthroughController passthrough, DemoManager demos)
         {
@@ -1001,6 +1003,7 @@ namespace ProjectBootstrap
             const float pitch = -30f;
             var panel = M3.Canvas("Gaze Panel", null, new Vector2(600f, k_ToolbarHeight), M3Theme.k_OverlayDistance,
                 M3Theme.SurfaceContainerHigh, M3Theme.k_ShapeFull);
+            panel.gameObject.AddComponent<M3Backdrop>();
             panel.gameObject.AddComponent<GazeCanvas>();
             // In front of the origin, where the head starts, tilted to face it.
             var direction = Quaternion.Euler(-pitch, 0f, 0f) * Vector3.forward;
@@ -1008,7 +1011,7 @@ namespace ProjectBootstrap
 
             // The view switch isn't here: it's on the screen itself, in the settings menu, since it's
             // pressed with the phone in hand where this panel can't be reached.
-            var items = new M3Button[6];
+            var items = new M3Button[7];
             // Apps shows the app library above the panel (BuildLibrary), the way to the lobby and
             // between demos.
             var library = demos.gameObject.AddComponent<AppLibrary>();
@@ -1019,6 +1022,9 @@ namespace ProjectBootstrap
             // Settings shows the settings menu in the library's place (BuildVisionMenu).
             var menu = demos.gameObject.AddComponent<VisionPanel>();
             items[5] = ToolbarItem(panel, "Settings", "tune", "Settings", new Color(0.72f, 0.72f, 0.72f), menu.Toggle);
+            // Open apps shows a small menu that closes them, nearer than those two (BuildOpenApps).
+            var open = demos.gameObject.AddComponent<OpenAppsPanel>();
+            items[6] = ToolbarItem(panel, "Open Apps", "layers", "Open apps", new Color(0.95f, 0.36f, 0.32f), open.Toggle);
             return (items, panel);
         }
 
@@ -1068,6 +1074,7 @@ namespace ProjectBootstrap
             var root = M3.Surface("App Library", panel, Vector2.zero, size, M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_LibraryOpacity),
                 M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
+            root.gameObject.AddComponent<M3Backdrop>();
             root.gameObject.AddComponent<M3Window>();
             var grid = M3.Group("Grid", root, Vector2.zero, size);
             var tagline = M3.Text("Tagline", root, "", M3Theme.Type.BodyMedium, new Vector2(0f, -size.y / 2f + 16f + 14f),
@@ -1115,6 +1122,7 @@ namespace ProjectBootstrap
             var settings = BuildSettings(origin, fusion, panel);
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
             BuildVisionMenu(panel, demos, settings, toolbar[5]);
+            BuildOpenApps(panel, demos, settings, toolbar[6]);
             return (panel, demos.GetComponent<AppLibrary>(), core);
         }
 
@@ -1127,6 +1135,7 @@ namespace ProjectBootstrap
             var root = M3.Surface("Settings Menu", panel, Vector2.zero, new Vector2(VisionPanel.k_Width, VisionPanel.k_Height),
                 M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity), WorldUi.k_Radius, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
+            root.gameObject.AddComponent<M3Backdrop>();
             root.gameObject.AddComponent<M3Window>().SetRadius(WorldUi.k_Radius);
             root.gameObject.SetActive(false);
 
@@ -1142,12 +1151,37 @@ namespace ProjectBootstrap
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        // The open apps' surface, small and nearer than the library, which OpenAppsPanel fills at runtime.
+        static void BuildOpenApps(RectTransform panel, DemoManager demos, SettingsSummoner settings, M3Button button)
+        {
+            var root = M3.Surface("Open Apps Menu", panel, Vector2.zero, OpenAppsPanel.Size(0), M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity),
+                M3Theme.k_ShapeLarge, raycastTarget: true).rectTransform;
+            root.localScale = Vector3.one * SettingsSummoner.k_NearScale;
+            root.gameObject.AddComponent<M3Fade>();
+            root.gameObject.AddComponent<M3Backdrop>().SetAtLeast(0.95f);
+            root.gameObject.AddComponent<M3Window>().SetRadius(M3Theme.k_ShapeLarge);
+            root.gameObject.SetActive(false);
+
+            var serializedSettings = new SerializedObject(settings);
+            serializedSettings.FindProperty("m_AboveNear").objectReferenceValue = root;
+            serializedSettings.ApplyModifiedPropertiesWithoutUndo();
+
+            var serialized = new SerializedObject(demos.GetComponent<OpenAppsPanel>());
+            serialized.FindProperty("m_Demos").objectReferenceValue = demos;
+            serialized.FindProperty("m_Settings").objectReferenceValue = settings;
+            serialized.FindProperty("m_Library").objectReferenceValue = demos.GetComponent<AppLibrary>();
+            serialized.FindProperty("m_Vision").objectReferenceValue = demos.GetComponent<VisionPanel>();
+            serialized.FindProperty("m_Button").objectReferenceValue = button;
+            serialized.FindProperty("m_Root").objectReferenceValue = root;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         // Orders the items into their groups, with a divider before each group after the first.
         static void ArrangeToolbar(RectTransform panel, M3Button[] items)
         {
-            // Apps, Settings | Recenter, Scan Room | 6DoF, Passthrough.
-            var order = new[] { items[0], items[5], items[1], items[4], items[2], items[3] };
-            var groups = new[] { 0, 0, 1, 1, 2, 2 };
+            // Apps, Open apps, Settings | Recenter, Scan Room | 6DoF, Passthrough.
+            var order = new[] { items[0], items[6], items[5], items[1], items[4], items[2], items[3] };
+            var groups = new[] { 0, 0, 0, 1, 1, 2, 2 };
             var dividers = new Image[3];
             for (var g = 1; g < dividers.Length; g++)
             {

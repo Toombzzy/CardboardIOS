@@ -51,6 +51,18 @@ namespace CardboardXR.Stereo
         // Whether it stands exactly on the real room.
         public bool IsLinedUp => m_IsLinedUp;
 
+        // The middle of the room in the world, across the floor, once it's known where the room is.
+        public bool TryGetMiddle(out Vector3 middle)
+        {
+            var known = m_IsLinedUp && m_Object != null;
+            middle = known ? m_Object.transform.TransformPoint(m_Middle) : Vector3.zero;
+            return known;
+        }
+
+        // How far it is from a place in the world to the room's walls or furniture that way (of length 1), or this far if there's nothing nearer.
+        public float Clear(Vector3 from, Vector3 way, float far) =>
+            m_IsLinedUp && m_Collider != null && m_Collider.enabled && m_Collider.Raycast(new Ray(from, way), out var hit, far) ? hit.distance : far;
+
         void Update()
         {
             // While it's being replaced the old one stays.

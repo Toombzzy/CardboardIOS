@@ -113,6 +113,7 @@ namespace CardboardXR.Demos.Paint
 
         // The room holds the strokes every frame, in use or not.
         public override float BackgroundSeconds => 0f;
+        public override bool RunsAsleep => true;
 
         public override void OnUseChanged(bool inUse)
         {

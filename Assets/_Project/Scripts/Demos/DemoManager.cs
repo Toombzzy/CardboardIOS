@@ -14,7 +14,8 @@ namespace CardboardXR.Demos
     // whole time, so tracking, placed anchors and the viewer's calibration carry across; each app is a scene
     // loaded on top, and any number can be open. Their windows open side by side around the user, each facing them (WindowRow).
     //   One app is in use, and gets the pinches. Looking at another's window for 1.5 s (WindowFocus), or a pinch on it,
-    // moves on to it. The others stay as they are and only update now and then (Demo.BackgroundSeconds).
+    // moves on to it. The others go on in the background, and only update now and then (Demo.BackgroundSeconds). At most k_Running run:
+    // those used longest ago rest, with a dulled picture of each in its window's place (WindowStill), until they're looked at or pinched like any other.
     //   Opening an app switches on what it needs in Core (DemoRequirements), and closing the last puts back what was on before.
     // An app that takes all of the view (Demo.View), as a round of Orb Rush does, hides the other windows meanwhile, and only then is
     // anything switched off for it. The "demo" launch option (an index into the catalog) opens an app from the start. Apps are picked in
@@ -34,6 +35,13 @@ namespace CardboardXR.Demos
             public float NextRefresh;
             // The last frame it's awake for, while it isn't the one in use.
             public int AwakeUntil;
+            // Goes up each time any app comes into use, and what it was when this one last did.
+            public int LastUse;
+            // What's in its window's place while it rests, or null.
+            public WindowStill Still;
+            public bool Asleep;
+            // Stopped where it is, out of sight, for one that stops the others (Demo.StopsOthers).
+            public bool Held;
         }
 
         [SerializeField] DemoCatalog m_Catalog;
@@ -41,6 +49,8 @@ namespace CardboardXR.Demos
         [Tooltip("The view comes up from black as the app starts.")]
         [SerializeField] ScreenFade m_Fade;
 
+        // How many apps run at once.
+        public const int k_Running = 3;
         const float k_FadeInSeconds = 0.5f;
         // A scene that takes longer than this, in seconds, to load or unload is given up on: the hands are held meanwhile.
         const float k_MaxLoadSeconds = 20f;
@@ -52,6 +62,8 @@ namespace CardboardXR.Demos
         const float k_InView = 30f;
         // How long windows take to come together or make room for a menu.
         const float k_SlideSeconds = 0.35f;
+        // Clearing out what closed apps leave in memory stops the picture for a moment, so with others open it waits for this many.
+        const int k_ClosedToClear = 4;
         // How much of the view a window fills full screen, across, in degrees, unless the app says (Demo.FullAcross), and the
         // view's height for its width.
         public const float k_FullAcross = 76f;
@@ -63,6 +75,9 @@ namespace CardboardXR.Demos
             public RectTransform Window;
             public Pose From;
             public Pose To;
+            // How far away its canvas is meant to be seen from (M3Canvas).
+            public float FromDistance;
+            public float ToDistance;
             public float Start;
         }
 
@@ -77,7 +92,13 @@ namespace CardboardXR.Demos
         RectTransform m_FullWindow;
         Vector2 m_FullSize;
         float m_FullDegrees;
+        float m_FullDistance;
+        float m_DistanceBeforeFull;
         Pose m_BeforeFull;
+        // The same in AR's session space, and which one, and the recentering it's good for.
+        Pose m_BeforeFullInSession;
+        int m_FullSpace;
+        int m_FullRecenteredFrame;
         bool m_KeptBeforeFull;
         App m_InUse;
         // The app that has all of the view, and the one that also switched Core for it, with what was on before.
@@ -93,8 +114,10 @@ namespace CardboardXR.Demos
         IPinchHandler m_Claimed;
         float m_SeenPinch = float.NegativeInfinity;
         int m_RecenteredFrame;
+        int m_ClosedSince;
         // Counts scenes loaded, to tell one that was given up on from the latest.
         int m_Attempt;
+        int m_Uses;
 
         public DemoCatalog Catalog => m_Catalog;
         // The app in use, or null in the lobby.
@@ -123,11 +146,79 @@ namespace CardboardXR.Demos
         // An app, or the lobby (null) with none open, finished loading.
         public event System.Action<DemoCatalog.Entry> Loaded;
 
-        App Find(DemoCatalog.Entry entry) => entry == null ? null : m_Apps.Find(app => app.Entry == entry);
+        // These are asked many times a frame, so they're plain loops, which leave no garbage.
+        App Find(DemoCatalog.Entry entry)
+        {
+            foreach (var app in m_Apps)
+            {
+                if (entry != null && app.Entry == entry)
+                    return app;
+            }
+            return null;
+        }
 
-        App Find(Demo demo) => m_Apps.Find(app => Array.IndexOf(app.Demos, demo) >= 0);
+        App Find(Demo demo)
+        {
+            foreach (var app in m_Apps)
+            {
+                if (Array.IndexOf(app.Demos, demo) >= 0)
+                    return app;
+            }
+            return null;
+        }
 
-        App Find(Scene scene) => m_Apps.Find(app => app.Scene == scene);
+        App Find(Scene scene)
+        {
+            foreach (var app in m_Apps)
+            {
+                if (app.Scene == scene)
+                    return app;
+            }
+            return null;
+        }
+
+        void OnEnable()
+        {
+            Application.lowMemory += OnLowMemory;
+            if (m_Core != null && m_Core.Fusion != null)
+                m_Core.Fusion.Shifted += OnShifted;
+        }
+
+        void OnDisable()
+        {
+            Application.lowMemory -= OnLowMemory;
+            if (m_Core != null && m_Core.Fusion != null)
+                m_Core.Fusion.Shifted -= OnShifted;
+        }
+
+        // The view was moved up or down to meet the floor: windows stay as high as the user sees them, unless they were put somewhere in the room.
+        void OnShifted(Pose by)
+        {
+            var up = by.position.y;
+            if (up == 0f)
+                return;
+            m_Row.Raise(up);
+            m_BeforeFull.position.y += m_KeptBeforeFull ? 0f : up;
+            foreach (var slide in m_Slides)
+            {
+                slide.From.position.y += up;
+                slide.To.position.y += up;
+            }
+            foreach (var app in m_Apps)
+            {
+                if (WindowOf(app) is { } window && !(window.TryGetComponent<PanelGrab>(out var grab) && (grab.IsKept || grab.IsHeld || grab.IsLocked)))
+                    window.position += Vector3.up * up;
+            }
+        }
+
+        // A stopped picture is better than iOS closing the app.
+        void OnLowMemory()
+        {
+            if (m_ClosedSince == 0)
+                return;
+            m_ClosedSince = 0;
+            Resources.UnloadUnusedAssets();
+        }
 
         // Each demo's own log lines ([Video] and so on: its scene's name) go to the session log too,
         // so a new demo's do without listing its tag anywhere.
@@ -151,6 +242,8 @@ namespace CardboardXR.Demos
             }
             DefaultObject = m_Core.Placer.ObjectPrefab;
             m_Core.Placer.ObjectPrefab = null;
+            if (m_Core.RoomMesh != null)
+                m_Row.Clear = m_Core.RoomMesh.Clear;
             m_Core.Gaze.IsCovered = () => m_Alone == null && OnTop(hasGaze: true) != null;
             // The lobby starts in 6DoF passthrough, where LobbyFlow scans the room, unless the "dof 3"
             // launch option asks for 3DoF.
@@ -211,7 +304,141 @@ namespace CardboardXR.Demos
             var app = Find(scene);
             if (app == null || app == m_InUse && !app.Hidden)
                 return 1f;
-            return app.Hidden ? 0f : Mathf.Lerp(k_Faint, 1f, m_Focus.On == app ? m_Focus.Progress : 0f);
+            // Its picture is there instead.
+            return app.Asleep ? 0f : ShownAside(app);
+        }
+
+        float ShownAside(App app) => app.Hidden ? 0f : Mathf.Lerp(k_Faint, 1f, Looked(app));
+
+        // How much of the look that brings an app into use has gone by.
+        float Looked(App app) => m_Focus.On == app ? m_Focus.Progress : 0f;
+
+        // ---------- the open apps, for the menu that closes them (OpenAppsPanel) ----------
+
+        public DemoCatalog.Entry OpenEntry(int index) => m_Apps[index].Entry;
+
+        public void Close(DemoCatalog.Entry entry)
+        {
+            if (Find(entry) is { } app)
+                Do(() => Close(app));
+        }
+
+        // The picture an app that rests has in its window's place, or null.
+        public WindowPicture StillOf(DemoCatalog.Entry entry) => Find(entry) is { Still: { } still } ? still.Picture : null;
+
+        // A new picture of an app's window, for whoever asks to drop, or null if there's nothing to see of it now.
+        public WindowPicture TakePicture(DemoCatalog.Entry entry) =>
+            Find(entry) is { Asleep: false } app && CanPicture(app) ? WindowPicture.Take(WindowOf(app)) : null;
+
+        public bool IsAsleep(Demo demo) => Find(demo) is { Asleep: true } or { Held: true };
+
+        static bool CanPicture(App app) => Array.TrueForAll(app.Demos, demo => demo != null && demo.HasPicture);
+
+        // ---------- resting ----------
+
+        // Which app is to rest next, or -1 while few enough run: of those that can, the one used longest ago. Public, for testing.
+        public static int NextToRest(IReadOnlyList<(bool runs, bool canRest, int lastUse)> apps)
+        {
+            var running = 0;
+            var next = -1;
+            for (var i = 0; i < apps.Count; i++)
+            {
+                if (!apps[i].runs)
+                    continue;
+                running++;
+                if (apps[i].canRest && (next < 0 || apps[i].lastUse < apps[next].lastUse))
+                    next = i;
+            }
+            return running > k_Running ? next : -1;
+        }
+
+        readonly List<(bool, bool, int)> m_Resting = new();
+
+        // One at a time, as each takes a picture.
+        void RestOthers()
+        {
+            if (m_Apps.Count <= k_Running)
+                return;
+            m_Resting.Clear();
+            foreach (var app in m_Apps)
+                m_Resting.Add((!app.Asleep, CanRest(app), app.LastUse));
+            var next = NextToRest(m_Resting);
+            if (next >= 0)
+                Rest(m_Apps[next]);
+        }
+
+        void HoldOthers()
+        {
+            App alone = null;
+            foreach (var app in m_Apps)
+            {
+                foreach (var demo in app.Demos)
+                    alone = demo != null && demo.StopsOthers ? app : alone;
+            }
+            foreach (var app in m_Apps)
+            {
+                var hold = alone != null && app != alone;
+                if (hold == app.Held)
+                    continue;
+                app.Held = hold;
+                // One that rests has stopped already.
+                if (app.Asleep)
+                    continue;
+                foreach (var demo in app.Demos)
+                    Try(() => demo.OnSleep(hold));
+                Debug.Log($"[Demos] {app.Entry.Title} {(hold ? $"stops for {alone.Entry.Title}" : "goes on")}");
+            }
+        }
+
+        bool CanRest(App app)
+        {
+            // One that's hidden now, or still coming up, has no picture yet: a little later, then.
+            if (app.Asleep || app.Held || app.Hidden || app == m_InUse || app == m_Alone || app == m_Full || app.Demos.Length == 0)
+                return false;
+            foreach (var demo in app.Demos)
+            {
+                if (demo == null || !demo.CanSleep || demo.View != AppView.Window)
+                    return false;
+            }
+            return WindowOf(app) is { } window && (!window.TryGetComponent<CanvasGroup>(out var group) || group.alpha > k_Faint - 0.05f);
+        }
+
+        void Rest(App app)
+        {
+            var window = WindowOf(app);
+            app.Still = WindowStill.Make(window, app.Entry, CanPicture(app) ? WindowPicture.Take(window) : null, () => Looked(app));
+            // With the app, so it closes along with it, and looking at it is looking at the app.
+            SceneManager.MoveGameObjectToScene(app.Still.gameObject, app.Scene);
+            WindowBadge.Add((RectTransform)app.Still.transform, () => Do(() => Close(app))).Showing = () => ShownAside(app);
+            app.Still.gameObject.AddComponent<WindowShadow>();
+            app.Asleep = true;
+            foreach (var demo in app.Demos)
+                Try(() => demo.OnSleep(true));
+            Debug.Log($"[Demos] {app.Entry.Title} rests: {k_Running} others run");
+        }
+
+        void Wake(App app)
+        {
+            if (!app.Asleep)
+                return;
+            app.Asleep = false;
+            DropStill(app);
+            // It goes on once nothing stops it (HoldOthers).
+            if (app.Held)
+                return;
+            foreach (var demo in app.Demos)
+                Try(() => demo.OnSleep(false));
+            Debug.Log($"[Demos] {app.Entry.Title} goes on");
+        }
+
+        static void DropStill(App app)
+        {
+            if (app.Still != null)
+            {
+                M3Fade.Hide(app.Still.gameObject);
+                Destroy(app.Still.gameObject, M3Fade.k_OutSeconds * 2f);
+            }
+            app.Still = null;
         }
 
         // One after another, in the order asked for.
@@ -383,7 +610,7 @@ namespace CardboardXR.Demos
             // The room and the other windows are in view meanwhile, so loading leaves them most of each frame.
             yield return Load(entry.ScenePath, ThreadPriority.BelowNormal);
             var scene = SceneManager.GetSceneByPath(entry.ScenePath);
-            var app = new App { Entry = entry, Scene = scene, Demos = Demos(scene) };
+            var app = new App { Entry = entry, Scene = scene, Demos = Demos(scene), LastUse = ++m_Uses };
             m_Apps.Add(app);
             Changes++;
             if (app.Demos.Length == 0)
@@ -424,6 +651,7 @@ namespace CardboardXR.Demos
             if (!m_Apps.Contains(app))
                 yield break;
             Debug.Log($"[Demos] Closing {app.Entry.Id}");
+            DropStill(app);
             foreach (var demo in app.Demos)
                 Try(() => demo.OnDemoExit(m_Core));
             if (WindowOf(app) is { } window)
@@ -438,15 +666,32 @@ namespace CardboardXR.Demos
             if (!app.Entry.Requirements.KeepPlacedObjects)
                 m_Core.Placer.RemoveAll(app);
             if (m_InUse == app)
-                Use(m_Apps.Count > 0 ? m_Apps[^1] : null);
+                Use(LastUsed());
             UpdateView();
             Arrange();
             var unloading = SceneManager.UnloadSceneAsync(app.Scene);
             if (unloading != null)
                 yield return Within(k_MaxLoadSeconds, () => unloading.isDone, () => Time.unscaledDeltaTime, $"unloading {app.Entry.Id}");
             // Demo assets, such as a video's textures, are only unloaded once nothing refers to them.
+            if (!ClearsNow(m_Apps.Count, ++m_ClosedSince))
+                yield break;
+            m_ClosedSince = 0;
             yield return Resources.UnloadUnusedAssets();
         }
+
+        App LastUsed()
+        {
+            App last = null;
+            foreach (var app in m_Apps)
+            {
+                if (last == null || app.LastUse > last.LastUse)
+                    last = app;
+            }
+            return last;
+        }
+
+        // Public, for testing.
+        public static bool ClearsNow(int open, int closed) => open == 0 || closed >= k_ClosedToClear;
 
         void CloseSettings()
         {
@@ -482,6 +727,8 @@ namespace CardboardXR.Demos
             if (app == null)
                 return;
             Debug.Log($"[Demos] Using {app.Entry.Id}");
+            app.LastUse = ++m_Uses;
+            Wake(app);
             foreach (var demo in app.Demos)
                 ChangeUse(demo, true);
         }
@@ -517,7 +764,10 @@ namespace CardboardXR.Demos
                 m_Focus.Reset();
             else if (m_Focus.Update(on, m_InUse, Time.unscaledDeltaTime) is App next)
                 Use(next);
+            RestOthers();
+            HoldOthers();
             Refresh();
+            PutNotice();
             GameObject prefab = null;
             if (m_InUse != null && !m_Scanning)
             {
@@ -525,6 +775,15 @@ namespace CardboardXR.Demos
                     prefab = demo.ObjectPrefab != null ? demo.ObjectPrefab : prefab;
             }
             m_Core.Placer.ObjectPrefab = prefab;
+        }
+
+        // The room's notice goes just over whatever menu shows, not on it.
+        void PutNotice()
+        {
+            if (m_Core.Room == null)
+                return;
+            m_Core.Room.NoticePitch = Menu is { } menu
+                ? Mathf.Atan(M3Theme.DpToMeters(WindowBar.SizeWith(menu).y / 2f + 40f, 1f)) * Mathf.Rad2Deg : SavedRoom.k_NoticePitch;
         }
 
         // Those not in use wake for a moment every so often.
@@ -536,6 +795,12 @@ namespace CardboardXR.Demos
                 {
                     if (demo == null)
                         continue;
+                    if (app.Asleep || app.Held)
+                    {
+                        if (demo.enabled != demo.RunsAsleep)
+                            demo.enabled = demo.RunsAsleep;
+                        continue;
+                    }
                     var every = demo.BackgroundSeconds;
                     if (app != m_InUse && every > 0f && Time.unscaledTime >= app.NextRefresh)
                     {
@@ -553,7 +818,7 @@ namespace CardboardXR.Demos
         // Follows which app wants all of the view, if any. Public, for an app that needs it done before it goes on.
         public void UpdateView()
         {
-            var alone = Wants(m_InUse) ? m_InUse : m_Apps.Find(Wants);
+            var alone = Wants(m_InUse) ? m_InUse : FirstThatWants();
             if (alone != null)
                 Use(alone);
             // The library an app was opened from would be in the way.
@@ -589,16 +854,43 @@ namespace CardboardXR.Demos
                 var hidden = m_Scanning || alone != null && app != alone || m_Full != null && app != m_Full;
                 if (hidden == app.Hidden)
                     continue;
-                app.Hidden = hidden;
-                foreach (var demo in app.Demos)
-                    Try(() => demo.OnHidden(hidden));
+                Hide(app, hidden);
             }
+        }
+
+        // On its own, as what it hands on would otherwise be made each frame, hidden or not.
+        static void Hide(App app, bool hidden)
+        {
+            app.Hidden = hidden;
+            foreach (var demo in app.Demos)
+                Try(() => demo.OnHidden(hidden));
         }
 
         static bool Wants(App app) => app != null && Array.Exists(app.Demos, demo => demo != null && demo.View != AppView.Window);
 
+        App FirstThatWants()
+        {
+            foreach (var app in m_Apps)
+            {
+                if (Wants(app))
+                    return app;
+            }
+            return null;
+        }
+
         // The app that draws over Unity's picture, if there is one, or only if the gaze is on it.
-        App OnTop(bool hasGaze) => m_Apps.Find(app => Array.Exists(app.Demos, demo => demo != null && demo.IsOnTop && (!hasGaze || demo.HasGaze)));
+        App OnTop(bool hasGaze)
+        {
+            foreach (var app in m_Apps)
+            {
+                foreach (var demo in app.Demos)
+                {
+                    if (demo != null && demo.IsOnTop && (!hasGaze || demo.HasGaze))
+                        return app;
+                }
+            }
+            return null;
+        }
 
         // The app whose window the gaze is on, or null.
         App AppLookedAt()
@@ -692,8 +984,17 @@ namespace CardboardXR.Demos
             var head = m_Core.Head.position;
             // Those left behind the user stay there.
             if (menu != null && (m_Apps.Count == 0 || m_Row.IsToward(head, menu.eulerAngles.y)))
-                m_Row.Aim(head, menu.eulerAngles.y);
+                m_Row.Aim(head, menu.eulerAngles.y, WindowRow.k_Distance);
+            else if (menu == null && m_Row.IsToward(head, m_Row.Yaw))
+                AimRow(head, m_Row.Yaw);
             Arrange();
+        }
+
+        // With no menu in the way, the windows go in the middle of the room, if that's about where the user faces.
+        void AimRow(Vector3 head, float facing)
+        {
+            var (yaw, distance) = WindowRow.Toward(head, facing, m_Core.RoomMesh != null && m_Core.RoomMesh.TryGetMiddle(out var middle) ? middle : null);
+            m_Row.Aim(head, yaw, distance);
         }
 
         RectTransform Menu => m_Core.Settings != null ? m_Core.Settings.MenuShown : null;
@@ -703,8 +1004,9 @@ namespace CardboardXR.Demos
         {
             if (Menu is not { } menu)
                 return 0f;
-            var widest = Mathf.Max(menu.rect.width * menu.lossyScale.x, m_Core.Settings.Panel.rect.width * m_Core.Settings.Panel.lossyScale.x);
-            return WindowRow.OnCircle(new Vector2(widest * M3Theme.k_PanelDistance / M3Theme.k_OverlayDistance, 0f)).x;
+            // Every menu is in dp, however near it is.
+            var widest = Mathf.Max(menu.rect.width, m_Core.Settings.Panel.rect.width);
+            return WindowRow.OnCircle(new Vector2(M3Theme.DpToMeters(widest, M3Theme.k_PanelDistance), 0f)).x;
         }
 
         // Recentering starts the world over.
@@ -732,7 +1034,7 @@ namespace CardboardXR.Demos
                     continue;
                 if (window.TryGetComponent<PanelGrab>(out var grab) && (grab.IsKept || grab.IsHeld))
                 {
-                    others.Add(WindowRow.Around(at, Size(window)));
+                    others.Add(WindowRow.Around(at, SizeThere(window)));
                     continue;
                 }
                 windows.Add(window);
@@ -743,19 +1045,38 @@ namespace CardboardXR.Demos
                 SlideTo(windows[i], m_Row.InWorld(to[i]));
         }
 
+        static float DistanceOf(RectTransform window) => window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Distance : M3Theme.k_PanelDistance;
+
+        static void SetDistance(RectTransform window, float distance)
+        {
+            if (window.TryGetComponent<M3Canvas>(out var canvas) && canvas.Distance != distance)
+                canvas.SetDistance(distance);
+        }
+
         void SlideTo(RectTransform window, Pose to)
         {
             StopSlide(window);
-            if (Vector3.Distance(window.position, to.position) < 0.01f && Quaternion.Angle(window.rotation, to.rotation) < 0.5f)
+            var (from, distance) = (DistanceOf(window), m_Row.DistanceOf(to.position));
+            if (Mathf.Abs(from - distance) < 0.01f && Vector3.Distance(window.position, to.position) < 0.01f && Quaternion.Angle(window.rotation, to.rotation) < 0.5f)
                 return;
-            m_Slides.Add(new Slide { Window = window, From = new Pose(window.position, window.rotation), To = to, Start = Time.unscaledTime });
+            m_Slides.Add(new Slide { Window = window, From = new Pose(window.position, window.rotation), To = to, FromDistance = from, ToDistance = distance, Start = Time.unscaledTime });
             Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(window.position, to.position), $"{window.name} moved along the row");
         }
 
         void StopSlide(RectTransform window) => m_Slides.RemoveAll(slide => slide.Window == window);
 
         // Where a window is, or will be once it stops.
-        Vector3 SlidesTo(RectTransform window) => m_Slides.Find(slide => slide.Window == window)?.To.position ?? window.position;
+        Vector3 SlidesTo(RectTransform window) => SlideOf(window)?.To.position ?? window.position;
+
+        Slide SlideOf(RectTransform window)
+        {
+            foreach (var slide in m_Slides)
+            {
+                if (slide.Window == window)
+                    return slide;
+            }
+            return null;
+        }
 
         void MoveSlides()
         {
@@ -777,6 +1098,7 @@ namespace CardboardXR.Demos
                 var eased = Mathf.SmoothStep(0f, 1f, share);
                 slide.Window.SetPositionAndRotation(m_Row.Between(slide.From.position, slide.To.position, eased),
                     Quaternion.Slerp(slide.From.rotation, slide.To.rotation, eased));
+                SetDistance(slide.Window, Mathf.Lerp(slide.FromDistance, slide.ToDistance, eased));
                 if (share < 1f)
                     continue;
                 m_Slides.RemoveAt(i);
@@ -805,15 +1127,21 @@ namespace CardboardXR.Demos
             CloseSettings();
             Use(app);
             // Where it was going, if it was still on its way.
-            var slide = m_Slides.Find(each => each.Window == window);
+            var slide = SlideOf(window);
             m_BeforeFull = slide?.To ?? new Pose(window.position, window.rotation);
+            m_DistanceBeforeFull = slide?.ToDistance ?? DistanceOf(window);
+            m_BeforeFullInSession = PanelGrab.InSession(m_BeforeFull, m_Core.Fusion.SessionToWorld);
+            m_FullSpace = m_Core.Fusion.Spaces;
+            m_FullRecenteredFrame = m_Core.Fusion.RecenteredFrame;
             m_KeptBeforeFull = window.TryGetComponent<PanelGrab>(out var grab) && grab.IsKept;
             StopSlide(window);
             m_Full = app;
             m_FullWindow = window;
             var yaw = PanelPlace.HeadYaw(m_Core.Head, window.eulerAngles.y);
             var turn = Quaternion.Euler(0f, yaw, 0f);
-            window.SetPositionAndRotation(m_Core.Head.position + turn * Vector3.forward * M3Theme.k_PanelDistance, turn);
+            var way = turn * Vector3.forward;
+            m_FullDistance = m_Row.Reach(m_Core.Head.position, way, WindowRow.k_Distance);
+            window.SetPositionAndRotation(m_Core.Head.position + way * m_FullDistance, turn);
             Fill();
             if (grab != null)
                 grab.PutInFront(m_Core.Head);
@@ -824,8 +1152,7 @@ namespace CardboardXR.Demos
         {
             m_FullSize = WindowBar.SizeWith(m_FullWindow);
             m_FullDegrees = FullAcross(m_Full);
-            if (m_FullWindow.TryGetComponent<M3Canvas>(out var canvas))
-                canvas.SetDistance(M3Theme.k_PanelDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance), m_FullDegrees));
+            SetDistance(m_FullWindow, m_FullDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance), m_FullDegrees));
         }
 
         static float FullAcross(App app) => app.Demos.Length > 0 ? app.Demos[0].FullAcross : k_FullAcross;
@@ -848,6 +1175,11 @@ namespace CardboardXR.Demos
                 Fill();
         }
 
+        // Where a window that was full screen goes back to, or null for a new place. If recentering has turned the world since, its old place
+        // means nothing, but a locked one goes back to its spot in the room. Public, for testing.
+        public static Pose? AfterFull(Pose before, Pose inSession, bool recentered, bool staysInRoom, Pose sessionToWorld) =>
+            !recentered ? before : staysInRoom ? inSession.GetTransformedBy(sessionToWorld) : null;
+
         void LeaveFull()
         {
             if (m_Full == null)
@@ -858,16 +1190,18 @@ namespace CardboardXR.Demos
             m_FullWindow = null;
             if (window == null)
                 return;
-            if (window.TryGetComponent<M3Canvas>(out var canvas))
-                canvas.SetDistance(M3Theme.k_PanelDistance);
-            // If recentering has turned the world since, its old place means nothing.
-            if (m_RecenteredFrame != m_Core.Fusion.RecenteredFrame)
+            SetDistance(window, m_DistanceBeforeFull);
+            window.TryGetComponent<PanelGrab>(out var grab);
+            var fusion = m_Core.Fusion;
+            var isSameSpace = m_FullSpace == fusion.Spaces && fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
+            if (AfterFull(m_BeforeFull, m_BeforeFullInSession, m_FullRecenteredFrame != fusion.RecenteredFrame,
+                    grab != null && grab.IsLocked && isSameSpace, fusion.SessionToWorld) is not { } back)
             {
                 PlaceWindow(window);
                 return;
             }
-            window.SetPositionAndRotation(m_BeforeFull.position, m_BeforeFull.rotation);
-            if (!window.TryGetComponent<PanelGrab>(out var grab))
+            window.SetPositionAndRotation(back.position, back.rotation);
+            if (grab == null)
                 return;
             grab.PutInFront(m_Core.Head);
             if (m_KeptBeforeFull)
@@ -885,32 +1219,51 @@ namespace CardboardXR.Demos
             ForgetOldRow();
             StopSlide(window);
             // The menu is what's in the middle, wherever the head has turned to look at another window.
-            m_Row.Face(head.position, Menu is { } menu ? menu.eulerAngles.y : PanelPlace.HeadYaw(head, 0f));
-            if (window.TryGetComponent<M3Canvas>(out var canvas) && canvas.Distance != M3Theme.k_PanelDistance)
-                canvas.SetDistance(M3Theme.k_PanelDistance);
+            var yaw = Menu is { } menu ? menu.eulerAngles.y : PanelPlace.HeadYaw(head, 0f);
+            if (!m_Row.IsToward(head.position, yaw))
+            {
+                if (Menu != null)
+                    m_Row.Aim(head.position, yaw, WindowRow.k_Distance);
+                else
+                    AimRow(head.position, yaw);
+            }
             var others = new List<(Vector3, Vector2)>();
             foreach (var app in m_Apps)
             {
                 if (WindowOf(app) is { } other && other != window)
-                    others.Add((SlidesTo(other), Size(other)));
+                    others.Add((SlidesTo(other), SizeThere(other)));
             }
             var place = m_Row.Place(Size(window), others, MenuWidth());
             var movedBy = Vector3.Distance(window.position, place.position);
             window.SetPositionAndRotation(place.position, place.rotation);
+            SetDistance(window, m_Row.DistanceOf(place.position));
             if (window.TryGetComponent<PanelGrab>(out var grab))
+            {
+                // The user opened it again from elsewhere, so it's no longer where they locked it.
+                if (grab.IsLocked)
+                    grab.Lock(false);
                 grab.PutInFront(head);
+            }
             if (movedBy > 0.01f)
                 Stability.Report(StabilityEvent.ScreenMoved, movedBy, $"{window.name} put in the row");
         }
 
-        // As the row has it (WindowRow.OnCircle).
-        static Vector2 Size(RectTransform window) =>
-            WindowRow.OnCircle(WindowBar.SizeWith(window) * (window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Meters(1f) : window.lossyScale.x));
+        // As the row has it (WindowRow.OnCircle), for a window that's as far away as its canvas is made for.
+        static Vector2 Size(RectTransform window) => WindowRow.OnCircle(WindowBar.SizeWith(window) * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance));
+
+        // The same for one that may be nearer or farther than that, as the user can put it anywhere.
+        Vector2 SizeThere(RectTransform window)
+        {
+            if (!window.TryGetComponent<PanelGrab>(out var grab) || !grab.IsKept && !grab.IsHeld)
+                return Size(window);
+            var larger = Mathf.Clamp(DistanceOf(window) / Mathf.Max(0.1f, m_Row.DistanceOf(window.position)), 0.25f, 4f);
+            return WindowRow.OnCircle(WindowBar.SizeWith(window) * M3Theme.DpToMeters(larger, M3Theme.k_PanelDistance));
+        }
 
         // Puts an app's window in front again, unless it's in view already.
         public void BringBack(Demo demo)
         {
-            if (Find(demo) is { } app)
+            if (Find(demo) is { } app && !(WindowOf(app) is { } window && window.TryGetComponent<PanelGrab>(out var grab) && grab.IsLocked))
                 BringBack(app);
         }
 

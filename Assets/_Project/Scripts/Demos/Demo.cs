@@ -59,6 +59,21 @@ namespace CardboardXR.Demos
 
         public virtual void OnDemoExit(CoreServices core) { }
 
+        // Whether it can rest while others are used: only so many run at once (DemoManager.k_Running). One that has the user's view can't.
+        public virtual bool CanSleep => true;
+
+        // Whether everything else stops while it's like this, as inside a video that goes all around. They go on by themselves after.
+        public virtual bool StopsOthers => false;
+
+        // Whether its Update runs even then, for what it has put in the room.
+        public virtual bool RunsAsleep => false;
+
+        // Whether a picture of its window shows what's in it. One the phone draws over Unity's picture isn't in Unity's.
+        public virtual bool HasPicture => true;
+
+        // It rests, with a picture of it in its window's place, or goes on: stop whatever still costs something, and go on from there after.
+        public virtual void OnSleep(bool asleep) { }
+
         // It came into use, or another app did.
         public virtual void OnUseChanged(bool inUse) { }
 

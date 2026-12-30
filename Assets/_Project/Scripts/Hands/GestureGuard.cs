@@ -30,11 +30,14 @@ namespace CardboardXR.Hands
         float m_LostFor;
         float m_ChangingFor;
 
+        // Whether two hands are making a frame (FrameGesture), which is no pinch, palm or thumbs up. Set by PhotoGestures.
+        public static bool Framing { get; set; }
+
         // Whether the back of an open hand shows.
         public bool IsOpenBack { get; private set; }
         // How fast the hand moves across the view, in meters a second.
         public float Speed { get; private set; }
-        public bool MayPinch => !IsOpenBack && Speed < k_Sweeping && m_SeenFor >= k_SettleSeconds;
+        public bool MayPinch => !Framing && !IsOpenBack && Speed < k_Sweeping && m_SeenFor >= k_SettleSeconds;
         public bool IsMoving => Speed > k_Moving;
 
         // Each frame, with the hand's 21 joints in the world, where the eyes are, and which way its palm faces.

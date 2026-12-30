@@ -30,6 +30,15 @@ namespace CardboardXR.Demos.YouTube.Tests
         }
 
         [Test]
+        public void OnlyAVideoThatGoesAroundStopsTheOthers()
+        {
+            Assert.IsFalse(YouTubeDemo.IsRound(0f), "flat");
+            for (var view = 1f; view <= 5f; view++)
+                Assert.IsTrue(YouTubeDemo.IsRound(view));
+            Assert.IsFalse(YouTubeDemo.IsRound(6f), "3D on a flat screen");
+        }
+
+        [Test]
         public void ThePageGetsTheHeadInItsOwnAxes()
         {
             var place = new float[4];

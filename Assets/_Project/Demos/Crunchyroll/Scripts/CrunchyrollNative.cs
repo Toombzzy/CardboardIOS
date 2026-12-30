@@ -14,6 +14,7 @@ namespace CardboardXR.Demos.Crunchyroll
         public const bool k_Available = true;
         [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollPrepare(string script);
         [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollShutdown();
+        [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollSleep(int on);
         [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollPlace(float[] maps, int eyes, float[] shape, int corners, float dotX, float dotY);
         [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollDo(string what, float a, float b);
         [DllImport("__Internal")] static extern void CardboardXR_CrunchyrollOpen(string address);
@@ -28,6 +29,7 @@ namespace CardboardXR.Demos.Crunchyroll
         public const bool k_Available = false;
         static void CardboardXR_CrunchyrollPrepare(string script) { }
         static void CardboardXR_CrunchyrollShutdown() { }
+        static void CardboardXR_CrunchyrollSleep(int on) { }
         static void CardboardXR_CrunchyrollPlace(float[] maps, int eyes, float[] shape, int corners, float dotX, float dotY) { }
         static void CardboardXR_CrunchyrollDo(string what, float a, float b) { }
         static void CardboardXR_CrunchyrollOpen(string address) { }
@@ -42,6 +44,8 @@ namespace CardboardXR.Demos.Crunchyroll
 
         public static void Prepare(string script) => CardboardXR_CrunchyrollPrepare(script);
         public static void Shutdown() => CardboardXR_CrunchyrollShutdown();
+        // Stops what it plays, or goes on with it.
+        public static void Sleep(bool on) => CardboardXR_CrunchyrollSleep(on ? 1 : 0);
         // Nine numbers for each eye (SheetPlace), the shape that shows and the dot, on the page; no eyes hides it.
         public static void Place(float[] maps, int eyes, float[] shape, int corners, Vector2 dot) =>
             CardboardXR_CrunchyrollPlace(maps, eyes, shape, corners, dot.x, dot.y);

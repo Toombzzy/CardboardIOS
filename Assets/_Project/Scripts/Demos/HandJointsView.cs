@@ -11,13 +11,16 @@ namespace CardboardXR.Demos
     // that's tracked; the camera's picture never hides it. The Show hand joints setting turns it off.
     public class HandJointsView : MonoBehaviour
     {
+        // Whether something that covers Unity's picture draws the hand itself, as YouTube's player does over all of the view.
+        public static bool DrawnElsewhere { get; set; }
+
         // URP's main color property.
         static readonly int k_BaseColor = Shader.PropertyToID("_BaseColor");
         // After the transparent queue, which holds the room boundary's grid, so the grid, which
         // ignores depth, never covers the hand.
         const int k_RenderQueue = 3150;
         // MediaPipe's hand connections: each finger from its base, and across the knuckles.
-        static readonly (int from, int to)[] k_Bones =
+        public static readonly (int from, int to)[] k_Bones =
         {
             (0, 1), (1, 2), (2, 3), (3, 4),
             (0, 5), (5, 6), (6, 7), (7, 8),
@@ -78,7 +81,7 @@ namespace CardboardXR.Demos
 
         void LateUpdate()
         {
-            SetShown(VisionSettings.HandJoints.On && m_Tracker.isActiveAndEnabled && m_Tracker.IsTracking);
+            SetShown(VisionSettings.HandJoints.On && !DrawnElsewhere && m_Tracker.isActiveAndEnabled && m_Tracker.IsTracking);
             if (!m_Shown)
                 return;
             var joints = m_Tracker.Joints;

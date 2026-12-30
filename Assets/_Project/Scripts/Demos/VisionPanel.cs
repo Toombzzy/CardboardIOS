@@ -84,6 +84,9 @@ namespace CardboardXR.Demos
         float m_ShownAt = float.NegativeInfinity;
         float m_ConfirmUntil = float.NegativeInfinity;
 
+        // The menu appeared.
+        public event Action Shown;
+
         public bool IsShown => m_Root != null && M3Fade.IsShown(m_Root.gameObject);
 
         void Awake()
@@ -143,6 +146,8 @@ namespace CardboardXR.Demos
             M3Fade.SetShown(m_Root.gameObject, show);
             if (m_MenuButton != null)
                 m_MenuButton.Selected = show;
+            if (show)
+                Shown?.Invoke();
         }
 
         // Closed with the panel, so it opens next time as the panel alone.

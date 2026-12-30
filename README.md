@@ -157,11 +157,16 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   done (or tap *Skip*), so the demos start with tracking running and surfaces found. Each demo switches on what it needs (6DoF,
   passthrough, hands) and closing the last puts back what you had.
 - **Windows**: every app opens in a window as large as the app library, with its buttons in a bar under it. Any number can be open, side by side in a curve around you, level with each other and each facing you. One is in use; the others are
-  fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
+  fainter and only update about once a second (paint and playing videos go on as they are). Look at another for a second and a half, or pinch
   on it, to move on to it. The grey circles above a window's top right corner make it
   full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
-  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. Each window and menu has a soft shadow straight under it, on whatever is below: with LiDAR anything the camera sees, else the surfaces it has found or the floor; *Window shadows* on the Picture page turns them off. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
+  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. The padlock farthest to the left keeps a window exactly where it is: red, no pinch moves it, and in 6DoF it stays at its spot in the room when you recenter too. Pinch the padlock again to free it. Large windows and the menu have a soft dark line right under them; *Window shadows* on the Picture page turns it off. Windows and menus are a dark, see-through grey; *Window opacity* there makes them more solid or more see-through. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
   a room scan take the whole view, and hide the windows until they end. So does a YouTube video on the *Big screen* or in *Theatre*, unless the camera's view is behind it.
+  Windows open about 2.2 m away. Once your scanned room is recognized, they go toward the middle of it if that's roughly ahead of you, and never behind a wall.
+  Three apps run at once, and go on while you use another. Open a fourth and the one you used longest ago rests: a dulled picture of it stays
+  in its place, and looking at that for 1.5 seconds, or pinching it, brings it back where it was. *Open apps* on the settings panel shows a small menu close to
+  you with a little square picture of each open app: pinch the red X at its corner to close it, or the picture to go to it.
+  While you're inside a 360 video, on YouTube or in the 360 Video app, everything else stops, and goes on when you're out of it.
 - **Input is gaze and pinch everywhere**: look at something and pinch in front of the camera to
   click it. A screen tap works too. The reticle turns light blue while the camera sees your hand.
   In 6DoF demos, hand tracking does it (and picks things up); in 3DoF, a lighter detector that only
@@ -204,6 +209,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. Keep still at the volume you want and it's set, and stays while you take your hand away; so it does if you just move off
   or open your hand. A new thumbs up changes it again. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
+- **Photos and screenshots by hand** (iPhone, in 6DoF, with *Second hand model* on): hold still for about half a second with both hands in view. Two C shapes facing each
+  other, thumbs below, take a photo with the phone's camera. Two L shapes, thumb and index finger, with one hand upside down so they make a rectangle, take a
+  screenshot, with both eyes' pictures as on the phone's screen. You hear a shutter, and both go to your photos: iOS asks once if it may add to them, so allow that with the phone in your hand. Protected videos, like
+  Crunchyroll's, stay black in a screenshot. *Photo gestures* on the Controls page turns both off.
 - **Stop a gesture** (6DoF): open your hand with its back to you. While you hold it so, nothing it does counts.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
@@ -214,12 +223,11 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: focal length, lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
-  camera's picture. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) and the screen's light. *Comfort*:
+  camera's picture. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
-  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, and distances. *Speed*: sharpness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
+  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
-  (*Show hand joints*), the hand reminder, the
-  hold to recenter and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
+  (*Show hand joints*), the hand reminder, *Photo gestures* and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
   view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), the wall warning, *Hide behind furniture*, and how steady
   tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
@@ -235,11 +243,19 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   walk up to it or look at it from the side. In the cinema you're on a sofa in the middle, among rows of seats, with the projector's
   box behind you and only the video and a few dim lamps for light. *Bigger* moves you a row nearer to the screen, so there's one row fewer in front, and *Smaller* a row back.
   *Cinema* among its buttons turns it on or off, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
-  through the camera until you look up. From 3DoF the camera takes a moment longer to start.
+  through the camera until you look up. The *360* button puts a 360 video all around you, the way it was made, or back on the screen; most do so by themselves.
+  Around you, *Bigger* and *Smaller* set how large people and things in it look, and holding a pinch and moving your hand turns the video around you, so you needn't turn all the way yourself.
+  With *Show hand joints* on, your hand's skeleton shows over the video. From 3DoF the camera takes a moment longer to start.
 - **Crunchyroll** (iPhone only) is Crunchyroll's own site in a window, with your own account: sign in once with *By touch*. Then look and pinch
   to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page.
   It's always the site for computers, by touch too, and links in it never open the Crunchyroll app. Its videos are
   protected, so the phone shows the page itself over the window instead of a copy, and your hand is behind it.
+- **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
+  Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
+  look down at the ground and pinch to go back to the map. Street View is flat pictures from one spot, so there's no depth in it, and leaning doesn't move you.
+  Google asks every app for a key: make your own in the Google Cloud console, with the *Maps JavaScript API* on (and the *Geocoding API* for *Search*). Copy it on the
+  phone and press *Paste key* in the window, or put it in `google-maps-key.txt` in the app's folder in the Files app. It stays on the phone. Google bills use beyond its
+  free amount to you, so set a quota. To limit the key to this app, allow the website `https://com.brenpoly.extrudedreality/*`.
 - **Mario 64** (iPhone only) is the whole game in a window, played with a Bluetooth controller; the window's full screen
   circle makes it fill your view. It needs your own copy: in the Files app, put a `.z64` file of the American version in
   *On My iPhone* > the app > *ROMs*, and it's there under *Games* in the app library. The stick moves Mario, A jumps, B punches, ZL is Z, L is L, R or ZR is R,

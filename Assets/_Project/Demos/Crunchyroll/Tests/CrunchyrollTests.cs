@@ -52,5 +52,16 @@ namespace CardboardXR.Demos.Crunchyroll.Tests
         [Test]
         public void SearchesAreAnAddress() =>
             Assert.AreEqual("https://www.crunchyroll.com/search?q=one%20piece%20%26%20more", CrunchyrollDemo.SearchAddress("one piece & more"));
+
+        // It's asked twice for every frame.
+        // The Editor's own garbage is counted now and then; the code's own would be there every time.
+        [Test, Retry(3)]
+        public void PlacingThePageLeavesNoGarbage()
+        {
+            float[] left = Box(0.3f, 0.7f), right = Box(0.4f, 0.8f), map = new float[9];
+            SheetPlace.Visible(left, right);
+            SheetPlace.TryMap(k_Left, map);
+            Assert.That(() => { SheetPlace.Visible(left, right); SheetPlace.TryMap(k_Left, map); }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+        }
     }
 }

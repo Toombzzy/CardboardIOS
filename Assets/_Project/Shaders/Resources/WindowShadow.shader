@@ -1,6 +1,5 @@
-// The soft shadow a window casts on the floor or the furniture under it (FloorShadow): how far each place is from the middle of a
-// rectangle, in meters, and its edges blurred by as much as that part of the surface is far below. Only darkens what's there.
-Shader "CardboardXR/FloorShadow"
+// The soft dark line under a window (WindowShadow): darkest along its middle, gone before the quad's edges, and thinner toward its ends.
+Shader "CardboardXR/WindowShadow"
 {
     SubShader
     {
@@ -13,14 +12,13 @@ Shader "CardboardXR/FloorShadow"
 
         Pass
         {
-            Name "FloorShadow"
+            Name "WindowShadow"
             Tags { "LightMode" = "UniversalForward" }
 
             Blend SrcAlpha OneMinusSrcAlpha, Zero One
             Cull Off
             ZWrite Off
             ZTest LEqual
-            Offset -1, -1
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -29,43 +27,37 @@ Shader "CardboardXR/FloorShadow"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            #define DARKEST 0.6
+
             float _Alpha;
 
             struct Attributes
             {
                 float3 positionOS : POSITION;
-                float2 at : TEXCOORD0;
-                // Half the rectangle's size, the blur, and how dark.
-                float4 shape : TEXCOORD1;
+                float2 uv : TEXCOORD0;
             };
 
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float2 at : TEXCOORD0;
-                nointerpolation float4 shape : TEXCOORD1;
             };
 
             Varyings Vert(Attributes input)
             {
                 Varyings output;
                 output.positionCS = TransformObjectToHClip(input.positionOS);
-                output.at = input.at;
-                output.shape = input.shape;
+                output.at = 2.0 * input.uv - 1.0;
                 return output;
-            }
-
-            // From none to all of a shadow across its blurred edge, with no line to be seen where that begins or ends.
-            float2 Soft(float blur, float2 inside)
-            {
-                float2 t = saturate(0.5 + 0.5 * inside / blur);
-                return t * t * t * (t * (6.0 * t - 15.0) + 10.0);
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
-                float2 shade = Soft(input.shape.z, input.shape.xy - abs(input.at));
-                return half4(0.0, 0.0, 0.0, shade.x * shade.y * input.shape.w * _Alpha);
+                // An ellipse much longer than it's high, but nearly as dark most of the way along.
+                float along = input.at.x * input.at.x;
+                float off = saturate(along * along * along + abs(input.at.y));
+                float shade = (1.0 - off) * (1.0 - off) * (1.0 + 2.0 * off);
+                return half4(0.0, 0.0, 0.0, shade * DARKEST * _Alpha);
             }
             ENDHLSL
         }

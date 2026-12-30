@@ -46,13 +46,15 @@ namespace CardboardXR.Demos.YouTube
 
         // The picture is only taken now and then while another app is in use.
         public bool IsInUse { get; set; } = true;
+        // And not at all while its own app rests.
+        public bool IsAsleep { get; set; }
         const float k_BackgroundSeconds = 1f;
         float m_NextPicture;
 
         // Takes the site's latest picture, if there's a new one.
         void Update()
         {
-            if (!IsInUse && Time.unscaledTime < m_NextPicture)
+            if (IsAsleep || !IsInUse && Time.unscaledTime < m_NextPicture)
                 return;
             m_NextPicture = Time.unscaledTime + k_BackgroundSeconds;
             m_Pixels ??= new byte[YouTubeNative.k_PictureWidth * YouTubeNative.k_PictureHeight * 4];

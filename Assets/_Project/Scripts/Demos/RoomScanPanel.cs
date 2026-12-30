@@ -25,7 +25,17 @@ namespace CardboardXR.Demos
         M3Button m_Save;
         int m_RecenteredFrame;
 
-        public void Initialize(CoreServices core) => m_Core = core;
+        public void Initialize(CoreServices core)
+        {
+            m_Core = core;
+            core.Fusion.Shifted += OnShifted;
+        }
+
+        void OnShifted(Pose by)
+        {
+            if (m_Grab != null)
+                m_Grab.Place.Shift(by);
+        }
 
         void LateUpdate()
         {
@@ -86,6 +96,8 @@ namespace CardboardXR.Demos
 
         void OnDestroy()
         {
+            if (m_Core != null && m_Core.Fusion != null)
+                m_Core.Fusion.Shifted -= OnShifted;
             if (m_Panel != null)
                 Destroy(m_Panel.gameObject);
         }

@@ -198,7 +198,7 @@ function placeScreen() {
 }
 const recenter = how => {
   if (raw) { center = yawOf(raw); if (aligned) screenYaw = center - align; head = mul(rotY(-center), raw); }
-  moved = { yaw: 0, pitch: 0 }; standAt([0, 0, 0]);
+  moved = { yaw: 0, pitch: 0 }; pulled = 0; standAt([0, 0, 0]);
   tellMoved("center", how);
 };
 
@@ -309,7 +309,7 @@ addEventListener("message", e => {
   if (e.data.ytvr === "drawing") soloDrawing = true;
   if (e.data.ytvr === "ready") clearInterval(soloCheck);
   if (e.data.ytvr === "fail") sideBySide(e.data.why);
-  if (e.data.ytvr === "kind" && e.data.id === current && !viewChosen) setView(e.data.view);
+  if (e.data.ytvr === "kind" && e.data.id === current) knowView(e.data.view);
   if (e.data.ytvr === "lists" && e.data.id === current) { lists.side = e.data.side; lists.top = e.data.top; }
   if (e.data.ytvr === "shorts") gotShorts(e.data);
   if (e.data.ytvr === "note") tellApp({ note: e.data.text });
@@ -320,6 +320,9 @@ addEventListener("message", e => {
 let inWindow = false, statusAt = 0, played = new Set();
 function frameWindow(now) {
   eyes()?.postMessage({ ytvrPicture: { video: !!begun } }, "*");
+  tellStatus(now);
+}
+function tellStatus(now) {
   if (now - statusAt < 200) return;
   statusAt = now;
   tellApp({ status: [playing ? 1 : 0, begun && left?.getCurrentTime?.() || 0, begun && left?.getDuration?.() || 0, view] });
@@ -355,7 +358,7 @@ async function startSolo(id) {
   place = null; aligned = false; held = [0, 0, 0]; screenWanted = null;
   moved = { yaw: 0, pitch: 0 };
   $("setup").hidden = true; $("vr").hidden = false; $("vr").classList.add("solo", "inapp"); $("quit").hidden = true;
-  showMenu(false); requestAnimationFrame(frame);
+  showMenu(false); startFrames();
   try { await prepare(); } catch (e) { if (current === id) failed(e.message); return; }
   if (current !== id) return;
   left = right = solo;
@@ -433,7 +436,7 @@ async function start(id) {
   left = makePlayer("pl", id, false, { onError, onStateChange: e => onLeft(e.data), onReady: ready });
   right = makePlayer("pr", id, true, { onError, onReady: e => { e.target.mute(); ready(); } });
   $("vr").classList.toggle("inapp", !!native); showMenu(false); hand = null;
-  layout(); label(); requestAnimationFrame(frame);
+  layout(); label(); startFrames();
 }
 function failed(message) {
   stop();
@@ -534,7 +537,7 @@ function skip(s) {
   const t = Math.max(0, left.getCurrentTime() + s);
   left.seekTo(t, true); if (right !== left) right.seekTo(t, true); drifts = []; settle = performance.now() + 1500;
 }
-function resize(d) { const was = cfg.size; cfg.size = isSolo() && inCinema() ? sizeAt(Math.min(14, Math.max(2, rowsAhead() - Math.sign(d)))) : Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
+function resize(d) { if (isSolo() && isRound()) { setNear(near + Math.sign(d) * 0.15); return; } const was = cfg.size; cfg.size = isSolo() && inCinema() ? sizeAt(Math.min(14, Math.max(2, rowsAhead() - Math.sign(d)))) : Math.min(80, Math.max(35, cfg.size + d)); tellMoved("size", `a button, from ${was.toFixed(0)} by ${d} deg`); store.set("size", cfg.size); $("size").value = $("sizev").textContent = cfg.size; layout(); }
 all(".panel").forEach(p => buttons.forEach(([t]) => { const d = document.createElement("div"); d.append(t, document.createElement("i")); p.append(d); }));
 function label() { all(".panel").forEach(p => p.children[0].firstChild.data = playing ? "Pause" : "Play"); }
 
@@ -546,13 +549,13 @@ const SOLO = [
   ["play", "Play", buttons[0][1]], ["back10", "Back", () => shorts ? nextShort(-1) : buttons[1][1]()], ["ahead10", "Ahead", () => shorts ? nextShort(1) : buttons[2][1]()],
   ["less", "Smaller", buttons[3][1]], ["more", "Bigger", buttons[4][1]], ["center", "Center", buttons[5][1]],
   ["curve", "Curve", () => { cfg.curve = (cfg.curve + 1) % CURVES.length; store.set("curve", cfg.curve); }],
-  ["view", "Flat", () => { viewChosen = true; setView((view + 1) % VIEWS.length); }],
+  ["view", "360", pressRound],
   ["list", "Videos", () => showLists(!listsOn)],
   ["theatre", "Cinema", () => choose("theatre")], ["camera", "Camera", () => choose("camera")], ["close", "Exit", buttons[6][1]],
 ];
 const soloButtons = () => SOLO.map(([icon, label], i) => i === 0 && playing ? { icon: "pause", label: "Pause" }
   : shorts && icon === "back10" ? { icon: "up", label: "Last" } : shorts && icon === "ahead10" ? { icon: "down", label: "Next" }
-  : icon === "view" ? { icon, label: VIEWS[view], active: view > 0 } : icon === "list" ? { icon, label, active: listsOn }
+  : icon === "view" ? { icon, label, active: isRound() } : icon === "list" ? { icon, label, active: listsOn }
   : icon === around ? { icon, label: icon === "camera" && !cameraOn ? "Starting" : label, active: true } : { icon, label });
 
 // ---------- the screen's shape ----------
@@ -580,13 +583,37 @@ function gazeMeets(m, eye) {
 
 // ---------- videos that go all around ----------
 // How the video's picture is laid out: on a screen, all around, as one map of the world or as the six sides of a cube, which is
-// how YouTube sends most; and those with a picture for each eye. eyes.txt says which this one is, if it can tell, and the
-// button goes on to the next. Around the user it stays put as the head turns, and there's no screen to move.
+// how YouTube sends most; and those with a picture for each eye. eyes.txt says which this one is, if it can tell. The
+// one button, 360, puts the video around the user the way it's laid out, or back on the screen. Around the user it stays put as the head turns, and there's no screen to move.
 const VIEWS = ["Flat", "360", "360 cube", "360 3D", "Cube 3D", "180 3D", "Flat 3D"];
-let view = 0, viewChosen = false;
+let view = 0, viewChosen = false, roundView = 0, flatView = 0;
+// Those of a video that goes around that has said so stand, and the button only goes between that and flat.
+function knowView(kind) {
+  const goesAround = kind >= 1 && kind <= 5;
+  if (goesAround) roundView = kind; else flatView = kind;
+  if (!viewChosen || goesAround && isRound()) setView(kind);
+}
+function pressRound() {
+  viewChosen = true;
+  if (isRound()) { setView(flatView); return; }
+  // Nothing says it goes around but the user: eyes.txt looks at the picture for how.
+  if (!roundView) eyes()?.postMessage({ ytvrLook: { id: current } }, "*");
+  setView(roundView || 1);
+}
+// How much nearer the world of a round video is than it was filmed: everyone in it looks that many times larger. Smaller and Bigger change it.
+const NEAR_LEAST = 1, NEAR_MOST = 2.2;
+const nearWithin = n => Math.min(NEAR_MOST, Math.max(NEAR_LEAST, Math.round(n * 100) / 100));
+let near = nearWithin(store.get("near", 1.45));
+function setNear(n) { near = nearWithin(n); store.set("near", near); show(`${Math.round(near * 100)}%`, 700); }
+// A few words on the screen, or where the user faces when there's none. With the buttons up it's there already.
+function show(words, ms) { notice = words; noticeUntil = performance.now() + ms; if (isRound() && !menu) faceUser(); }
+// How far the user has pulled that world around, on top of turning their head: pulling the hand by one degree turns it by PULL.
+const PULL = 2.5;
+let pulled = 0;
 const isRound = () => view >= 1 && view <= 5;
 function setView(next) {
-  const was = isRound(); view = next; grab = null;
+  if (next === view) return;
+  const was = isRound(); view = next; grab = null; pulled = 0;
   if (was || isRound()) faceUser();
 }
 // The buttons, or the screen when the video is flat again, come to where the user faces. The world of a round one doesn't.
@@ -599,7 +626,7 @@ const SIDE = { width: 420, height: 810, rows: 4, row: 186, foot: 66 };
 const TOP = { width: 1400, height: 300, head: 48, cells: 5, cell: 260, next: 100 };
 const LIST_GAP = 0.1;
 let listsOn = store.get("lists", true), lists = { side: [], top: [], sidePage: 0, topPage: 0 };
-function resetLists() { lists = { side: [], top: [], sidePage: 0, topPage: 0 }; view = 0; viewChosen = false; }
+function resetLists() { lists = { side: [], top: [], sidePage: 0, topPage: 0 }; view = 0; viewChosen = false; roundView = flatView = 0; pulled = 0; }
 function showLists(on) {
   listsOn = on; store.set("lists", on);
   if (on && begun && !lists.side.length) eyes()?.postMessage({ ytvrAbout: { id: current, title: solo.getVideoData?.().title || "", lists: true, inRow: !!shorts } }, "*");
@@ -754,7 +781,7 @@ function updateGrab() {
     // Seen a little late: a pinch is told of just before the hand that shows it.
     if (performance.now() - grab.since < 150) return;
     const click = !grab.dragging, was = grab; grab = null;
-    if (click) showMenu(!menu); else { tellGrabbed(was); store.set("size", cfg.size); }
+    if (click) showMenu(!menu); else if (!isRound()) { tellGrabbed(was); store.set("size", cfg.size); }
     return;
   }
   if (flicked(at)) return;
@@ -766,6 +793,8 @@ function updateGrab() {
     grab.dragging = true; grab.from = at; grab.eye = eyeFromScreen();
   }
   let turn = at.yaw - grab.from.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  // Around the user the world comes along with the hand, and stays level.
+  if (isRound()) { pulled = wrap(grab.pulled - turn * PULL); return; }
   moved = { yaw: grab.moved.yaw + turn, pitch: inCinema() ? 0 : Math.min(1.2, Math.max(-0.9, grab.moved.pitch + at.pitch - grab.from.pitch)) };
   cfg.size = Math.min(90, Math.max(30, grab.size * grab.from.far / at.far));
   // A whole row at a time.
@@ -781,8 +810,8 @@ function selectSolo(now) {
     else if (left?.playVideo || g.on === SOLO.length - 1) SOLO[g.on][2]();
   } else if (pressList()) {
     grab = null;
-  } else if (hand && !isRound()) {
-    grab = { since: now, from: null, dragging: false, moved: { ...moved }, size: cfg.size };
+  } else if (hand) {
+    grab = { since: now, pulled, from: null, dragging: false, moved: { ...moved }, size: cfg.size };
   } else {
     showMenu(!menu);
   }
@@ -804,12 +833,14 @@ function frameSolo(now) {
   if (looking.on !== null || onList) menuUntil = now + MENU_MS;
   if (menu && now > menuUntil && playing) showMenu(false);
   tellGaze(looking.on !== null || !!onList);
+  // Which way it's laid out, for the app to stop the others while it's all around.
+  tellStatus(now);
   const time = begun && left?.getCurrentTime ? left.getCurrentTime() : 0, length = begun && left?.getDuration ? left.getDuration() : 0;
   const g = focus === null ? looking : { on: focus, along: length ? time / length : 0 };
   eyes()?.postMessage({ ytvrFrame: {
     head: headFromScreen(), far: FAR, half: pictureHalf(), video: !!begun, words: !begun ? "Loading your video" : now < noticeUntil ? notice : "",
     eye: eyeSeen(), grand: grand(), rows: rowsAhead(), seat: mul(rotY(-moved.yaw), head), seatEye: turnBy(rotY(-moved.yaw), eyeInRoom()), theatre, clear,
-    curve: curve(), view, around: head,
+    curve: curve(), view, around: mul(rotY(pulled), head), near, joints: now - jointsAt < 250 ? joints : null, pinched: jointsPinch,
     lists: !listsShown() ? null : { ...listsAt(), SIDE, TOP, sidePage: lists.sidePage, topPage: lists.topPage, on: onList },
     dotFar: Math.min(20, Math.max(0.3, (gazeMeets(headFromScreen(), eyeSeen())?.far ?? FAR) * grand())),
     dot: (menu || !!onList) && focus === null, seen: handSeen, wheel: wheelNow(now), panelAt: panelAt(),
@@ -902,9 +933,10 @@ function setWheel(name) {
 const wheelNow = now => now - wheelAt < 500 ? wheel : null;
 window.nativeButton = name => {
   if (name.startsWith("Volume")) { setWheel(name); return; }
+  if (name.startsWith("Say:")) { show(name.slice(4), 1600); return; }
   if (!current) return;
   if (inWindow) { pressInWindow(name); return; }
-  const ready = !!left?.playVideo, say = text => { notice = text; noticeUntil = performance.now() + 700; };
+  const ready = !!left?.playVideo, say = text => show(text, 700);
   if (name === "Press") pressFocus();
   if (/^(Up|Down|Left|Right)$/.test(name) && menu && stepFocus(name)) return;
   if (name === "Menu") { showMenu(!menu); if (menu) focus = 0; }
@@ -926,11 +958,17 @@ let handSeen = false;
 window.nativeHand = (fingers, pinching) => {
   hand = fingers; handPinching = !!fingers && !!pinching; handSeen = !!fingers || !!pinching; handAt = performance.now();
 };
+// The hand's 21 joints from the eyes, for eyes.txt to draw: right, up and ahead in meters, one after another. None when it's gone.
+let joints = null, jointsPinch = false, jointsAt = -1e9;
+window.nativeJoints = (list, pinching) => { joints = list.length === 63 ? list : null; jointsPinch = !!pinching; jointsAt = performance.now(); };
 function press(i) { fired = true; buttons[i][1](); }
+// Only ever once a frame, also when one video follows another at once.
+let nextFrame = 0;
+function startFrames() { cancelAnimationFrame(nextFrame); nextFrame = requestAnimationFrame(frame); }
 function frame(now) {
   if ($("vr").hidden) return;
   turnHead();
-  if (isSolo()) { if (inWindow) frameWindow(now); else frameSolo(now); requestAnimationFrame(frame); return; }
+  if (isSolo()) { if (inWindow) frameWindow(now); else frameSolo(now); nextFrame = requestAnimationFrame(frame); return; }
   // World to head, with y pointing down as CSS has it.
   const v = transpose(head), m = [v[0],-v[1],v[2], -v[3],v[4],-v[5], v[6],-v[7],v[8]].map(n => n.toFixed(6));
   const spin = `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,0,1)`;
@@ -955,7 +993,7 @@ function frame(now) {
     b.classList.toggle("on", i === looked); b.lastChild.style.width = i === looked ? share * 100 + "%" : "0";
   }));
   if (share === 1) press(looked);
-  requestAnimationFrame(frame);
+  nextFrame = requestAnimationFrame(frame);
 }
 // The viewer's button, or a tap.
 $("vr").addEventListener("pointerup", () => window.nativePinch());

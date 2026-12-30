@@ -48,6 +48,20 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+  - Id: maps
+    Title: Maps
+    Description: Google Maps in a window. Pinch twice on a place to stand there in Street View and look around.
+    Tagline: Pinch twice on a place to stand there
+    Icon: map
+    Tint: {r: 0.16, g: 0.55, b: 0.33, a: 1}
+    ScenePath: Assets/_Project/Demos/Maps/Maps.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+    PlaysGames: 0
   - Id: games
     Title: Games
     Description: 'Play your own console games in a window or all around you, with a Bluetooth controller: Nintendo DS, Game Boy, NES, Super Nintendo, PlayStation and more.'

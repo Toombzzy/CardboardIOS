@@ -1,6 +1,7 @@
 using CardboardXR.Hands;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
+using CardboardXR.UI;
 using UnityEngine;
 
 namespace CardboardXR.Demos
@@ -46,6 +47,8 @@ namespace CardboardXR.Demos
         public RoomMeshView RoomMesh => m_RoomMesh;
         // The phone's volume by a thumbs up.
         public VolumeGesture Volume { get; private set; }
+        // Photos and screenshots by both hands.
+        public PhotoGestures Photos { get; private set; }
         // The head: where the user is and which way they look.
         public Transform Head => m_Fusion.transform;
 
@@ -58,11 +61,23 @@ namespace CardboardXR.Demos
             if (m_RoomScan != null)
                 gameObject.AddComponent<RoomScanPanel>().Initialize(this);
             if (m_HandTracker != null && m_HandRig != null)
+            {
                 (Volume = gameObject.AddComponent<VolumeGesture>()).Initialize(this);
+                (Photos = gameObject.AddComponent<PhotoGestures>()).Initialize(this);
+            }
+            VisionSettings.Changed += OnSettingChanged;
+            OnSettingChanged(VisionSettings.WindowOpacity);
+        }
+
+        static void OnSettingChanged(VisionSetting setting)
+        {
+            if (setting == VisionSettings.WindowOpacity)
+                M3Backdrop.Opacity = setting.Value / 100f;
         }
 
         void OnDestroy()
         {
+            VisionSettings.Changed -= OnSettingChanged;
             if (Instance == this)
                 Instance = null;
         }

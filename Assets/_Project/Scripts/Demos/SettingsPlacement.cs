@@ -18,6 +18,7 @@ namespace CardboardXR.Demos
         [SerializeField] RectTransform m_Panel;
         [SerializeField] RectTransform m_Library;
         [SerializeField] RectTransform m_Menu;
+        [SerializeField] RectTransform m_OpenApps;
 
         PanelGrab m_Grab;
         WindowBadge m_PanelBadge;
@@ -30,19 +31,31 @@ namespace CardboardXR.Demos
         {
             m_Grab = m_Panel.gameObject.AddComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
-            // One shadow for the menu and the toolbar together.
-            m_Panel.gameObject.AddComponent<FloorShadow>().Over = () => m_Core.Settings.MenuShown;
+            // One shadow for the menu and the toolbar together, under both.
+            m_Panel.gameObject.AddComponent<WindowShadow>().Over = () => m_Core.Settings.MenuShown;
             // The panel's own is only there while nothing's above it.
             m_PanelBadge = WindowBadge.Add(m_Panel, m_Core.Settings.Close);
-            foreach (var above in new[] { m_Library, m_Menu })
-                WindowBadge.Add(above, m_Core.Settings.Close);
+            foreach (var above in new[] { m_Library, m_Menu, m_OpenApps })
+                WindowBadge.Add(above, m_Core.Settings.Close, grab: m_Grab);
         }
 
-        void OnEnable() => Application.onBeforeRender += PutPanel;
+        void OnEnable()
+        {
+            Application.onBeforeRender += PutPanel;
+            m_Core.Fusion.Shifted += OnShifted;
+        }
+
+        // The view was moved in the world, as when the floor is found: the panel stays where the user sees it.
+        void OnShifted(Pose by)
+        {
+            if (m_IsPlaced && !m_Grab.IsLocked)
+                m_Grab.Place.Shift(by);
+        }
 
         void OnDisable()
         {
             Application.onBeforeRender -= PutPanel;
+            m_Core.Fusion.Shifted -= OnShifted;
             m_IsPlaced = false;
         }
 
@@ -53,7 +66,7 @@ namespace CardboardXR.Demos
                 m_IsPlaced = false;
                 return;
             }
-            var bare = !m_Library.gameObject.activeSelf && !m_Menu.gameObject.activeSelf;
+            var bare = !m_Library.gameObject.activeSelf && !m_Menu.gameObject.activeSelf && !m_OpenApps.gameObject.activeSelf;
             if (m_PanelBadge.gameObject.activeSelf != bare)
                 m_PanelBadge.gameObject.SetActive(bare);
             var head = m_Core.Head;
@@ -64,6 +77,9 @@ namespace CardboardXR.Demos
             {
                 m_IsPlaced = true;
                 m_RecenteredFrame = recentered;
+                // Opened again, or asked for in front.
+                if (m_Grab.IsLocked)
+                    m_Grab.Lock(false);
                 var yaw = PanelPlace.HeadYaw(head, m_Grab.Place.Facing);
                 m_Grab.Place.Put(head.position, head.position + Ahead(yaw), yaw);
             }
@@ -77,7 +93,7 @@ namespace CardboardXR.Demos
             if (!m_IsPlaced || m_Panel == null || !m_Panel.gameObject.activeInHierarchy)
                 return;
             var place = m_Grab.Place;
-            SettingsSummoner.Place(m_Panel, m_Menu.gameObject.activeSelf ? m_Menu : m_Library, place.Point - Ahead(place.Facing), place.Facing);
+            m_Core.Settings.PlaceAt(place.Point - Ahead(place.Facing), place.Facing);
             m_LeftAt = m_Panel.position;
             m_LeftFrame = Time.frameCount;
         }

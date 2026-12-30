@@ -35,12 +35,25 @@ namespace CardboardXR.Demos
         PanelGrab m_Grab;
         int m_RecenteredFrame;
 
-        void Awake() => m_Core.Demos.Loaded += OnLoaded;
+        void Awake()
+        {
+            m_Core.Demos.Loaded += OnLoaded;
+            m_Core.Fusion.Shifted += OnShifted;
+        }
+
+        // The floor being found, or the room, moves the view just after the panel has come up.
+        void OnShifted(Pose by)
+        {
+            if (m_Grab != null)
+                m_Grab.Place.Shift(by);
+        }
 
         void OnDestroy()
         {
             if (m_Core != null && m_Core.Demos != null)
                 m_Core.Demos.Loaded -= OnLoaded;
+            if (m_Core != null && m_Core.Fusion != null)
+                m_Core.Fusion.Shifted -= OnShifted;
         }
 
         void OnLoaded(DemoCatalog.Entry entry)

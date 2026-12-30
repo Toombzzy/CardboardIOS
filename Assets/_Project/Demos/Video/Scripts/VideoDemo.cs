@@ -29,6 +29,8 @@ namespace CardboardXR.Demos.Video
         const float k_SkipSeconds = 10f;
         const int k_EntriesPerPage = 4;
         const float k_StatusSeconds = 5f;
+        // The words and the seek bar needn't be worked out for every frame.
+        const float k_LabelSeconds = 0.1f;
 
         [SerializeField] VideoSphere m_Sphere;
         // The repository's placeholders. Any other videos in StreamingAssets (Tools/make_videos.sh copies
@@ -41,8 +43,11 @@ namespace CardboardXR.Demos.Video
         RenderTexture m_Texture;
         List<VideoEntry> m_Library = new();
         int m_Current = -1;
-        int m_Wanted = -1;
+        // The last one picked, and the one being downloaded.
+        VideoEntry m_Wanted;
+        VideoEntry m_Downloading;
         Coroutine m_Download;
+        float m_NextLabels;
         int m_Dropped;
         float m_NextStatus;
 
@@ -70,6 +75,26 @@ namespace CardboardXR.Demos.Video
         bool m_ControlsShown;
 
         public override AppView View => m_IsAround ? AppView.Immersive : AppView.Window;
+
+        public override bool StopsOthers => m_IsAround;
+
+        // A video goes on in its window while another app is in use.
+        public override float BackgroundSeconds => m_ControlsShown && m_Player != null && m_Player.isPlaying ? 0f : 1f;
+
+        bool m_PlaysOn;
+
+        public override void OnSleep(bool asleep)
+        {
+            if (asleep)
+            {
+                m_PlaysOn = m_Player.isPlaying;
+                m_Player.Pause();
+            }
+            else if (m_PlaysOn && m_Current >= 0 && m_Player.isPrepared)
+            {
+                m_Player.Play();
+            }
+        }
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -118,10 +143,14 @@ namespace CardboardXR.Demos.Video
         {
             if (m_Core == null)
                 return;
-            if (m_ShowingLibrary)
-                UpdateLibraryLabels();
-            else if (m_ControlsShown)
-                UpdateControls();
+            if (Time.unscaledTime >= m_NextLabels)
+            {
+                m_NextLabels = Time.unscaledTime + k_LabelSeconds;
+                if (m_ShowingLibrary)
+                    UpdateLibraryLabels();
+                else if (m_ControlsShown)
+                    UpdateControls();
+            }
             if (m_ControlsShown && !m_IsAround)
                 UpdatePicture();
 
@@ -136,8 +165,19 @@ namespace CardboardXR.Demos.Video
 
         void Refresh()
         {
+            var current = m_Current >= 0 ? m_Library[m_Current] : null;
             m_Library = VideoLibrary.Find(m_Bundled, out var bundled);
             m_Page = 0;
+            VideoLibrary.Keep(m_Library, m_Downloading);
+            VideoLibrary.Keep(m_Library, m_Wanted);
+            m_Current = VideoLibrary.Keep(m_Library, current);
+            if (current != null && m_Current < 0)
+            {
+                // Its file is gone.
+                m_Player.Stop();
+                m_IsAround = false;
+                m_Sphere.Show(null, default, false);
+            }
             Debug.Log($"[Video] {m_Library.Count} videos: {bundled} bundled, the rest from {VideoLibrary.VideoFolder}");
         }
 
@@ -147,11 +187,22 @@ namespace CardboardXR.Demos.Video
             if (index < 0 || index >= m_Library.Count)
                 return;
             var entry = m_Library[index];
-            m_Wanted = index;
+            // One that was waiting for another's download no longer is.
+            if (m_Wanted != null && m_Wanted != entry && m_Wanted != m_Downloading && m_Wanted.NeedsDownload)
+                m_Wanted.Status = null;
+            m_Wanted = entry;
+            m_NextLabels = 0f;
             if (entry.NeedsDownload)
             {
-                if (m_Download == null)
-                    m_Download = StartCoroutine(DownloadThenPlay(entry, index));
+                if (m_Downloading == null)
+                {
+                    m_Downloading = entry;
+                    m_Download = StartCoroutine(DownloadThenPlay(entry));
+                }
+                else if (entry != m_Downloading)
+                {
+                    entry.Status = "Waiting for the other download";
+                }
                 return;
             }
 
@@ -165,17 +216,20 @@ namespace CardboardXR.Demos.Video
             Debug.Log($"[Video] Opening {entry.Title} ({entry.Format})");
         }
 
-        IEnumerator DownloadThenPlay(VideoEntry entry, int index)
+        IEnumerator DownloadThenPlay(VideoEntry entry)
         {
             yield return DriveDownloader.Download(entry, null);
             m_Download = null;
-            // Only if it's still the one wanted: something else may have been picked meanwhile.
-            if (entry.Url != null && m_Wanted == index)
-                Play(index);
+            m_Downloading = null;
+            // Something else may have been picked meanwhile: then that's next, if it was waiting for this.
+            if (m_Wanted == entry ? entry.Url != null : m_Wanted is { NeedsDownload: true })
+                Play(VideoLibrary.IndexOf(m_Library, m_Wanted));
         }
 
         void OnPrepared(VideoPlayer player)
         {
+            if (m_Current < 0)
+                return;
             var entry = m_Library[m_Current];
             var width = (int)player.width;
             var height = (int)player.height;
@@ -186,7 +240,10 @@ namespace CardboardXR.Demos.Video
             }
             player.targetTexture = m_Texture;
             m_Sphere.Show(m_Texture, entry.Format, m_IsAround);
-            player.Play();
+            // One that has finished loading while the app rests starts when it wakes.
+            m_PlaysOn = true;
+            if (!m_Core.Demos.IsAsleep(this))
+                player.Play();
             entry.Status = null;
             m_Dropped = 0;
             m_NextStatus = Time.unscaledTime + k_StatusSeconds;
@@ -219,6 +276,7 @@ namespace CardboardXR.Demos.Video
                 m_Player.Pause();
             else
                 m_Player.Play();
+            m_NextLabels = 0f;
             Debug.Log($"[Video] {(m_Player.isPlaying ? "Resumed" : "Paused")} at {Clock(m_Player.time)}");
         }
 
@@ -238,7 +296,7 @@ namespace CardboardXR.Demos.Video
         void Next()
         {
             if (m_Library.Count > 0)
-                Play((Mathf.Max(m_Current, 0) + 1) % m_Library.Count);
+                Play((m_Current + 1) % m_Library.Count);
         }
 
         void CycleFormat()
