@@ -399,11 +399,13 @@ namespace CardboardXR.Demos.Rush
             ShowMenu();
         }
 
+        const float k_ActionsY = -WorldUi.k_WindowHeight / 2f + 24f + M3Theme.k_Target / 2f;
+
         // A Material dialog: Resume first, as the filled button, then Restart and Quit round.
         void BuildPauseMenu()
         {
-            m_PauseMenu = Dialog("Rush Pause", new Vector2(440f, 200f), "Paused", out m_PauseBody);
-            DialogActions(m_PauseMenu, -48f,
+            m_PauseMenu = Dialog("Rush Pause", WorldUi.WindowSize, "Paused", out m_PauseBody);
+            DialogActions(m_PauseMenu, k_ActionsY,
                 ("Quit round", M3Button.Variant.Text, null, QuitRound),
                 ("Restart", M3Button.Variant.Tonal, "restart_alt", Restart),
                 ("Resume", M3Button.Variant.Filled, "play_arrow", Resume));
@@ -411,12 +413,12 @@ namespace CardboardXR.Demos.Rush
             m_PauseMenu.GetComponentInChildren<WindowBadge>(true).Closing = QuitRound;
         }
 
-        // A Material dialog k_MenuDistance away: the surface container high, 28 dp corners, a headline
+        // A Material dialog k_MenuDistance away: the surface container high, a headline
         // and a line or more of body text under it. Sizes in dp.
         RectTransform Dialog(string name, Vector2 size, string headline, out TMP_Text body)
         {
             const float padding = 24f;
-            var dialog = WorldUi.Panel(name, transform, size, k_MenuDistance, M3Theme.SurfaceContainerHigh, M3Theme.k_ShapeDialog);
+            var dialog = WorldUi.Panel(name, transform, size, k_MenuDistance, M3Theme.SurfaceContainerHigh);
             var top = size.y / 2f - padding;
             var width = size.x - 2f * padding;
             M3.Text("Headline", dialog, headline, M3Theme.Type.HeadlineSmall, new Vector2(0f, top - 16f), new Vector2(width, 32f),
@@ -503,11 +505,11 @@ namespace CardboardXR.Demos.Rush
         // The start and results dialog. While the floor is being found, Start waits, saying so.
         void BuildMenu()
         {
-            m_Menu = Dialog("Rush Menu", new Vector2(480f, 268f), "Orb Rush", out m_MenuBody);
+            m_Menu = Dialog("Rush Menu", WorldUi.WindowSize, "Orb Rush", out m_MenuBody);
             m_MenuTitle = m_Menu.Find("Headline").GetComponent<TMP_Text>();
             // At the right.
             const float width = 180f;
-            m_Start = M3.Button("Start", m_Menu, "Start", M3Button.Variant.Filled, new Vector2(240f - 24f - width / 2f, -82f), StartRound,
+            m_Start = M3.Button("Start", m_Menu, "Start", M3Button.Variant.Filled, new Vector2(WorldUi.k_WindowWidth / 2f - 24f - width / 2f, k_ActionsY), StartRound,
                 width: width);
         }
 

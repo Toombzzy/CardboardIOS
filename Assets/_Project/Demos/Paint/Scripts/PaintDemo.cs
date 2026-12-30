@@ -269,24 +269,24 @@ namespace CardboardXR.Demos.Paint
         // buttons, then Undo, Reset (which asks "Sure?" itself) and the room toggle.
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("Paint Tools", transform, new Vector2(440f, 364f), k_PanelDistance);
+            m_Panel = WorldUi.Panel("Paint Tools", transform, WorldUi.WindowSize, k_PanelDistance);
 
             for (var i = 0; i < k_Colors.Length; i++)
             {
                 var index = i;
-                var position = new Vector2(-96f + (i % 4) * 64f, 134f - (i / 4) * 60f);
-                m_Swatches.Add(M3.Swatch($"Color {i}", m_Panel, k_Colors[i], position, 48f, () => SetColor(index)));
+                var position = new Vector2(-280f + i * 80f, 126f);
+                m_Swatches.Add(M3.Swatch($"Color {i}", m_Panel, k_Colors[i], position, 56f, () => SetColor(index)));
             }
-            m_BrushButtons = M3.Segments("Brush", m_Panel, k_BrushNames, new Vector2(0f, 6f), 128f, index => SetBrush((BrushStyle)index));
+            m_BrushButtons = M3.Segments("Brush", m_Panel, k_BrushNames, new Vector2(0f, 44f), 204f, index => SetBrush((BrushStyle)index));
             var sizes = new string[k_Sizes.Length];
             for (var i = 0; i < sizes.Length; i++)
                 sizes[i] = k_Sizes[i].label;
-            m_SizeButtons = M3.Segments("Size", m_Panel, sizes, new Vector2(0f, -58f), 128f, SetSize);
+            m_SizeButtons = M3.Segments("Size", m_Panel, sizes, new Vector2(0f, -28f), 204f, SetSize);
 
-            const float width = 124f;
-            M3.Button("Undo", m_Panel, "Undo", M3Button.Variant.Tonal, new Vector2(-134f, -130f), Undo, "undo", width);
-            m_Reset = M3.Button("Reset", m_Panel, "Reset", M3Button.Variant.Tonal, new Vector2(0f, -130f), ClearAll, "delete", width);
-            m_Room = M3.Button("Room", m_Panel, "Room", M3Button.Variant.Tonal, new Vector2(134f, -130f), ToggleRoom, "visibility", width);
+            const float width = 204f;
+            M3.Button("Undo", m_Panel, "Undo", M3Button.Variant.Tonal, new Vector2(-208f, -126f), Undo, "undo", width);
+            m_Reset = M3.Button("Reset", m_Panel, "Reset", M3Button.Variant.Tonal, new Vector2(0f, -126f), ClearAll, "delete", width);
+            m_Room = M3.Button("Room", m_Panel, "Room", M3Button.Variant.Tonal, new Vector2(208f, -126f), ToggleRoom, "visibility", width);
         }
 
         void SetColor(int index)

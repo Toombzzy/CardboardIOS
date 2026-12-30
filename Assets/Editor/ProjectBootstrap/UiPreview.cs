@@ -97,6 +97,9 @@ namespace ProjectBootstrap
                     MoveNew();
                     RenderGames(camera, preview, folder, games);
                 }
+                foreach (var window in preview.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<M3Canvas>()))
+                    window.gameObject.SetActive(false);
+                RenderDemoPanels(camera, folder, preview, MoveNew, core);
                 RenderFloorShadow(camera, preview, folder);
                 Debug.Log($"[UiPreview] Wrote previews to {folder}");
             }
@@ -192,6 +195,8 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-keyboard.png"), M3Theme.k_PanelPitch, 0f, scene);
             Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Site);
             Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Player);
+            Render(camera, Path.Combine(folder, "youtube-player.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
         // A window over a floor and the end of a table, with its shadow; then the same as the camera would see the room, and a scan's waves over it.
@@ -211,7 +216,7 @@ namespace ProjectBootstrap
             }
             Box(new Vector3(0f, -1.35f, 2f), new Vector3(6f, 0.1f, 6f));
             Box(new Vector3(0.75f, -0.8f, 1.7f), new Vector3(1f, 0.05f, 0.7f));
-            var window = WorldUi.Panel("Shadow Window", null, new Vector2(640f, 400f), M3Theme.k_PanelDistance);
+            var window = WorldUi.Panel("Shadow Window", null, WorldUi.WindowSize, M3Theme.k_PanelDistance);
             window.position = new Vector3(0f, 0f, M3Theme.k_PanelDistance);
             SceneManager.MoveGameObjectToScene(window.gameObject, scene);
             var corners = new Vector3[4];
@@ -398,12 +403,13 @@ namespace ProjectBootstrap
 
         // Each demo's panels, built as the demo builds them (its private Build methods, by reflection:
         // they need nothing from Core) and filled with sample content, straight ahead.
-        static void RenderDemoPanels(Camera camera, string folder)
+        static void RenderDemoPanels(Camera camera, string folder, Scene? scene = null, System.Action made = null, CoreServices core = null)
         {
             var video = Demo("CardboardXR.Demos.Video.VideoDemo, CardboardXR.Demos.Video");
             if (video != null)
             {
                 Call(video, "BuildPanel");
+                made?.Invoke();
                 var library = (System.Collections.IList)Get(video, "m_Library");
                 var entryType = library.GetType().GetGenericArguments()[0];
                 foreach (var (title, file, drive) in new[]
@@ -424,16 +430,14 @@ namespace ProjectBootstrap
                 ((RectTransform)Get(video, "m_ControlsPage")).gameObject.SetActive(false);
                 Call(video, "UpdateLibraryLabels");
                 var panel = Show(video, "m_Panel", 1.5f, -12f);
-                panel.sizeDelta = new Vector2(600f, 536f);
-                Render(camera, Path.Combine(folder, "video-library.png"), -12f, 0f);
+                Render(camera, Path.Combine(folder, "video-library.png"), -12f, 0f, scene);
                 ((RectTransform)Get(video, "m_LibraryPage")).gameObject.SetActive(false);
                 ((RectTransform)Get(video, "m_ControlsPage")).gameObject.SetActive(true);
-                panel.sizeDelta = new Vector2(600f, 352f);
                 ((TMP_Text)Get(video, "m_Title")).text = "Sample_180_sbs";
                 ((TMP_Text)Get(video, "m_FormatLine")).text = "180 3D side by side";
                 ((TMP_Text)Get(video, "m_Time")).text = "0:42 / 2:10";
                 ((M3Slider)Get(video, "m_Seek")).Value = 0.32f;
-                Render(camera, Path.Combine(folder, "video-controls.png"), -12f, 0f);
+                Render(camera, Path.Combine(folder, "video-controls.png"), -12f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
 
@@ -441,12 +445,12 @@ namespace ProjectBootstrap
             if (paint != null)
             {
                 Call(paint, "BuildPanel");
-                ((TMP_Text)Get(paint, "m_Status")).text = "3 strokes. Pinch in the air to paint; look here and pinch to choose.";
+                made?.Invoke();
                 ((M3Button)((System.Collections.IList)Get(paint, "m_Swatches"))[5]).Selected = true;
                 ((M3Button[])Get(paint, "m_BrushButtons"))[0].Selected = true;
                 ((M3Button[])Get(paint, "m_SizeButtons"))[1].Selected = true;
                 var panel = Show(paint, "m_Panel", 1.1f, 0f);
-                Render(camera, Path.Combine(folder, "paint.png"), 0f, 0f);
+                Render(camera, Path.Combine(folder, "paint.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
 
@@ -456,20 +460,52 @@ namespace ProjectBootstrap
                 Call(rush, "BuildMenu");
                 Call(rush, "BuildPauseMenu");
                 Call(rush, "BuildHud");
+                made?.Invoke();
                 ((TMP_Text)Get(rush, "m_MenuBody")).text = "Orbs fly toward you: hit them with your hand as they reach the rings.\n" +
                                                            "Face the way you want to play, then press Start.\nBest score 1240";
                 var menu = Show(rush, "m_Menu", 1.6f, -8f);
-                Render(camera, Path.Combine(folder, "rush-menu.png"), -8f, 0f);
+                Render(camera, Path.Combine(folder, "rush-menu.png"), -8f, 0f, scene);
                 menu.gameObject.SetActive(false);
                 ((TMP_Text)Get(rush, "m_PauseBody")).text = "Score 860, 34 s left";
                 var pause = Show(rush, "m_PauseMenu", 1.6f, -8f);
-                Render(camera, Path.Combine(folder, "rush-pause.png"), -8f, 0f);
+                Render(camera, Path.Combine(folder, "rush-pause.png"), -8f, 0f, scene);
                 pause.gameObject.SetActive(false);
                 ((TMP_Text)Get(rush, "m_HudText")).text = "860    Combo 12 ×2    0:34";
                 ((TMP_Text)Get(rush, "m_Callout")).text = "Perfect";
                 ((TMP_Text)Get(rush, "m_Callout")).color = M3Theme.Primary;
                 Show(rush, "m_Hud", 2.4f, 10f);
-                Render(camera, Path.Combine(folder, "rush-hud.png"), 0f, 0f);
+                Render(camera, Path.Combine(folder, "rush-hud.png"), 0f, 0f, scene);
+            }
+            if (core == null)
+                return;
+            var portal = Demo("CardboardXR.Demos.Portal.PortalDemo, CardboardXR.Demos.Portal");
+            if (portal != null)
+            {
+                if (rush != null)
+                    ((RectTransform)Get(rush, "m_Hud")).gameObject.SetActive(false);
+                Call(portal, "BuildPanel");
+                made?.Invoke();
+                ((TMP_Text)Get(portal, "m_Hint")).text = "Walk through the portal to step into the other world.";
+                var panel = Show(portal, "m_Panel", 1.5f, 0f);
+                Render(camera, Path.Combine(folder, "portal.png"), 0f, 0f, scene);
+                panel.gameObject.SetActive(false);
+            }
+            var room = Demo("CardboardXR.Demos.MyRoom.MyRoomDemo, CardboardXR.Demos.MyRoom");
+            if (room != null)
+            {
+                Set(core, "m_Room", core.gameObject.AddComponent<CardboardXR.Stereo.SavedRoom>());
+                Set(room, "m_Core", core);
+                Call(room, "BuildPanel");
+                made?.Invoke();
+                ((TMP_Text)Get(room, "m_Status")).text = "This is your room. The walls and furniture are where the real ones are, but things may have moved since the scan.";
+                var panel = Show(room, "m_Panel", 1.5f, 0f);
+                foreach (var button in panel.GetComponentsInChildren<M3Button>())
+                {
+                    if (button.name == "Show")
+                        button.Text = "Living room, 28 Dec, you're here";
+                }
+                Render(camera, Path.Combine(folder, "my-room.png"), 0f, 0f, scene);
+                panel.gameObject.SetActive(false);
             }
         }
 

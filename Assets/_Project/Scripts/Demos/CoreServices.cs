@@ -58,10 +58,7 @@ namespace CardboardXR.Demos
             if (m_RoomScan != null)
                 gameObject.AddComponent<RoomScanPanel>().Initialize(this);
             if (m_HandTracker != null && m_HandRig != null)
-            {
                 (Volume = gameObject.AddComponent<VolumeGesture>()).Initialize(this);
-                gameObject.AddComponent<RecenterGesture>().Initialize(this);
-            }
         }
 
         void OnDestroy()

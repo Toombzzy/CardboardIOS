@@ -21,12 +21,12 @@ namespace CardboardXR.Demos
         const float k_Farthest = 4f;
         // How dark it is right under a window that's almost down on it, and how much fainter for each meter up. These and the next three are the
         // same as in Passthrough.shader.
-        public const float k_Darkest = 0.55f;
-        const float k_Fainter = 0.3f;
+        public const float k_Darkest = 0.5f;
+        const float k_Fainter = 0.35f;
         // Half of a window's thickness, as shadows go, and how much the edges are blurred: at least, and for each meter up.
         const float k_Half = 0.14f;
-        const float k_Blur = 0.05f;
-        const float k_BlurPerMeter = 0.07f;
+        const float k_Blur = 0.07f;
+        const float k_BlurPerMeter = 0.1f;
         // Above the surface, in meters.
         const float k_Lift = 0.004f;
         // Steeper than this isn't under a window but beside it: a wall, or a cupboard's side.

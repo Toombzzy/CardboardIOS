@@ -212,7 +212,7 @@ namespace CardboardXR.Hands
         // eye level, upright and facing it too, both M3Theme.k_OverlayDistance away in the heading yaw.
         public static void Place(RectTransform panel, RectTransform above, Vector3 center, float yaw)
         {
-            var drop = PanelDrop(panel.rect.height, above != null ? above.rect.height : 0f);
+            var drop = PanelDrop(panel.rect.height, above != null ? WindowBar.SizeWith(above).y : 0f);
             var direction = Quaternion.Euler(drop, yaw, 0f) * Vector3.forward;
             panel.SetPositionAndRotation(center + direction * M3Theme.k_OverlayDistance, Quaternion.LookRotation(direction, Vector3.up));
             if (above == null)

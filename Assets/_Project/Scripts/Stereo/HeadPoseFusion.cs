@@ -554,14 +554,17 @@ namespace CardboardXR.Stereo
             if (!m_Return.IsReturning)
                 return;
             var speed = m_Tracking ? m_Filter.Velocity.Length : 0;
-            var turn = (IsLocked ? k_LockedTurnSpeed : (float)HiddenCorrection.TurnSpeed(speed, m_Turn) * Mathf.Rad2Deg) * seconds;
+            // The camera's picture stays put while the windows go back, but without it all there is to see would move, so then the head's own movement
+            // hides it on the iPhone too.
+            var atOnce = IsLocked && EyesAtCamera;
+            var turn = (atOnce ? k_LockedTurnSpeed : (float)HiddenCorrection.TurnSpeed(speed, m_Turn) * Mathf.Rad2Deg) * seconds;
             TurnRecentering(Quaternion.Euler(0f, Mathf.Clamp(m_Return.Turn, -turn, turn), 0f));
             var way = m_Return.Way;
             // The height has its own easing.
             if (!m_HasFloor)
                 m_HeightWithoutFloor = m_HeightOffset + way.y;
             way.y = 0f;
-            var step = Vector3.ClampMagnitude(way, (IsLocked ? k_LockedReturnSpeed : (float)HiddenCorrection.Speed(speed, m_Turn)) * seconds);
+            var step = Vector3.ClampMagnitude(way, (atOnce ? k_LockedReturnSpeed : (float)HiddenCorrection.Speed(speed, m_Turn)) * seconds);
             m_RecenterPivot -= Quaternion.Inverse(m_RecenterRotation) * step;
         }
 

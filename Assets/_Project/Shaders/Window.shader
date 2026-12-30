@@ -87,7 +87,9 @@ Shader "CardboardXR/Window"
                     float edge = saturate(0.5 - away / soft) * smoothstep(-8.0, -4.0, away);
                     return half4(0.035, 0.03, 0.045, 0.9 * edge * _Alpha);
                 }
-                float ring = saturate(0.5 + away / soft) * saturate(0.5 - (away - 1.5) / soft);
+                // Finer around an app's window (M3Window.k_Slim).
+                float wide = _Radius < 16.0 ? 0.6 : 1.5;
+                float ring = saturate(0.5 + away / soft) * saturate(0.5 - (away - wide) / soft);
                 float up = saturate(0.5 + 0.5 * p.y / max(_Half.y, 1.0));
                 return half4(1.0, 0.98, 1.0, ring * lerp(0.1, 0.42, up * up) * _Alpha);
             }

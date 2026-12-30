@@ -47,7 +47,7 @@ namespace CardboardXR.Demos
         {
             ObjectPrefab = core.Demos.DefaultObject;
             var entry = core.Demos.Opening;
-            var panel = WorldUi.Panel($"{entry.Title} Window", transform, new Vector2(400f, 176f), M3Theme.k_PanelDistance);
+            var panel = WorldUi.Panel($"{entry.Title} Window", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance);
             M3.Text("Title", panel, entry.Title, M3Theme.Type.TitleLarge, new Vector2(0f, 54f), new Vector2(352f, 30f));
             M3.Text("Body", panel, "Look at the floor or a table and pinch to put a cube there.", M3Theme.Type.BodyMedium, new Vector2(0f, 12f),
                 new Vector2(352f, 44f), M3Theme.OnSurfaceVariant);

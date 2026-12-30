@@ -101,8 +101,8 @@ namespace CardboardXR.Demos.Portal
         void BuildPanel()
         {
             const float distance = 1.5f;
-            m_Panel = WorldUi.Panel("Portal Panel", transform, new Vector2(440f, 192f), distance);
-            m_Hint = M3.Text("Hint", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 36f), new Vector2(392f, 72f));
+            m_Panel = WorldUi.Panel("Portal Panel", transform, WorldUi.WindowSize, distance);
+            m_Hint = M3.Text("Hint", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 36f), new Vector2(600f, 96f));
             M3.Button("Move portal", m_Panel, "Move portal", M3Button.Variant.Tonal, new Vector2(0f, -44f), Move, "open_with");
         }
 

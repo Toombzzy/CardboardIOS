@@ -1125,9 +1125,9 @@ namespace ProjectBootstrap
         static void BuildVisionMenu(RectTransform panel, DemoManager demos, SettingsSummoner settings, M3Button menuButton)
         {
             var root = M3.Surface("Settings Menu", panel, Vector2.zero, new Vector2(VisionPanel.k_Width, VisionPanel.k_Height),
-                M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity), M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
+                M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity), WorldUi.k_Radius, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
-            root.gameObject.AddComponent<M3Window>();
+            root.gameObject.AddComponent<M3Window>().SetRadius(WorldUi.k_Radius);
             root.gameObject.SetActive(false);
 
             var serializedSettings = new SerializedObject(settings);

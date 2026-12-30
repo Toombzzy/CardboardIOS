@@ -5,13 +5,13 @@
 // the surface type. It has only a forward pass: a depth-only pass would put the quad in URP's depth
 // prepass and cut through virtual things behind it.
 // It's flat, _FlatDistance away. With _RealDepth on (PassthroughController.ShowDepth) each point is pushed out along
-// its line of sight to the depth measured there, with near things kept whole (DepthAt). That's for what's within reach. Everything
-// farther goes to a smooth depth of the whole room instead (RoomDepth): the sensor is off at every fold and edge there, and straight
+// its line of sight to the depth measured there, with near things kept whole (DepthAt). That's for what's within reach or stands well in front of the room. Everything
+// else goes to a smooth depth of the whole room instead (RoomDepth): the sensor is off at every fold and edge there, and straight
 // lines, such as a curtain's, bent wherever it was, while the eyes are too near the camera to miss the real steps. Near parts then have to hide far ones, so it does test
 // and write depth, but squeezed into a sliver at the far end, behind everything virtual.
 //   The grid would stretch the image across every step from near to far. It's cut there instead (Frag), and a second copy
 // of it, with _IsFill on, shows the room behind through the cut: at the depth of what's around the near thing (PassthroughFill),
-// what the camera saw there before (RoomMemory). It's drawn after the first and behind all of it, so only where that's cut.
+// what the camera saw there before (RoomMemory), unless that was the near thing itself. It's drawn after the first and behind all of it, so only where that's cut.
 Shader "CardboardXR/Passthrough"
 {
     Properties
@@ -28,6 +28,8 @@ Shader "CardboardXR/Passthrough"
         [HideInInspector] _RoomMap ("Room", 2D) = "black" {}
         [HideInInspector] _IsFill ("Is Fill", Float) = 0
         [HideInInspector] _Memory ("Memory", 2D) = "black" {}
+        [HideInInspector] _MemoryNear ("Memory Nearness", 2D) = "black" {}
+        [HideInInspector] _Small ("Small", 2D) = "black" {}
         [HideInInspector] _HasMemory ("Has Memory", Float) = 0
     }
 
@@ -83,6 +85,11 @@ Shader "CardboardXR/Passthrough"
             // What the camera has seen in each direction (RoomMemory).
             TEXTURE2D(_Memory);
             SAMPLER(sampler_Memory);
+            // How near each of those was, over the 1 that stands for in RoomMemoryPaint.
+            TEXTURE2D(_MemoryNear);
+            #define NEAREST 3.4
+            // In alpha, one over the depth of what's there now (PassthroughFill).
+            TEXTURE2D(_Small);
 
             // Phone GPUs can't filter a 32-bit depth map, so it's read by the pixel.
             TEXTURE2D_FLOAT(_DepthMap);
@@ -101,6 +108,11 @@ Shader "CardboardXR/Passthrough"
             // room: 0.77 and 1.1 m. The same as in PassthroughFill.
             #define WITHIN_REACH 1.3
             #define OUT_OF_REACH 0.9
+            // A thing this much nearer than the smooth room, in one over the depth, stands in front of it, and keeps its own depth too: at the first a
+            // little, at the second in full. More than the sensor is off by at a fold, and less than what's within reach is in front of any wall. With only
+            // the reach to go by, whatever reached from within it to beyond, such as a drawer, was torn in two.
+            #define IN_FRONT 0.1
+            #define WELL_IN_FRONT 0.25
 
             // One over the depth at a place in the map, or 0 without any.
             float Nearness(float2 uv)
@@ -140,7 +152,19 @@ Shader "CardboardXR/Passthrough"
             {
                 float room = SAMPLE_TEXTURE2D_LOD(_RoomMap, sampler_LinearClamp, imageUv, 0).r;
                 float own = 1.0 / DepthAt(imageUv);
-                return 1.0 / (room > 0.0 ? lerp(room, own, smoothstep(OUT_OF_REACH, WITHIN_REACH, own)) : own);
+                float isNear = max(smoothstep(OUT_OF_REACH, WITHIN_REACH, own), smoothstep(IN_FRONT, WELL_IN_FRONT, own - room));
+                return 1.0 / (room > 0.0 ? lerp(room, own, isNear) : own);
+            }
+
+            // How much of what's remembered here is the room behind, not the near thing in front of it, which would then show twice. near: one over how
+            // deep the memory was. It may be nearer than what's behind on the whole is, as a desk is under a hand, but not half as near as the thing itself, nor
+            // by more than a hand stands out.
+            float IsBehind(float2 imageUv, float near)
+            {
+                float behind = BehindNearness(imageUv);
+                float own = SAMPLE_TEXTURE2D_LOD(_Small, sampler_LinearClamp, imageUv, 0).a;
+                float most = behind + clamp(0.5 * (own - behind), 0.1, 0.4);
+                return 1.0 - smoothstep(most, most + 0.1, near);
             }
 
             // What hangs over the room (FloorShadow): its middle and its right along the floor, then half its width, half its thickness, how
@@ -149,6 +173,34 @@ Shader "CardboardXR/Passthrough"
             float4 _ShadowPlaces[SHADOWS];
             float4 _ShadowShapes[SHADOWS];
             float _ShadowCount;
+
+            // From none to all of a shadow across its blurred edge, with no line to be seen where that begins or ends.
+            float2 Soft(float blur, float2 inside)
+            {
+                float2 t = saturate(0.5 + 0.5 * inside / blur);
+                return t * t * t * (t * (6.0 * t - 15.0) + 10.0);
+            }
+
+            // One over the depth measured at a place, averaged with what's beside it on the same surface, in pairs across, which leaves a slanted one where
+            // it is. By a single reading the shadow's edge was frayed.
+            float SurfaceNearness(float2 imageUv)
+            {
+                float2 uv = mul(float4(imageUv, 1.0, 0.0), _DepthTransform).xy;
+                float here = Nearness(uv), sum = here, count = 1.0;
+                UNITY_UNROLL
+                for (int i = 0; i < 4; i++)
+                {
+                    float2 way;
+                    sincos(i * 0.785398, way.y, way.x);
+                    way *= _DepthMap_TexelSize.xy * 3.0;
+                    float a = Nearness(uv + way), b = Nearness(uv - way);
+                    if (max(abs(a - here), abs(b - here)) > 0.06 * here)
+                        continue;
+                    sum += a + b;
+                    count += 2.0;
+                }
+                return sum / count;
+            }
 
             // How much light is left at a place in the room, straight under those. The same as in FloorShadow.cs.
             float LightAt(float3 at)
@@ -162,9 +214,9 @@ Shader "CardboardXR/Passthrough"
                     float2 from = at.xz - place.xy;
                     float2 aside = abs(float2(dot(from, place.zw), dot(from, float2(-place.w, place.z))));
                     float below = max(shape.z - at.y, 0.0);
-                    float blur = 0.05 + 0.07 * below;
-                    float2 shade = smoothstep(-blur, blur, shape.xy - aside);
-                    light *= 1.0 - shade.x * shade.y * smoothstep(0.02, 0.1, below) * 0.55 / (1.0 + 0.3 * below) * shape.w;
+                    float blur = 0.07 + 0.1 * below;
+                    float2 shade = Soft(blur, shape.xy - aside);
+                    light *= 1.0 - shade.x * shade.y * smoothstep(0.02, 0.1, below) * 0.5 / (1.0 + 0.35 * below) * shape.w;
                 }
                 return light;
             }
@@ -207,7 +259,7 @@ Shader "CardboardXR/Passthrough"
                 if (_RealDepth > 0.5 && _IsFill < 0.5 && _ShadowCount > 0.5)
                 {
                     // Where this really is, not where it's drawn.
-                    float measured = Nearness(mul(float4(input.uv, 1.0, 0.0), _DepthTransform).xy);
+                    float measured = SurfaceNearness(input.uv);
                     float2 seen = _DepthFrustum.xy + 0.5 * fromMiddle * _DepthFrustum.zw;
                     if (measured > 0.0)
                         output.light = LightAt(TransformObjectToWorld(float3(seen, 1.0) / measured));
@@ -242,6 +294,8 @@ Shader "CardboardXR/Passthrough"
                     float2 there = float2(atan2(direction.x, direction.z) / (2.0 * PI) + 0.5,
                                           asin(clamp(direction.y, -1.0, 1.0)) / PI + 0.5);
                     half4 seen = SAMPLE_TEXTURE2D_LOD(_Memory, sampler_Memory, there, 0);
+                    float2 near = SAMPLE_TEXTURE2D_LOD(_MemoryNear, sampler_Memory, there, 0).ra;
+                    seen *= IsBehind(input.uv, near.x / max(near.y, 1e-3) * NEAREST * length(ray));
                     return half4(seen.rgb + around * (1.0 - seen.a), alpha);
                 }
                 // Before anything is cut, as it goes by the pixels beside this one.

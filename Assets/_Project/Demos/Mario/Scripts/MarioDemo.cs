@@ -21,11 +21,14 @@ namespace CardboardXR.Demos.Mario
     {
         // In dp.
         public const float k_Width = 704f;
+        // Its picture, full screen; in the window it's as high as that.
         public const float k_Height = k_Width * MarioNative.k_Height / MarioNative.k_Width;
         const string k_Folder = "Mario64";
         const float k_LookSeconds = 2f;
 
         CoreServices m_Core;
+        RectTransform m_Panel;
+        bool m_IsFull;
         RawImage m_Picture;
         TMP_Text m_Words;
         GameObject m_Hint;
@@ -111,6 +114,8 @@ namespace CardboardXR.Demos.Mario
         {
             if (m_Core == null || m_Closing)
                 return;
+            if (m_Core.Demos.IsFull(gameObject.scene) != m_IsFull)
+                LayOut(!m_IsFull);
             if (!m_Started)
             {
                 Look();
@@ -215,17 +220,25 @@ namespace CardboardXR.Demos.Mario
 
         void BuildPanel()
         {
-            var panel = WorldUi.Panel("Mario 64 Window", transform, new Vector2(k_Width, k_Height), M3Theme.k_PanelDistance, Color.black);
+            m_Panel = WorldUi.Panel("Mario 64 Window", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance, Color.black);
             var picture = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
             var rect = (RectTransform)picture.transform;
-            rect.SetParent(panel, false);
-            rect.sizeDelta = new Vector2(k_Width, k_Height);
+            rect.SetParent(m_Panel, false);
             m_Picture = picture.GetComponent<RawImage>();
             m_Picture.color = Color.black;
-            m_Words = M3.Text("Words", panel, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(k_Width - 128f, k_Height - 96f), Color.white);
-            m_Hint = M3.Text("Hint", panel, "Connect a Bluetooth controller to play", M3Theme.Type.TitleMedium,
-                new Vector2(0f, -k_Height / 2f + 40f), new Vector2(k_Width - 64f, 40f), Color.white).gameObject;
+            m_Words = M3.Text("Words", m_Panel, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(WorldUi.k_InnerWidth - 128f, WorldUi.k_InnerHeight - 64f), Color.white);
+            m_Hint = M3.Text("Hint", m_Panel, "Connect a Bluetooth controller to play", M3Theme.Type.TitleMedium,
+                new Vector2(0f, -WorldUi.k_InnerHeight / 2f + 40f), new Vector2(k_Width - 64f, 40f), Color.white).gameObject;
             m_Hint.SetActive(false);
+            LayOut(false);
+        }
+
+        // Full screen the window is only the picture.
+        void LayOut(bool full)
+        {
+            m_IsFull = full;
+            m_Panel.sizeDelta = full ? new Vector2(k_Width, k_Height) : WorldUi.WindowSize;
+            m_Picture.rectTransform.sizeDelta = new Vector2(k_Width, k_Height) * (full ? 1f : WorldUi.k_InnerHeight / k_Height);
         }
     }
 }

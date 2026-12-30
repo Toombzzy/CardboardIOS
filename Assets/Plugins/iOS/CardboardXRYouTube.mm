@@ -29,9 +29,9 @@ typedef NS_ENUM(int, CardboardXRYouTubeState)
 
 // The site's view in the room, in points, and how many pixels wide its pictures are.
 static const CGFloat k_SiteWidth = 640;
-static const CGFloat k_SiteHeight = 428;
+static const CGFloat k_SiteHeight = 371;
 static const int k_PictureWidth = 1280;
-static const int k_PictureHeight = 856;
+static const int k_PictureHeight = 742;
 // The player's view while it plays in the app's window, in points, which YouTube picks the video's quality by, and the
 // video's pictures there, in pixels, the same as in eyes.txt.
 static const CGFloat k_PlayerWidth = 640;
@@ -1196,7 +1196,7 @@ extern "C" void CardboardXR_YouTubeSiteBack()
     [s_Controller siteBack];
 }
 
-// Copies the site's picture (1280 by 856, RGBA, top row first) into pixels if there's a new one: 1, or 0.
+// Copies the site's picture (1280 by 742, RGBA, top row first) into pixels if there's a new one: 1, or 0.
 extern "C" int CardboardXR_YouTubeSitePicture(unsigned char* pixels, int capacity)
 {
     return [s_Controller copyPicture:pixels capacity:capacity] ? 1 : 0;

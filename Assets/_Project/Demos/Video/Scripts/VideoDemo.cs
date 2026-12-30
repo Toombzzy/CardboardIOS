@@ -27,7 +27,7 @@ namespace CardboardXR.Demos.Video
         const float k_LowestPitch = -60f;
         const float k_PanelDistance = 1.5f;
         const float k_SkipSeconds = 10f;
-        const int k_EntriesPerPage = 5;
+        const int k_EntriesPerPage = 4;
         const float k_StatusSeconds = 5f;
 
         [SerializeField] VideoSphere m_Sphere;
@@ -314,7 +314,7 @@ namespace CardboardXR.Demos.Video
             m_LibraryPage.gameObject.SetActive(true);
             m_ControlsPage.gameObject.SetActive(false);
             m_Picture.gameObject.SetActive(false);
-            PlacePanel(-12f, k_LibrarySize);
+            PlacePanel(-12f, WorldUi.WindowSize);
             UpdateLibraryLabels();
         }
 
@@ -326,9 +326,10 @@ namespace CardboardXR.Demos.Video
             m_ControlsPage.gameObject.SetActive(true);
             // In the window the picture is above them.
             m_Picture.gameObject.SetActive(!m_IsAround);
-            m_ControlsPage.anchoredPosition = m_IsAround ? Vector2.zero : new Vector2(0f, (k_ControlsSize.y - k_WindowSize.y) / 2f);
             m_Around.Text = m_IsAround ? "Window" : "Surround";
-            PlacePanel(Mathf.Max(HeadPitch - k_ControlsBelowGaze, k_LowestPitch), m_IsAround ? k_ControlsSize : k_WindowSize);
+            // Around the user there's no window for them to be under: then they're all there is of it.
+            m_ControlsPage.anchoredPosition = new Vector2(0f, m_IsAround ? k_ControlsHeight / 2f : m_BarY);
+            PlacePanel(Mathf.Max(HeadPitch - k_ControlsBelowGaze, k_LowestPitch), m_IsAround ? new Vector2(WorldUi.k_WindowWidth, k_ControlsHeight) : WorldUi.WindowSize);
             UpdateControls();
         }
 
@@ -387,22 +388,20 @@ namespace CardboardXR.Demos.Video
             }
         }
 
-        // Both pages share one Material panel, k_PanelDistance away, sized to the page showing. Sizes in dp.
-        static readonly Vector2 k_LibrarySize = new(600f, 536f);
-        static readonly Vector2 k_ControlsSize = new(600f, 352f);
-        // The controls under the picture, and the picture.
-        static readonly Vector2 k_WindowSize = new(600f, 644f);
-        static readonly Vector2 k_PictureSize = new(552f, 276f);
+        // The controls, in a bar under the picture. In dp.
+        const float k_ControlsHeight = 164f;
+        static readonly Vector2 k_PictureSize = new(WorldUi.k_InnerWidth, WorldUi.k_InnerWidth / 2f);
+        float m_BarY;
 
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("Video Panel", transform, k_LibrarySize, k_PanelDistance);
+            m_Panel = WorldUi.Panel("Video Panel", transform, WorldUi.WindowSize, k_PanelDistance);
 
             // The library: a list of videos, a page at a time.
             m_LibraryPage = WorldUi.CreateGroup("Library", m_Panel);
-            M3.Text("Header", m_LibraryPage, "Videos", M3Theme.Type.TitleLarge, new Vector2(-60f, 220f), new Vector2(432f, 32f),
+            M3.Text("Header", m_LibraryPage, "Videos", M3Theme.Type.TitleLarge, new Vector2(-80f, 160f), new Vector2(520f, 32f),
                 alignment: TextAlignmentOptions.Left);
-            M3.IconButton("Refresh", m_LibraryPage, "refresh", M3Button.Variant.Text, new Vector2(248f, 220f), () =>
+            M3.IconButton("Refresh", m_LibraryPage, "refresh", M3Button.Variant.Text, new Vector2(316f, 160f), () =>
             {
                 Refresh();
                 UpdateLibraryLabels();
@@ -410,7 +409,7 @@ namespace CardboardXR.Demos.Video
             for (var i = 0; i < k_EntriesPerPage; i++)
             {
                 var slot = i;
-                m_EntryButtons.Add(M3.ListItem($"Entry {i}", m_LibraryPage, "movie", new Vector2(0f, 152f - i * 68f), 552f,
+                m_EntryButtons.Add(M3.ListItem($"Entry {i}", m_LibraryPage, "movie", new Vector2(0f, 98f - i * 66f), 688f,
                     () => Play(m_Page * k_EntriesPerPage + slot)));
             }
             var folder = Application.platform == RuntimePlatform.IPhonePlayer
@@ -419,50 +418,50 @@ namespace CardboardXR.Demos.Video
             m_EmptyMessage = M3.Text("Empty", m_LibraryPage, "No videos yet.\n\n" + folder +
                 "\n\nName tags set the format: _360, _180, _sbs, _tb. For Google Drive, list share links in videos.txt in that folder.",
                 M3Theme.Type.BodyMedium, new Vector2(0f, 16f), new Vector2(520f, 300f), M3Theme.OnSurfaceVariant);
-            m_PreviousPage = M3.IconButton("Previous page", m_LibraryPage, "chevron_left", M3Button.Variant.Text, new Vector2(-84f, -212f),
+            m_PreviousPage = M3.IconButton("Previous page", m_LibraryPage, "chevron_left", M3Button.Variant.Text, new Vector2(-84f, -162f),
                 () => Page(-1));
-            m_PageLabel = M3.Text("Page", m_LibraryPage, "", M3Theme.Type.BodyMedium, new Vector2(0f, -212f), new Vector2(100f, 24f),
+            m_PageLabel = M3.Text("Page", m_LibraryPage, "", M3Theme.Type.BodyMedium, new Vector2(0f, -162f), new Vector2(100f, 24f),
                 M3Theme.OnSurfaceVariant);
-            m_NextPage = M3.IconButton("Next page", m_LibraryPage, "chevron_right", M3Button.Variant.Text, new Vector2(84f, -212f),
+            m_NextPage = M3.IconButton("Next page", m_LibraryPage, "chevron_right", M3Button.Variant.Text, new Vector2(84f, -162f),
                 () => Page(1));
 
             var picture = WorldUi.CreateGroup("Picture", m_Panel);
             picture.anchorMin = picture.anchorMax = new Vector2(0.5f, 0.5f);
             picture.sizeDelta = k_PictureSize;
-            picture.anchoredPosition = new Vector2(0f, (k_WindowSize.y - k_PictureSize.y) / 2f - 24f);
             m_Picture = picture.gameObject.AddComponent<RawImage>();
             m_Picture.color = Color.black;
             m_Picture.raycastTarget = false;
             m_Picture.gameObject.SetActive(false);
 
             // The controls: what's playing, a seek slider, transport, then the rest.
-            m_ControlsPage = WorldUi.CreateGroup("Controls", m_Panel);
-            m_Title = M3.Text("Title", m_ControlsPage, "", M3Theme.Type.TitleMedium, new Vector2(0f, 140f), new Vector2(552f, 24f));
+            m_ControlsPage = WorldUi.Bar("Controls", m_Panel, k_ControlsHeight);
+            m_BarY = m_ControlsPage.anchoredPosition.y;
+            m_Title = M3.Text("Title", m_ControlsPage, "", M3Theme.Type.TitleMedium, new Vector2(-116f, 60f), new Vector2(452f, 24f), alignment: TextAlignmentOptions.Left);
             m_Title.textWrappingMode = TextWrappingModes.NoWrap;
-            m_FormatLine = M3.Text("Format", m_ControlsPage, "", M3Theme.Type.BodyMedium, new Vector2(0f, 116f), new Vector2(552f, 20f),
-                M3Theme.OnSurfaceVariant);
-            m_Seek = M3.Slider("Seek", m_ControlsPage, new Vector2(0f, 76f), 552f);
+            m_FormatLine = M3.Text("Format", m_ControlsPage, "", M3Theme.Type.BodyMedium, new Vector2(230f, 60f), new Vector2(224f, 20f),
+                M3Theme.OnSurfaceVariant, TextAlignmentOptions.Right);
+            m_Seek = M3.Slider("Seek", m_ControlsPage, new Vector2(-64f, 22f), 552f);
             m_Seek.Clicked += fraction =>
             {
                 if (m_Current >= 0 && m_Player.isPrepared)
                     SeekTo(fraction * m_Player.length);
             };
-            m_Time = M3.Text("Time", m_ControlsPage, "", M3Theme.Type.BodyMedium, new Vector2(0f, 46f), new Vector2(552f, 20f),
+            m_Time = M3.Text("Time", m_ControlsPage, "", M3Theme.Type.BodyMedium, new Vector2(286f, 22f), new Vector2(124f, 20f),
                 M3Theme.OnSurfaceVariant);
 
-            M3.IconButton("Back 10 s", m_ControlsPage, "replay_10", M3Button.Variant.Tonal, new Vector2(-100f, -20f),
+            M3.IconButton("Back 10 s", m_ControlsPage, "replay_10", M3Button.Variant.Tonal, new Vector2(-314f, -40f),
                 () => Skip(-k_SkipSeconds));
-            m_Play = M3.IconButton("Play", m_ControlsPage, "play_arrow", M3Button.Variant.Filled, new Vector2(0f, -20f), TogglePlay, 80f);
-            M3.IconButton("Ahead 10 s", m_ControlsPage, "forward_10", M3Button.Variant.Tonal, new Vector2(100f, -20f),
+            m_Play = M3.IconButton("Play", m_ControlsPage, "play_arrow", M3Button.Variant.Filled, new Vector2(-250f, -40f), TogglePlay);
+            M3.IconButton("Ahead 10 s", m_ControlsPage, "forward_10", M3Button.Variant.Tonal, new Vector2(-186f, -40f),
                 () => Skip(k_SkipSeconds));
 
-            const float width = 176f;
-            M3.IconButton("Next video", m_ControlsPage, "skip_next", M3Button.Variant.Tonal, new Vector2(184f, -20f), Next);
-            M3.Button("Library", m_ControlsPage, "Library", M3Button.Variant.Tonal, new Vector2(-188f, -128f), ShowLibrary, "video_library",
+            const float width = 140f;
+            M3.IconButton("Next video", m_ControlsPage, "skip_next", M3Button.Variant.Tonal, new Vector2(-122f, -40f), Next);
+            M3.Button("Library", m_ControlsPage, "Library", M3Button.Variant.Tonal, new Vector2(-16f, -40f), ShowLibrary, "video_library",
                 width);
-            M3.Button("Format", m_ControlsPage, "Format", M3Button.Variant.Tonal, new Vector2(0f, -128f), CycleFormat, "aspect_ratio",
+            M3.Button("Format", m_ControlsPage, "Format", M3Button.Variant.Tonal, new Vector2(130f, -40f), CycleFormat, "aspect_ratio",
                 width);
-            m_Around = M3.Button("Surround", m_ControlsPage, "Surround", M3Button.Variant.Filled, new Vector2(188f, -128f), () => SetAround(!m_IsAround),
+            m_Around = M3.Button("Surround", m_ControlsPage, "Surround", M3Button.Variant.Filled, new Vector2(276f, -40f), () => SetAround(!m_IsAround),
                 "vrpano", width);
         }
 

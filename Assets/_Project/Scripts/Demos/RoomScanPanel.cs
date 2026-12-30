@@ -12,7 +12,8 @@ namespace CardboardXR.Demos
     {
         const float k_Distance = 1.3f;
         const float k_Pitch = -24f;
-        static readonly Vector2 k_Size = new(480f, 176f);
+        // As wide as any window but low: it would hide the floor being scanned and walked on.
+        static readonly Vector2 k_Size = new(WorldUi.k_WindowWidth, 124f);
 
         CoreServices m_Core;
         RectTransform m_Panel;
@@ -71,15 +72,15 @@ namespace CardboardXR.Demos
             m_Grab = m_Panel.GetComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
             m_Panel.GetComponentInChildren<WindowBadge>().Closing = scan.Cancel;
-            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 36f), new Vector2(432f, 80f));
+            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 26f), new Vector2(684f, 56f));
             var choose = WorldUi.CreateGroup("Choose", m_Panel);
-            M3.Button("Close", choose, "Close", M3Button.Variant.Tonal, new Vector2(-160f, -48f), scan.Cancel, "close", 124f);
-            m_Delete = M3.Button("Delete room", choose, "Delete room", M3Button.Variant.Tonal, new Vector2(-1f, -48f), scan.Delete, "delete", 178f);
-            M3.Button("Rescan", choose, "Rescan", M3Button.Variant.Filled, new Vector2(160f, -48f), scan.Scan, "refresh", 128f);
+            M3.Button("Close", choose, "Close", M3Button.Variant.Tonal, new Vector2(-190f, -32f), scan.Cancel, "close", 180f);
+            m_Delete = M3.Button("Delete room", choose, "Delete room", M3Button.Variant.Tonal, new Vector2(0f, -32f), scan.Delete, "delete", 178f);
+            M3.Button("Rescan", choose, "Rescan", M3Button.Variant.Filled, new Vector2(190f, -32f), scan.Scan, "refresh", 180f);
             m_ChooseRow = choose.gameObject;
             var row = WorldUi.CreateGroup("Scan", m_Panel);
-            M3.Button("Cancel", row, "Cancel", M3Button.Variant.Tonal, new Vector2(-92f, -48f), scan.Cancel, "close", 168f);
-            m_Save = M3.Button("Save", row, "Save", M3Button.Variant.Filled, new Vector2(92f, -48f), scan.Save, "check", 168f);
+            M3.Button("Cancel", row, "Cancel", M3Button.Variant.Tonal, new Vector2(-92f, -32f), scan.Cancel, "close", 168f);
+            m_Save = M3.Button("Save", row, "Save", M3Button.Variant.Filled, new Vector2(92f, -32f), scan.Save, "check", 168f);
             m_ScanRow = row.gameObject;
         }
 

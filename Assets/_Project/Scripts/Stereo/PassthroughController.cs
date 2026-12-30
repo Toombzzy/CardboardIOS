@@ -54,6 +54,7 @@ namespace CardboardXR.Stereo
         static readonly int k_RoomMapId = Shader.PropertyToID("_RoomMap");
         static readonly int k_IsFillId = Shader.PropertyToID("_IsFill");
         static readonly int k_MemoryId = Shader.PropertyToID("_Memory");
+        static readonly int k_MemoryNearId = Shader.PropertyToID("_MemoryNear");
         static readonly int k_HasMemoryId = Shader.PropertyToID("_HasMemory");
         static readonly int k_CameraToSessionId = Shader.PropertyToID("_CameraToSession");
         // How much nearer than the room behind it something within reach has to be to count as a hand and not be
@@ -407,6 +408,8 @@ namespace CardboardXR.Stereo
             var memory = m_Memory != null ? m_Memory.Map : null;
             m_BehindMaterial.SetFloat(k_HasMemoryId, memory != null ? 1f : 0f);
             m_BehindMaterial.SetTexture(k_MemoryId, memory);
+            m_BehindMaterial.SetTexture(k_MemoryNearId, m_Memory != null ? m_Memory.NearMap : null);
+            m_BehindMaterial.SetTexture(k_SmallId, m_Small);
             m_BehindMaterial.SetMatrix(k_CameraToSessionId, Matrix4x4.Rotate(m_ArCamera.transform.localRotation));
         }
 

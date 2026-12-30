@@ -300,17 +300,14 @@ namespace CardboardXR.Demos.Games
             }
             else
             {
-                area = ScreenLayout.One(aspect);
+                area = ScreenLayout.One(aspect, m_IsFull);
                 var size = ScreenLayout.Fit(aspect, area);
                 Put(m_Upper, new Rect(-size / 2f, size));
                 m_Upper.uvRect = new Rect(0f, 0f, 1f, 1f);
             }
-            var bar = m_IsFull ? 0f : k_BarHeight;
-            m_Panel.sizeDelta = new Vector2(area.x, area.y + bar);
-            m_Player.anchoredPosition = new Vector2(0f, bar / 2f);
+            m_Panel.sizeDelta = m_IsFull ? area : WorldUi.WindowSize;
             m_Player.sizeDelta = area;
             m_Bar.gameObject.SetActive(!m_IsFull);
-            m_Bar.anchoredPosition = new Vector2(0f, -(area.y + bar) / 2f + bar / 2f);
             m_Swap.gameObject.SetActive(two);
 
             static void Put(RawImage screen, Rect at)
@@ -381,7 +378,7 @@ namespace CardboardXR.Demos.Games
 
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("Games Window", transform, ScreenLayout.One(4f / 3f) + new Vector2(0f, k_BarHeight), M3Theme.k_PanelDistance);
+            m_Panel = WorldUi.Panel("Games Window", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance);
             m_Player = M3.Group("Player", m_Panel, Vector2.zero, new Vector2(ScreenLayout.k_Width, 0f));
             m_Upper = Screen("Upper Screen", raycast: false);
             m_Lower = Screen("Lower Screen", raycast: true);
@@ -389,7 +386,7 @@ namespace CardboardXR.Demos.Games
                 M3Theme.k_ShapeFull).rectTransform;
             m_Words = M3.Text("Words", m_Panel, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(ScreenLayout.k_Width - 128f, 200f));
 
-            m_Bar = M3.Group("Bar", m_Panel, Vector2.zero, new Vector2(ScreenLayout.k_Width, k_BarHeight));
+            m_Bar = WorldUi.Bar("Bar", m_Panel, k_BarHeight);
             const float side = ScreenLayout.k_Width / 2f - 12f;
             var back = M3.ButtonWidth("All games", "apps");
             M3.Button("All Games", m_Bar, "All games", M3Button.Variant.Tonal, new Vector2(-side + back / 2f, 0f), () => m_Core.Demos.ShowGames(), "apps");

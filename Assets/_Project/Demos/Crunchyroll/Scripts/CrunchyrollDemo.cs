@@ -17,14 +17,11 @@ namespace CardboardXR.Demos.Crunchyroll
     public class CrunchyrollDemo : Demo, IPinchHandler, IControllerHandler
     {
         public const string k_Home = "https://www.crunchyroll.com/";
-        // In dp. The site keeps its web view's shape.
-        const float k_Width = 736f;
-        const float k_Edge = 12f;
-        const float k_PageWidth = k_Width - 2f * k_Edge;
-        const float k_PageHeight = k_PageWidth * CrunchyrollNative.k_Height / CrunchyrollNative.k_Width;
+        // In dp. The site keeps its web view's shape, and is as high as the window.
+        const float k_PageHeight = WorldUi.k_InnerHeight;
+        const float k_PageWidth = k_PageHeight * CrunchyrollNative.k_Width / CrunchyrollNative.k_Height;
         const float k_HintHeight = 28f;
         const float k_ToolbarHeight = 84f;
-        const float k_Height = k_Edge + k_PageHeight + k_HintHeight + k_ToolbarHeight;
         const string k_Hint = "Sign in with By touch, then look and pinch. Pinch and move to scroll";
 
         [Tooltip("Presses, scrolls and plays on Crunchyroll's site (page.txt).")]
@@ -319,12 +316,11 @@ namespace CardboardXR.Demos.Crunchyroll
 
         void Build()
         {
-            m_Panel = WorldUi.Panel("Crunchyroll Panel", transform, new Vector2(k_Width, k_Height), M3Theme.k_PanelDistance);
-            var top = k_Height / 2f - k_Edge;
+            m_Panel = WorldUi.Panel("Crunchyroll Panel", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance);
+            M3.Surface("Backing", m_Panel, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight), Color.black, WorldUi.k_Radius);
             var page = new GameObject("Page", typeof(RectTransform), typeof(Image), typeof(PageArea));
             m_Page = (RectTransform)page.transform;
             m_Page.SetParent(m_Panel, false);
-            m_Page.anchoredPosition = new Vector2(0f, top - k_PageHeight / 2f);
             m_Page.sizeDelta = new Vector2(k_PageWidth, k_PageHeight);
             page.GetComponent<Image>().color = Color.black;
             page.GetComponent<PageArea>().Clicked = () =>
@@ -337,11 +333,12 @@ namespace CardboardXR.Demos.Crunchyroll
                 Vector2.zero, new Vector2(k_PageWidth - 64f, 48f), M3Theme.OnSurfaceVariant);
 
             m_Search = WorldUi.CreateGroup("Search", m_Panel);
-            m_Keyboard = new SearchKeyboard(m_Search, top, null, "Crunchyroll");
+            m_Keyboard = SearchKeyboard.InWindow(m_Search, null, "Crunchyroll");
             m_Keyboard.Submitted += Search;
             m_Search.gameObject.SetActive(false);
 
-            m_Hint = M3.Text("Hint", m_Panel, k_Hint, M3Theme.Type.BodyMedium, new Vector2(0f, top - k_PageHeight - k_HintHeight / 2f),
+            var bar = WorldUi.Bar("Buttons", m_Panel, k_ToolbarHeight + k_HintHeight);
+            m_Hint = M3.Text("Hint", bar, k_Hint, M3Theme.Type.BodyMedium, new Vector2(0f, k_ToolbarHeight / 2f - 4f),
                 new Vector2(k_PageWidth, k_HintHeight), M3Theme.OnSurfaceVariant);
 
             var buttons = new (string icon, string label, UnityEngine.Events.UnityAction pressed)[]
@@ -354,13 +351,14 @@ namespace CardboardXR.Demos.Crunchyroll
                 ("search", "Search", () => ShowSearch(!m_Search.gameObject.activeSelf)),
                 ("smartphone", "By touch", CrunchyrollNative.Touch),
             };
-            var width = k_PageWidth / buttons.Length;
+            const float across = WorldUi.k_InnerWidth;
+            var width = across / buttons.Length;
             var made = new M3Button[buttons.Length];
             for (var i = 0; i < buttons.Length; i++)
             {
                 var (icon, label, pressed) = buttons[i];
-                made[i] = M3.ToolbarItem(label, m_Panel, icon, label,
-                    new Vector2(-k_PageWidth / 2f + (i + 0.5f) * width, -k_Height / 2f + k_ToolbarHeight / 2f), width, pressed);
+                made[i] = M3.ToolbarItem(label, bar, icon, label,
+                    new Vector2(-across / 2f + (i + 0.5f) * width, -k_HintHeight / 2f), width, pressed);
             }
             m_Play = made[2];
             m_Large = made[4];

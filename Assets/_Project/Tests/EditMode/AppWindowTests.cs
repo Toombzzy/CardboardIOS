@@ -267,6 +267,40 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void WindowsAreTheAppLibrarysSize()
+        {
+            Assert.AreEqual(AppLibrary.Size(5), WorldUi.WindowSize);
+            Assert.AreEqual(WorldUi.WindowSize, new Vector2(VisionPanel.k_Width, VisionPanel.k_Height));
+        }
+
+        [Test]
+        public void ABarIsUnderItsWindowAndCountsAsItsHeight()
+        {
+            var panel = WorldUi.Panel("Test", null, WorldUi.WindowSize, M3Theme.k_PanelDistance);
+            try
+            {
+                Assert.AreEqual(WorldUi.WindowSize, WindowBar.SizeWith(panel));
+                var bar = WorldUi.Bar("Bar", panel, 80f);
+                foreach (var height in new[] { WorldUi.k_WindowHeight, 200f })
+                {
+                    panel.sizeDelta = new Vector2(WorldUi.k_WindowWidth, height);
+                    var corners = new Vector3[4];
+                    bar.GetWorldCorners(corners);
+                    var top = panel.InverseTransformPoint(corners[1]).y;
+                    var bottom = panel.InverseTransformPoint(corners[0]).y;
+                    Assert.That(top, Is.InRange(-height / 2f - 20f, -height / 2f - 1f), "clear of the window, but near");
+                    Assert.AreEqual(-2f * bottom, WindowBar.SizeWith(panel).y, 0.01f);
+                }
+                bar.gameObject.SetActive(false);
+                Assert.AreEqual(200f, WindowBar.SizeWith(panel).y);
+            }
+            finally
+            {
+                Object.DestroyImmediate(panel.gameObject);
+            }
+        }
+
+        [Test]
         public void EveryPanelHasItsCirclesOverItsCorner()
         {
             var panel = WorldUi.Panel("Test", null, new Vector2(400f, 200f), M3Theme.k_PanelDistance);

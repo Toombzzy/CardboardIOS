@@ -11,11 +11,22 @@ namespace CardboardXR.Demos
     public static class WorldUi
     {
         const int k_SortingOrder = -1;
+        // Every app's window is as large as the app library (AppLibrary.Size), in dp, with barely an edge around what's in it and hardly rounded corners.
+        // Its buttons are in a bar under it (Bar), as the library's are.
+        public const float k_WindowWidth = 724f;
+        public const float k_WindowHeight = 386f;
+        public const float k_Edge = 4f;
+        public const float k_Radius = 6f;
+        public static readonly Vector2 WindowSize = new(k_WindowWidth, k_WindowHeight);
+        // What's inside the edge.
+        public const float k_InnerWidth = k_WindowWidth - 2f * k_Edge;
+        public const float k_InnerHeight = k_WindowHeight - 2f * k_Edge;
+        const float k_BarGap = 10f;
 
         // A Material panel the gaze works, laid out in dp at its distance (see M3Canvas): a rounded surface
         // that stops the gaze, the surface container by default. Seen from the front, as GazeCanvas expects.
         public static RectTransform Panel(string name, Transform parent, Vector2 sizeDp, float distance, Color? color = null,
-            float radius = M3Theme.k_ShapePanel)
+            float radius = k_Radius)
         {
             var panel = M3.Canvas(name, parent, sizeDp, distance, color ?? M3Theme.SurfaceContainer, radius);
             panel.gameObject.AddComponent<GazeCanvas>();
@@ -25,6 +36,17 @@ namespace CardboardXR.Demos
             panel.gameObject.AddComponent<FloorShadow>();
             WindowBadge.Add(panel, canFill: true);
             return panel;
+        }
+
+        // A surface of its own just under a window, for its buttons, that goes with its lower edge whatever size the window is.
+        public static RectTransform Bar(string name, RectTransform window, float height, float width = k_WindowWidth)
+        {
+            var bar = M3.Surface(name, window, Vector2.zero, new Vector2(width, height), M3Theme.SurfaceContainerHigh, k_Radius, raycastTarget: true).rectTransform;
+            bar.gameObject.AddComponent<M3Window>().SetRadius(k_Radius);
+            bar.gameObject.AddComponent<WindowBar>();
+            bar.anchorMin = bar.anchorMax = new Vector2(0.5f, 0f);
+            bar.anchoredPosition = new Vector2(0f, -k_BarGap - height / 2f);
+            return bar;
         }
 
         // Puts a panel ahead of the head at a distance, turned yawDegrees from where it faces and

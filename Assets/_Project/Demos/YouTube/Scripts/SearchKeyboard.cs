@@ -6,11 +6,12 @@ using UnityEngine;
 namespace CardboardXR.Demos.YouTube
 {
     // A keyboard in the room, for searching: look at a key and pinch. The line above it shows what's
-    // typed, or heard while the microphone is on. Fills an area of 704 by 428 dp.
+    // typed, or heard while the microphone is on. Fills an area of 704 by 380 dp.
     public class SearchKeyboard
     {
         public const int k_MaxLength = 80;
         const float k_Width = 704f;
+        const float k_Height = 5f * k_RowPitch + k_KeyHeight + 12f - M3Theme.k_TargetGap;
         const float k_KeyHeight = M3Theme.k_Target;
         const float k_Pitch = k_Width / 10f;
         const float k_Gap = 6f;
@@ -33,6 +34,14 @@ namespace CardboardXR.Demos.YouTube
                 m_Text = value.Length > k_MaxLength ? value[..k_MaxLength] : value;
                 ShowText();
             }
+        }
+
+        // Fits it in a window. The page is for it alone.
+        public static SearchKeyboard InWindow(RectTransform page, Action onSpeak, string place = "YouTube")
+        {
+            const float scale = 0.88f;
+            page.localScale = Vector3.one * scale;
+            return new SearchKeyboard(page, k_Height / 2f, onSpeak, place);
         }
 
         // onSpeak: the microphone was pressed; null for a keyboard without one. place: where it searches.

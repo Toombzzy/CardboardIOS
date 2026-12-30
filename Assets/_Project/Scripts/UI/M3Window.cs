@@ -20,6 +20,10 @@ namespace CardboardXR.UI
         // shadow first, so it's under the others.
         static readonly (float behind, float outward, float inward)[] k_Layers = { (28f, 62f, 28f), (7f, 2f, 10f), (0.5f, 4f, 2f) };
 
+        // With corners rounded less than this it's an app's window, with a thinner edge and line than the main menu's (Window.shader too).
+        const float k_Slim = 16f;
+        const float k_SlimBehind = 2f;
+
         [SerializeField] float m_Radius = M3Theme.k_ShapePanel;
 
         readonly List<CanvasGroup> m_Groups = new();
@@ -120,6 +124,8 @@ namespace CardboardXR.UI
             for (var layer = 0; layer < k_Layers.Length; layer++)
             {
                 var (behind, outward, inward) = k_Layers[layer];
+                if (layer == 1 && radius < k_Slim)
+                    behind = k_SlimBehind;
                 var outer = size / 2f + Vector2.one * outward;
                 // A round corner's curve comes in by up to 0.3 of its radius, so the hole stays that much further in.
                 var inner = Vector2.Max(Vector2.zero, size / 2f - Vector2.one * (inward + radius * 0.3f));

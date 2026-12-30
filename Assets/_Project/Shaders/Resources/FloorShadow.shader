@@ -55,9 +55,16 @@ Shader "CardboardXR/FloorShadow"
                 return output;
             }
 
+            // From none to all of a shadow across its blurred edge, with no line to be seen where that begins or ends.
+            float2 Soft(float blur, float2 inside)
+            {
+                float2 t = saturate(0.5 + 0.5 * inside / blur);
+                return t * t * t * (t * (6.0 * t - 15.0) + 10.0);
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
-                float2 shade = smoothstep(-input.shape.z, input.shape.z, input.shape.xy - abs(input.at));
+                float2 shade = Soft(input.shape.z, input.shape.xy - abs(input.at));
                 return half4(0.0, 0.0, 0.0, shade.x * shade.y * input.shape.w * _Alpha);
             }
             ENDHLSL

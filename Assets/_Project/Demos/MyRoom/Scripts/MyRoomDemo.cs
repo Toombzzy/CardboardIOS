@@ -181,27 +181,27 @@ namespace CardboardXR.Demos.MyRoom
 
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("My Room Panel", transform, new Vector2(480f, 486f), k_Distance);
-            // The rows are laid out around this far above the middle.
-            const float up = 31f;
-            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(0f, 156f + up), new Vector2(432f, 88f));
+            m_Panel = WorldUi.Panel("My Room Panel", transform, WorldUi.WindowSize, k_Distance);
+            // What to do on the left, the scans on the right.
+            const float left = -184f;
+            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyLarge, new Vector2(left, 112f), new Vector2(312f, 136f));
             for (var i = 0; i < k_Rows; i++)
             {
                 var row = new Row();
                 var group = WorldUi.CreateGroup($"Room {i + 1}", m_Panel);
-                var y = 80f + up - 56f * i;
+                var y = 132f - 68f * i;
                 row.Group = group.gameObject;
-                row.Show = M3.Button("Show", group, "", M3Button.Variant.Tonal, new Vector2(-60f, y), () => Show(row), "home", 312f);
-                M3.IconButton("Rename", group, "edit", M3Button.Variant.Tonal, new Vector2(132f, y), () => m_Core.Room.Rename(row.Id));
-                M3.IconButton("Delete", group, "delete", M3Button.Variant.Tonal, new Vector2(192f, y), () => Delete(row));
+                row.Show = M3.Button("Show", group, "", M3Button.Variant.Tonal, new Vector2(101f, y), () => Show(row), "home", 226f);
+                M3.IconButton("Rename", group, "edit", M3Button.Variant.Tonal, new Vector2(250f, y), () => m_Core.Room.Rename(row.Id));
+                M3.IconButton("Delete", group, "delete", M3Button.Variant.Tonal, new Vector2(314f, y), () => Delete(row));
                 m_Rows[i] = row;
             }
-            m_LineUp = M3.Button("Line up", m_Panel, "Line up", M3Button.Variant.Tonal, new Vector2(-116f, -98f + up), m_Core.Room.LookAgain, "my_location", 200f);
-            m_Compare = M3.Button("Compare", m_Panel, "Compare", M3Button.Variant.Tonal, new Vector2(116f, -98f + up),
-                () => SetCompare(!m_Core.RoomMesh.Compare), "visibility", 200f);
-            m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Tonal, new Vector2(-88f, -160f + up), OpenScan, "radar", 256f);
-            m_More = M3.Button("More", m_Panel, "More", M3Button.Variant.Tonal, new Vector2(140f, -160f + up), () => m_Page++, "chevron_right", 152f);
-            m_Walk = M3.Button("Walk in", m_Panel, "Walk in", M3Button.Variant.Filled, new Vector2(0f, -222f + up), () => Walk(!m_IsInside), "home", 432f);
+            m_LineUp = M3.Button("Line up", m_Panel, "Line up", M3Button.Variant.Tonal, new Vector2(left - 80f, -4f), m_Core.Room.LookAgain, "my_location", 152f);
+            m_Compare = M3.Button("Compare", m_Panel, "Compare", M3Button.Variant.Tonal, new Vector2(left + 80f, -4f),
+                () => SetCompare(!m_Core.RoomMesh.Compare), "visibility", 152f);
+            m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Tonal, new Vector2(left, -72f), OpenScan, "radar", 312f);
+            m_More = M3.Button("More", m_Panel, "More", M3Button.Variant.Tonal, new Vector2(165f, -140f), () => m_Page++, "chevron_right", 354f);
+            m_Walk = M3.Button("Walk in", m_Panel, "Walk in", M3Button.Variant.Filled, new Vector2(left, -140f), () => Walk(!m_IsInside), "home", 312f);
         }
 
         void OpenScan()

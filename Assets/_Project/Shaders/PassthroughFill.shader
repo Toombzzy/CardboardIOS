@@ -112,8 +112,10 @@ Shader "CardboardXR/PassthroughFill"
                     sincos(i * 2.399963, way.y, way.x);
                     float4 there = SAMPLE_TEXTURE2D_LOD(_Small, sampler_PointClamp, saturate(input.uv + way * r * across), 0);
                     there.a = there.a > 0.0 ? there.a : _Unknown;
-                    // What's just beside the thing counts the most.
-                    float weight = exp2(-NEARER * there.a) / (share * share);
+                    // What's just beside the thing counts the most, but not so much that the thing's own color, all there is right around a place in
+                    // it, comes through.
+                    float beside = max(share, 0.15);
+                    float weight = exp2(-NEARER * there.a) / (beside * beside);
                     sum += there * weight;
                     count += weight;
                 }

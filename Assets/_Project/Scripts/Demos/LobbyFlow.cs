@@ -149,19 +149,19 @@ namespace CardboardXR.Demos
         {
             if (m_Panel != null)
                 return;
-            m_Panel = WorldUi.Panel("Room Scan", transform, new Vector2(440f, 196f), k_Distance);
+            m_Panel = WorldUi.Panel("Room Scan", transform, new Vector2(WorldUi.k_WindowWidth, 124f), k_Distance);
             m_Grab = m_Panel.GetComponent<PanelGrab>();
             m_Grab.PlacedByOwner = true;
             m_Panel.GetComponentInChildren<WindowBadge>().Closing = End;
-            M3.Icon("Icon", m_Panel, "radar", 24f, new Vector2(-196f + 12f, 62f), M3Theme.Primary);
-            M3.Text("Title", m_Panel, "Scanning your room", M3Theme.Type.TitleLarge, new Vector2(16f, 62f), new Vector2(360f, 30f),
+            M3.Icon("Icon", m_Panel, "radar", 24f, new Vector2(-326f, 32f), M3Theme.Primary);
+            M3.Text("Title", m_Panel, "Scanning your room", M3Theme.Type.TitleLarge, new Vector2(-76f, 32f), new Vector2(460f, 30f),
                 alignment: TextAlignmentOptions.Left);
-            M3.Text("Body", m_Panel, "Look around slowly, at the floor and any tables.", M3Theme.Type.BodyMedium, new Vector2(0f, 24f),
-                new Vector2(392f, 20f), alignment: TextAlignmentOptions.Left);
-            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyMedium, new Vector2(0f, -6f), new Vector2(392f, 20f),
+            M3.Text("Body", m_Panel, "Look around slowly, at the floor and any tables.", M3Theme.Type.BodyMedium, new Vector2(-96f, -4f),
+                new Vector2(484f, 20f), alignment: TextAlignmentOptions.Left);
+            m_Status = M3.Text("Status", m_Panel, "", M3Theme.Type.BodyMedium, new Vector2(-96f, -32f), new Vector2(484f, 20f),
                 M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
-            const float width = 112f;
-            m_Button = M3.Button("End Scan", m_Panel, "Skip", M3Button.Variant.Tonal, new Vector2(220f - 24f - width / 2f, -58f), End,
+            const float width = 140f;
+            m_Button = M3.Button("End Scan", m_Panel, "Skip", M3Button.Variant.Tonal, new Vector2(338f - width / 2f, 0f), End,
                 width: width);
             m_Panel.gameObject.SetActive(false);
         }

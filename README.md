@@ -156,7 +156,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   passthrough and first scans your room: look around at the floor and any tables until it says it's
   done (or tap *Skip*), so the demos start with tracking running and surfaces found. Each demo switches on what it needs (6DoF,
   passthrough, hands) and closing the last puts back what you had.
-- **Windows**: any number of apps can be open, side by side in a curve around you, level with each other and each facing you. One is in use; the others are
+- **Windows**: every app opens in a window as large as the app library, with its buttons in a bar under it. Any number can be open, side by side in a curve around you, level with each other and each facing you. One is in use; the others are
   fainter and only update about once a second (paint, and a video's sound, go on). Look at another for a second and a half, or pinch
   on it, to move on to it. The grey circles above a window's top right corner make it
   full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
@@ -204,8 +204,6 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. Keep still at the volume you want and it's set, and stays while you take your hand away; so it does if you just move off
   or open your hand. A new thumbs up changes it again. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
-- **Recenter by hand** (6DoF): roll your hand into an O, an almost closed fist the camera can see through, and hold it for
-  0.6 seconds, or a second if the depth sensor can't make out the hole. A ring fills up around it, then everything comes back in front of you: windows, menu and big screen. *Recenter with an O* on the Comfort page turns it off.
 - **Stop a gesture** (6DoF): open your hand with its back to you. While you hold it so, nothing it does counts.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
@@ -231,7 +229,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on, in a window, with *Browse* first. *Recent* lists what you watched last;
   *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand, or
   by pointing a finger at the lower half of the page and swiping up or down (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
-  asks for the microphone the first time. *By touch* shows the site full screen, for signing in. A video plays in the same window, over its buttons, and goes on while you use
+  asks for the microphone the first time. *By touch* shows the site full screen, for signing in. A video plays in the same window, and goes on while you use
   another. *Big screen* puts it on a large screen that takes the whole view, with your room behind it if that's showing, and *Theatre* puts you in a cinema (a 360 video has *Look around* instead). A video never opens either by itself. There, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
   pinch for a moment, then move your hand to move the screen. In 6DoF the screen stays where it is in the room: lean in,
   walk up to it or look at it from the side. In the cinema you're on a sofa in the middle, among rows of seats, with the projector's
@@ -239,7 +237,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   *Cinema* among its buttons turns it on or off, and *Camera* shows your room behind it. Looking straight down for 1.5 seconds shows the floor
   through the camera until you look up. From 3DoF the camera takes a moment longer to start.
 - **Crunchyroll** (iPhone only) is Crunchyroll's own site in a window, with your own account: sign in once with *By touch*. Then look and pinch
-  to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page. Its videos are
+  to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page.
+  It's always the site for computers, by touch too, and links in it never open the Crunchyroll app. Its videos are
   protected, so the phone shows the page itself over the window instead of a copy, and your hand is behind it.
 - **Mario 64** (iPhone only) is the whole game in a window, played with a Bluetooth controller; the window's full screen
   circle makes it fill your view. It needs your own copy: in the Files app, put a `.z64` file of the American version in

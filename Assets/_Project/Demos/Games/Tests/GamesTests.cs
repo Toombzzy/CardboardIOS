@@ -121,7 +121,10 @@ namespace CardboardXR.Demos.Games.Tests
         {
             foreach (var aspect in new[] { 10f / 9f, 4f / 3f, 3f / 2f })
             {
-                var area = ScreenLayout.One(aspect);
+                var area = ScreenLayout.One(aspect, true);
+                var inWindow = ScreenLayout.Fit(aspect, ScreenLayout.One(aspect, false));
+                Assert.AreEqual(aspect, inWindow.x / inWindow.y, 1e-3f);
+                Assert.LessOrEqual(inWindow.y, WorldUi.k_InnerHeight + 0.01f);
                 var size = ScreenLayout.Fit(aspect, area);
                 Assert.AreEqual(aspect, size.x / size.y, 1e-3f);
                 Assert.LessOrEqual(size.x, area.x + 0.01f);

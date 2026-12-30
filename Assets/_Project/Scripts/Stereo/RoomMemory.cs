@@ -12,7 +12,8 @@ namespace CardboardXR.Stereo
     // things when the user walks; looking that way again repaints it. While a hand is tracked only
     // directions not seen yet are painted, or the hand would stay behind in the room. Where depth is measured
     // the hand is told apart by that instead, tracked or not, and everything around it is painted. The
-    // passthrough screen then takes from here what the hand hides from the camera but not from an eye.
+    // passthrough screen then takes from here what the hand hides from the camera but not from an eye. Other near things are remembered
+    // like the room, with how near they were (NearMap), as they'd otherwise be shown a second time behind themselves.
     public class RoomMemory : MonoBehaviour
     {
         static readonly int k_CameraImageId = Shader.PropertyToID("_CameraImage");
@@ -36,6 +37,8 @@ namespace CardboardXR.Stereo
         [SerializeField] int m_Width = 2048;
 
         RenderTexture m_Map;
+        RenderTexture m_NearMap;
+        RenderTargetIdentifier[] m_Maps;
         Material m_Paint;
         Material m_PaintAround;
         CommandBuffer m_Commands;
@@ -45,10 +48,12 @@ namespace CardboardXR.Stereo
 
         void OnDestroy()
         {
-            if (m_Map != null)
+            foreach (var map in new[] { m_Map, m_NearMap })
             {
-                m_Map.Release();
-                Destroy(m_Map);
+                if (map == null)
+                    continue;
+                map.Release();
+                Destroy(map);
             }
             if (m_Paint != null)
                 Destroy(m_Paint);
@@ -62,6 +67,9 @@ namespace CardboardXR.Stereo
 
         // What's been seen, by direction from the camera in session space, or null before anything was.
         public Texture Map => m_Map;
+
+        // How near each of those was, as CardboardXR/RoomMemoryPaint has it.
+        public Texture NearMap => m_NearMap;
 
         // How far away it seems to eyes that are apart, in meters: far enough to be the room behind.
         public void SetDistance(float meters) => m_Surround.transform.localScale = Vector3.one * (2f * meters);
@@ -86,7 +94,7 @@ namespace CardboardXR.Stereo
             if (small == null || behind == null)
                 handStep = 0f;
             m_Commands.Clear();
-            m_Commands.SetRenderTarget(m_Map);
+            m_Commands.SetRenderTarget(m_Maps, m_Map);
             Draw(m_Paint, onlyUnseen, false);
             // Nothing has been seen behind the hand yet in some places: the colors around it, until something is.
             if (handStep > 0f)
@@ -117,7 +125,7 @@ namespace CardboardXR.Stereo
             if (m_PaintAround == null)
                 m_PaintAround = new Material(m_PaintMaterial) { name = "Room Memory Paint Around" };
             m_Commands ??= new CommandBuffer { name = "Room Memory" };
-            if (m_Map != null && m_Map.IsCreated())
+            if (m_Map != null && m_Map.IsCreated() && m_NearMap.IsCreated())
                 return;
             if (m_Map == null)
             {
@@ -128,12 +136,21 @@ namespace CardboardXR.Stereo
                     wrapModeV = TextureWrapMode.Clamp,
                     filterMode = FilterMode.Bilinear,
                 };
-                m_Surround.material.mainTexture = m_Map;
+                m_NearMap = new RenderTexture(m_Width, m_Width / 2, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+                {
+                    name = "Room Memory Nearness",
+                    wrapModeU = TextureWrapMode.Repeat,
+                    wrapModeV = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                };
+                m_Maps = new RenderTargetIdentifier[] { m_Map, m_NearMap };
+                m_Surround.sharedMaterial.mainTexture = m_Map;
             }
             // New, or lost while the app was in the background: nothing has been seen.
             m_Map.Create();
+            m_NearMap.Create();
             m_Commands.Clear();
-            m_Commands.SetRenderTarget(m_Map);
+            m_Commands.SetRenderTarget(m_Maps, m_Map);
             m_Commands.ClearRenderTarget(false, true, Color.clear);
             Graphics.ExecuteCommandBuffer(m_Commands);
         }

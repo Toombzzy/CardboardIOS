@@ -19,18 +19,22 @@ namespace CardboardXR.Demos
     public class VisionPanel : MonoBehaviour
     {
         // In dp.
-        public const float k_Width = 736f;
-        const float k_Padding = 16f;
-        const float k_RowHeight = M3Theme.k_Target + 4f;
-        const float k_FooterHeight = 64f;
+        public const float k_Width = WorldUi.k_WindowWidth;
+        public const float k_Height = WorldUi.k_WindowHeight;
+        const float k_Padding = 10f;
+        // Under it, as an app's buttons are.
+        const float k_FooterHeight = 60f;
         // The most settings a page has room for, and the most pages there are.
         public const int k_MaxRows = 8;
-        public const float k_Height = 2f * k_Padding + k_MaxRows * k_RowHeight + k_FooterHeight;
+        // The buttons in the rows are made this much smaller, which keeps them clear of each other; what's written beside them isn't.
+        const float k_ButtonScale = 0.78f;
+        const float k_RowButton = M3Theme.k_Target * k_ButtonScale;
+        const float k_RowHeight = WorldUi.k_InnerHeight / k_MaxRows;
         const float k_RailWidth = 152f;
         const float k_RowsWidth = k_Width - 2f * k_Padding - k_RailWidth - k_Padding;
         const float k_TitleWidth = 148f;
         const float k_ValueWidth = 72f;
-        const float k_SliderWidth = k_RowsWidth - k_TitleWidth - k_ValueWidth - 2f * M3Theme.k_Target - 4f * 8f;
+        const float k_SliderWidth = k_RowsWidth - k_TitleWidth - k_ValueWidth - 2f * k_RowButton - 4f * 8f;
         const string k_Prompt = "Look at a setting to see what it does";
         // Presses this soon after the menu appears are ignored, as in the app library: it opens where
         // the user is looking, under the pinch that opened it.
@@ -159,27 +163,28 @@ namespace CardboardXR.Demos
             if (m_Built)
                 return;
             m_Built = true;
-            var top = k_Height / 2f - k_Padding;
+            const float top = WorldUi.k_InnerHeight / 2f;
             var railX = -k_Width / 2f + k_Padding + k_RailWidth / 2f;
             var index = 0;
             foreach (VisionPage page in Enum.GetValues(typeof(VisionPage)))
             {
                 var y = top - k_RowHeight / 2f - index++ * k_RowHeight;
                 m_Tabs[page] = M3.Button($"Page {page}", m_Root, VisionSettings.PageTitle(page), M3Button.Variant.Segment, new Vector2(railX, y),
-                    () => Press(() => ShowPage(page)), VisionSettings.PageIcon(page), k_RailWidth);
+                    () => Press(() => ShowPage(page)), VisionSettings.PageIcon(page), k_RailWidth / k_ButtonScale);
+                Shrink(m_Tabs[page]);
             }
 
             const float resetWidth = 132f;
             const float gap = 8f;
-            var footerY = -k_Height / 2f + k_Padding + M3Theme.k_Target / 2f;
+            var footer = WorldUi.Bar("Footer", m_Root, k_FooterHeight);
             var right = k_Width / 2f - k_Padding;
-            m_ResetAll = M3.Button("Reset All", m_Root, "Reset all", M3Button.Variant.Tonal, new Vector2(right - resetWidth / 2f, footerY),
+            m_ResetAll = M3.Button("Reset All", footer, "Reset all", M3Button.Variant.Tonal, new Vector2(right - resetWidth / 2f, 0f),
                 () => Press(PressResetAll), null, resetWidth);
-            M3.Button("Reset Page", m_Root, "Reset page", M3Button.Variant.Tonal, new Vector2(right - resetWidth * 1.5f - gap, footerY),
+            M3.Button("Reset Page", footer, "Reset page", M3Button.Variant.Tonal, new Vector2(right - resetWidth * 1.5f - gap, 0f),
                 () => Press(() => VisionSettings.ResetPage(m_Page)), null, resetWidth);
             var hintWidth = k_Width - 2f * k_Padding - 2f * (resetWidth + gap) - 8f;
-            m_Hint = M3.Text("Hint", m_Root, k_Prompt, M3Theme.Type.BodyMedium,
-                new Vector2(-k_Width / 2f + k_Padding + 8f + hintWidth / 2f, footerY), new Vector2(hintWidth, M3Theme.k_Target),
+            m_Hint = M3.Text("Hint", footer, k_Prompt, M3Theme.Type.BodyMedium,
+                new Vector2(-k_Width / 2f + k_Padding + 8f + hintWidth / 2f, 0f), new Vector2(hintWidth, M3Theme.k_Target),
                 M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
         }
 
@@ -202,7 +207,7 @@ namespace CardboardXR.Demos
         {
             var size = new Vector2(k_RowsWidth, k_MaxRows * k_RowHeight);
             var group = M3.Group($"{page} Settings", m_Root,
-                new Vector2(k_Width / 2f - k_Padding - k_RowsWidth / 2f, k_Height / 2f - k_Padding - size.y / 2f), size);
+                new Vector2(k_Width / 2f - k_Padding - k_RowsWidth / 2f, 0f), size);
             var settings = VisionSettings.OnPage(page);
             for (var i = 0; i < settings.Count; i++)
                 m_Rows.Add(BuildRow(group, settings[i], size.y / 2f - k_RowHeight / 2f - i * k_RowHeight));
@@ -261,6 +266,7 @@ namespace CardboardXR.Demos
             m_PadSettings = M3.Button("iPhone Settings", page, "iPhone Settings", M3Button.Variant.Tonal,
                 new Vector2(-k_RowsWidth / 2f + buttonWidth / 2f, top - height + k_RowHeight / 2f),
                 () => Press(() => Application.OpenURL("app-settings:")), "smartphone", buttonWidth);
+            Shrink(m_PadSettings);
             ShowControllers(Controllers.Pads);
         }
 
@@ -322,22 +328,27 @@ namespace CardboardXR.Demos
                 const float width = 112f;
                 built.Toggle = M3.Button("Switch", row, "On", M3Button.Variant.Tonal, new Vector2(x + width / 2f, 0f),
                     () => Press(() => setting.Value = setting.On ? 0f : 1f), null, width);
+                Shrink(built.Toggle);
                 return built;
             }
-            built.Minus = M3.IconButton("Less", row, "remove", M3Button.Variant.Tonal, new Vector2(x + M3Theme.k_Target / 2f, 0f),
+            built.Minus = M3.IconButton("Less", row, "remove", M3Button.Variant.Tonal, new Vector2(x + k_RowButton / 2f, 0f),
                 () => Press(() => setting.Value = setting.Stepped(-1)));
-            x += M3Theme.k_Target + gap;
+            x += k_RowButton + gap;
             built.Slider = M3.Slider("Slider", row, new Vector2(x + k_SliderWidth / 2f, 0f), k_SliderWidth);
             built.Slider.Clicked += fraction => Press(() => setting.SetFraction(fraction));
             x += k_SliderWidth + gap;
-            built.Plus = M3.IconButton("More", row, "add", M3Button.Variant.Tonal, new Vector2(x + M3Theme.k_Target / 2f, 0f),
+            built.Plus = M3.IconButton("More", row, "add", M3Button.Variant.Tonal, new Vector2(x + k_RowButton / 2f, 0f),
                 () => Press(() => setting.Value = setting.Stepped(1)));
-            x += M3Theme.k_Target + gap;
+            x += k_RowButton + gap;
+            Shrink(built.Minus);
+            Shrink(built.Plus);
             built.Value = M3.Text("Value", row, "", M3Theme.Type.LabelLarge, new Vector2(x + k_ValueWidth / 2f, 0f),
                 new Vector2(k_ValueWidth, k_RowHeight), alignment: TextAlignmentOptions.Right);
             built.Value.textWrappingMode = TextWrappingModes.NoWrap;
             return built;
         }
+
+        static void Shrink(M3Button button) => button.transform.localScale = Vector3.one * k_ButtonScale;
 
         static void Refresh(Row row)
         {

@@ -238,10 +238,6 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting WindowShadows = Toggle(VisionPage.Picture, "windowShadows", "Window shadows",
             "A soft shadow straight under each window and menu, on whatever is below it", true);
 
-        // Here and not with the other controls, whose page is full.
-        public static readonly VisionSetting RecenterByHand = Toggle(VisionPage.Comfort, "recenterByHand", "Recenter with an O",
-            "Roll your hand into an O you can see through and hold it, to bring everything back in front of you", true);
-
         // Speed: what costs heat and battery.
         public static readonly VisionSetting Sharpness = Percent(VisionPage.Speed, "sharpness", "Sharpness",
             "The picture's detail, the camera's too. Lower it if the phone gets hot or the picture stutters", 50f, 150f, 10f, 140f, "renderScale");

@@ -77,7 +77,6 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
     configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     // The site made for a computer plays in the page; the one for phones sends people to the app.
     configuration.defaultWebpagePreferences.preferredContentMode = WKContentModeDesktop;
-    configuration.applicationNameForUserAgent = @"Version/18.0 Safari/605.1.15";
     CardboardXRCrunchyrollRelay* relay = [[CardboardXRCrunchyrollRelay alloc] init];
     relay.target = self;
     [configuration.userContentController addScriptMessageHandler:relay name:@"cr"];
@@ -85,6 +84,8 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
         initWithSource:script injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
 
     _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, k_PageWidth, k_PageHeight) configuration:configuration];
+    // As Safari on a Mac, whatever the page's size: by its own name it's an iPhone, and gets the page that only opens the app.
+    _web.customUserAgent = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
     _web.UIDelegate = self;
     _web.navigationDelegate = self;
     _web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -114,7 +115,7 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
 - (void)putBack
 {
     [_web removeFromSuperview];
-    _web.translatesAutoresizingMaskIntoConstraints = YES;
+    _web.transform = CGAffineTransformIdentity;
     _web.frame = CGRectMake(0, 0, k_PageWidth, k_PageHeight);
     [_sheet addSubview:_web];
     [_sheet addSubview:_dot];
@@ -274,13 +275,16 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
     return nil;
 }
 
+// Allowed, but in this page: WebKit's own value for not handing a link to an installed app that claims it, as Crunchyroll's does.
+static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)(WKNavigationActionPolicyAllow + 2);
+
 // Pages only: not the App Store or another app.
 - (void)webView:(WKWebView*)webView decidePolicyForNavigationAction:(WKNavigationAction*)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
 {
     NSString* scheme = action.request.URL.scheme.lowercaseString;
     BOOL page = scheme == nil || [@[ @"https", @"http", @"about", @"blob", @"data" ] containsObject:scheme];
-    decisionHandler(page ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+    decisionHandler(page ? k_AllowInPage : WKNavigationActionPolicyCancel);
 }
 
 - (void)webView:(WKWebView*)webView didCommitNavigation:(WKNavigation*)navigation
@@ -326,7 +330,6 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
     bar.translatesAutoresizingMaskIntoConstraints = NO;
     _bar = bar;
     [_web removeFromSuperview];
-    _web.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_web];
     [self.view addSubview:bar];
     UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
@@ -335,11 +338,26 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
         [bar.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [bar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
         [bar.heightAnchor constraintEqualToConstant:44],
-        [_web.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
-        [_web.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [_web.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [_web.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
+    [self.view setNeedsLayout];
+}
+
+// By touch it's as wide as on the window at least, made smaller to fit the screen: narrower, the site lays itself out for a phone.
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    if (!_byTouch)
+        return;
+    CGRect room = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+    room.origin.y += 44;
+    room.size.height = CGRectGetMaxY(self.view.bounds) - room.origin.y;
+    if (room.size.width < 1 || room.size.height < 1)
+        return;
+    const CGFloat scale = MIN(1, room.size.width / k_PageWidth);
+    _web.transform = CGAffineTransformIdentity;
+    _web.bounds = CGRectMake(0, 0, room.size.width / scale, room.size.height / scale);
+    _web.center = CGPointMake(CGRectGetMidX(room), CGRectGetMidY(room));
+    _web.transform = CGAffineTransformMakeScale(scale, scale);
 }
 
 - (UIButton*)buttonWithTitle:(NSString*)title action:(SEL)action

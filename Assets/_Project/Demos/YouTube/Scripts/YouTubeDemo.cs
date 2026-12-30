@@ -72,17 +72,13 @@ namespace CardboardXR.Demos.YouTube
         const string k_Hint = "Look at a button and pinch";
         const string k_OnlyIPhone = "YouTube only works on an iPhone.";
 
-        // The menu, in dp: a page over a row of buttons. The site's picture keeps its web view's shape.
-        const float k_Width = 736f;
-        const float k_Padding = 16f;
-        const float k_PageHeight = 428f;
-        const float k_SiteWidth = 640f;
+        // The site's picture, in dp, keeps its web view's shape, with the buttons to scroll it beside it.
+        const float k_SiteWidth = WorldUi.k_InnerHeight * YouTubeNative.k_PictureWidth / YouTubeNative.k_PictureHeight;
         const float k_ToolbarHeight = 84f;
-        const float k_Height = 2f * k_Padding + k_PageHeight + k_ToolbarHeight;
-        // The video, nearly from edge to edge.
-        const float k_VideoEdge = 12f;
-        const float k_VideoWidth = k_Width - 2f * k_VideoEdge;
-        const float k_VideoHeight = k_VideoWidth * YouTubeNative.k_VideoHeight / YouTubeNative.k_VideoWidth;
+        const float k_SeekHeight = 36f;
+        // The video, as high as the window.
+        const float k_VideoHeight = WorldUi.k_InnerHeight;
+        const float k_VideoWidth = k_VideoHeight * YouTubeNative.k_VideoWidth / YouTubeNative.k_VideoHeight;
 
         [Tooltip("The page with the player (player.html).")]
         [SerializeField] TextAsset m_Page;
@@ -102,6 +98,7 @@ namespace CardboardXR.Demos.YouTube
         Page m_Menu;
         SiteScreen m_SiteScreen;
         RectTransform m_TabBar;
+        RectTransform m_PlayerBar;
         VideoScreen m_Video;
         TMP_Text m_VideoWords;
         TMP_Text m_Time;
@@ -745,42 +742,41 @@ namespace CardboardXR.Demos.YouTube
 
         void BuildPanel()
         {
-            const float itemPitch = 72f;
-            m_Panel = WorldUi.Panel("YouTube Panel", transform, new Vector2(k_Width, k_Height), M3Theme.k_PanelDistance);
-            var top = k_Height / 2f - k_Padding;
+            const float itemPitch = 66f;
+            m_Panel = WorldUi.Panel("YouTube Panel", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance);
+            const float top = WorldUi.k_InnerHeight / 2f;
             foreach (Page page in Enum.GetValues(typeof(Page)))
                 m_Pages[page] = WorldUi.CreateGroup($"{page} Page", m_Panel);
 
             var recent = m_Pages[Page.Recent];
-            m_Hint = M3.Text("Hint", recent, k_Hint, M3Theme.Type.BodyLarge, new Vector2(0f, top - 28f), new Vector2(k_Width - 64f, 56f));
+            m_Hint = M3.Text("Hint", recent, k_Hint, M3Theme.Type.BodyLarge, new Vector2(0f, top - 21f), new Vector2(WorldUi.k_InnerWidth - 64f, 32f));
             for (var i = 0; i < k_MaxRecents; i++)
             {
                 var index = i;
-                var y = top - 56f - itemPitch / 2f - i * itemPitch;
-                m_Items.Add(M3.ListItem($"Recent {i}", recent, "play_arrow", new Vector2(0f, y), k_Width - 2f * k_Padding,
+                var y = top - 42f - itemPitch / 2f - i * itemPitch;
+                m_Items.Add(M3.ListItem($"Recent {i}", recent, "play_arrow", new Vector2(0f, y), WorldUi.k_InnerWidth - 24f,
                     () => Watch(m_Recents.Videos[index].Id)));
             }
 
             // The site, with what a finger would do to it down its right.
             var site = m_Pages[Page.Site];
-            var left = -k_Width / 2f + k_Padding;
+            const float left = -WorldUi.k_InnerWidth / 2f;
             var picture = new GameObject("Site", typeof(RectTransform), typeof(RawImage), typeof(SiteScreen));
             var pictureRect = (RectTransform)picture.transform;
             pictureRect.SetParent(site, false);
-            pictureRect.anchoredPosition = new Vector2(left + k_SiteWidth / 2f, top - k_PageHeight / 2f);
-            pictureRect.sizeDelta = new Vector2(k_SiteWidth, k_PageHeight);
+            pictureRect.anchoredPosition = new Vector2(left + k_SiteWidth / 2f, 0f);
+            pictureRect.sizeDelta = new Vector2(k_SiteWidth, WorldUi.k_InnerHeight);
             m_SiteScreen = picture.GetComponent<SiteScreen>();
             m_SiteScreen.Initialize(m_Core.Gaze != null ? m_Core.Gaze.transform : m_Core.Head);
-            var side = k_Width / 2f - k_Padding - M3Theme.k_Target / 2f;
-            var middle = top - k_PageHeight / 2f;
-            M3.IconButton("Back", site, "arrow_back", M3Button.Variant.Tonal, new Vector2(side, top - M3Theme.k_Target / 2f), () => YouTubeNative.SiteBack());
-            M3.IconButton("Up", site, "keyboard_arrow_up", M3Button.Variant.Tonal, new Vector2(side, middle + 34f), () => YouTubeNative.SiteScroll(-0.7f, true));
-            M3.IconButton("Down", site, "keyboard_arrow_down", M3Button.Variant.Tonal, new Vector2(side, middle - 34f), () => YouTubeNative.SiteScroll(0.7f, true));
+            const float side = WorldUi.k_InnerWidth / 2f - M3Theme.k_Target / 2f - 2f;
+            M3.IconButton("Back", site, "arrow_back", M3Button.Variant.Tonal, new Vector2(side, top - M3Theme.k_Target / 2f - 4f), () => YouTubeNative.SiteBack());
+            M3.IconButton("Up", site, "keyboard_arrow_up", M3Button.Variant.Tonal, new Vector2(side, 34f), () => YouTubeNative.SiteScroll(-0.7f, true));
+            M3.IconButton("Down", site, "keyboard_arrow_down", M3Button.Variant.Tonal, new Vector2(side, -34f), () => YouTubeNative.SiteScroll(0.7f, true));
 
             BuildPlayer(m_Pages[Page.Player]);
-            m_TabBar = WorldUi.CreateGroup("Tabs", m_Panel);
+            m_TabBar = WorldUi.Bar("Tabs", m_Panel, k_ToolbarHeight);
 
-            m_Keyboard = new SearchKeyboard(m_Pages[Page.Keyboard], top, Speak);
+            m_Keyboard = SearchKeyboard.InWindow(m_Pages[Page.Keyboard], Speak);
             m_Keyboard.Submitted += Search;
 
             var tabs = new (string icon, string label, Page? page, UnityEngine.Events.UnityAction pressed)[]
@@ -791,12 +787,12 @@ namespace CardboardXR.Demos.YouTube
                 ("mic", "Speak", null, Speak),
                 ("smartphone", "By touch", null, Browse),
             };
-            var width = (k_Width - 2f * k_Padding) / tabs.Length;
+            var width = WorldUi.k_InnerWidth / tabs.Length;
             for (var i = 0; i < tabs.Length; i++)
             {
                 var (icon, label, page, pressed) = tabs[i];
                 var tab = M3.ToolbarItem(label, m_TabBar, icon, label,
-                    new Vector2(left + (i + 0.5f) * width, -k_Height / 2f + k_Padding + k_ToolbarHeight / 2f - 4f), width, pressed);
+                    new Vector2(left + (i + 0.5f) * width, 0f), width, pressed);
                 if (page.HasValue)
                     m_Tabs[page.Value] = tab;
             }
@@ -805,19 +801,19 @@ namespace CardboardXR.Demos.YouTube
 
         void BuildPlayer(RectTransform page)
         {
-            var middle = k_Height / 2f - k_VideoEdge - k_VideoHeight / 2f;
+            M3.Surface("Backing", page, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight), Color.black, WorldUi.k_Radius);
             var video = new GameObject("Video", typeof(RectTransform), typeof(RawImage), typeof(VideoScreen));
             var rect = (RectTransform)video.transform;
             rect.SetParent(page, false);
-            rect.anchoredPosition = new Vector2(0f, middle);
-            rect.sizeDelta = new Vector2(k_VideoWidth, k_VideoHeight);
+                        rect.sizeDelta = new Vector2(k_VideoWidth, k_VideoHeight);
             m_Video = video.GetComponent<VideoScreen>();
-            m_VideoWords = M3.Text("Words", page, "", M3Theme.Type.TitleMedium, new Vector2(0f, middle), new Vector2(k_VideoWidth - 64f, 48f));
+            m_VideoWords = M3.Text("Words", page, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(k_VideoWidth - 64f, 48f));
 
-            var y = middle - k_VideoHeight / 2f - 20f;
-            m_Seek = M3.Slider("Seek", page, new Vector2(-64f, y), 560f);
+            m_PlayerBar = WorldUi.Bar("Player Bar", m_Panel, k_ToolbarHeight + k_SeekHeight);
+            const float y = k_ToolbarHeight / 2f - 2f;
+            m_Seek = M3.Slider("Seek", m_PlayerBar, new Vector2(-64f, y), 560f);
             m_Seek.Clicked += YouTubeNative.Seek;
-            m_Time = M3.Text("Time", page, "", M3Theme.Type.BodyMedium, new Vector2(288f, y), new Vector2(136f, 24f), M3Theme.OnSurfaceVariant);
+            m_Time = M3.Text("Time", m_PlayerBar, "", M3Theme.Type.BodyMedium, new Vector2(288f, y), new Vector2(136f, 24f), M3Theme.OnSurfaceVariant);
 
             var buttons = new (string icon, string label, UnityEngine.Events.UnityAction pressed)[]
             {
@@ -829,13 +825,14 @@ namespace CardboardXR.Demos.YouTube
                 ("fullscreen", "Big screen", BigScreen),
                 ("movie", "Theatre", Theatre),
             };
-            var width = k_VideoWidth / buttons.Length;
+            const float across = WorldUi.k_InnerWidth;
+            var width = across / buttons.Length;
             var made = new M3Button[buttons.Length];
             for (var i = 0; i < buttons.Length; i++)
             {
                 var (icon, label, pressed) = buttons[i];
-                made[i] = M3.ToolbarItem(label, page, icon, label,
-                    new Vector2(-k_VideoWidth / 2f + (i + 0.5f) * width, -k_Height / 2f + k_ToolbarHeight / 2f + 2f), width, pressed);
+                made[i] = M3.ToolbarItem(label, m_PlayerBar, icon, label,
+                    new Vector2(-across / 2f + (i + 0.5f) * width, -k_SeekHeight / 2f), width, pressed);
             }
             m_Play = made[2];
             m_Big = made[5];
@@ -850,6 +847,7 @@ namespace CardboardXR.Demos.YouTube
             if (page != Page.Player)
                 m_Menu = page;
             m_TabBar.gameObject.SetActive(page != Page.Player);
+            m_PlayerBar.gameObject.SetActive(page == Page.Player);
             if (page != Page.Keyboard)
                 StopVoice();
             m_Shown = page;

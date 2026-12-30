@@ -1,3 +1,4 @@
+using CardboardXR.Demos;
 using UnityEngine;
 
 namespace CardboardXR.Demos.Games
@@ -14,8 +15,11 @@ namespace CardboardXR.Demos.Games
         const float k_InsetShare = 0.3f;
         const float k_InsetMargin = 16f;
 
-        // The picture area for one screen of this shape: all of it, but no higher than a television's.
-        public static Vector2 One(float aspect) => new(k_Width, k_Width / Mathf.Max(aspect, k_LeastAspect));
+        // The window's, whatever it shows.
+        public static readonly Vector2 Window = new(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight);
+
+        // The picture area for one screen of this shape, full screen: no higher than a television's. In the window it's always the same.
+        public static Vector2 One(float aspect, bool full) => !full ? Window : new(k_Width, k_Width / Mathf.Max(aspect, k_LeastAspect));
 
         // The biggest of a shape that fits in an area.
         public static Vector2 Fit(float aspect, Vector2 area) =>
@@ -32,12 +36,13 @@ namespace CardboardXR.Demos.Games
                 var corner = new Vector2(area.x / 2f - k_InsetMargin - inset.x, -area.y / 2f + k_InsetMargin);
                 return (area, new Rect(-area / 2f, area), new Rect(corner, inset));
             }
-            var bigWidth = Mathf.Round((k_Width - k_Gap) * k_BigShare);
+            var whole = Window.x - k_Gap;
+            var bigWidth = Mathf.Min(Mathf.Round(whole * k_BigShare), Window.y * aspect);
             var big = new Vector2(bigWidth, bigWidth / aspect);
-            var smallWidth = k_Width - k_Gap - bigWidth;
+            var smallWidth = whole - bigWidth;
             var small = new Vector2(smallWidth, smallWidth / aspect);
-            return (new Vector2(k_Width, big.y), new Rect(-k_Width / 2f, -big.y / 2f, big.x, big.y),
-                new Rect(k_Width / 2f - small.x, -big.y / 2f, small.x, small.y));
+            return (Window, new Rect(-Window.x / 2f, -big.y / 2f, big.x, big.y),
+                new Rect(Window.x / 2f - small.x, -big.y / 2f, small.x, small.y));
         }
 
         // From a place on the lower of two screens, 0 to 1 from its top left, to the same on the whole picture.

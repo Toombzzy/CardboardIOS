@@ -822,7 +822,7 @@ namespace CardboardXR.Demos
 
         void Fill()
         {
-            m_FullSize = m_FullWindow.rect.size;
+            m_FullSize = WindowBar.SizeWith(m_FullWindow);
             m_FullDegrees = FullAcross(m_Full);
             if (m_FullWindow.TryGetComponent<M3Canvas>(out var canvas))
                 canvas.SetDistance(M3Theme.k_PanelDistance * FullScale(m_FullSize * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance), m_FullDegrees));
@@ -844,7 +844,7 @@ namespace CardboardXR.Demos
                 return;
             if (m_FullWindow == null || !M3Fade.IsShown(m_FullWindow.gameObject))
                 LeaveFull();
-            else if (m_FullWindow.rect.size != m_FullSize || FullAcross(m_Full) != m_FullDegrees)
+            else if (WindowBar.SizeWith(m_FullWindow) != m_FullSize || FullAcross(m_Full) != m_FullDegrees)
                 Fill();
         }
 
@@ -905,7 +905,7 @@ namespace CardboardXR.Demos
 
         // As the row has it (WindowRow.OnCircle).
         static Vector2 Size(RectTransform window) =>
-            WindowRow.OnCircle(window.rect.size * (window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Meters(1f) : window.lossyScale.x));
+            WindowRow.OnCircle(WindowBar.SizeWith(window) * (window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Meters(1f) : window.lossyScale.x));
 
         // Puts an app's window in front again, unless it's in view already.
         public void BringBack(Demo demo)

@@ -809,39 +809,6 @@ namespace CardboardXR.Hands
             return size is >= k_LeastPalmSize and <= k_MostPalmSize;
         }
 
-        // The thumb and index finger's joints around the hole of a hand rolled into an O (RingHand), and how much farther than them, in meters, what's
-        // in the hole has to be for it to be open: farther than the hand itself is deep.
-        static readonly int[] k_AroundHole = { 2, 3, 4, 8, 7, 6, 5 };
-        const float k_ThroughMeters = 0.12f;
-        readonly float[] m_AroundDepths = new float[k_AroundHole.Length];
-
-        // Whether the depth sensor sees through between the thumb and the index finger, in the latest result's image: something well behind the hand.
-        public bool SeesThrough { get; private set; }
-
-        // Where the camera is in the world.
-        public Vector3 CameraPosition => m_Fusion.TrueEyes - m_Fusion.transform.rotation * HeadPoseFusion.TrueCameraToEyes;
-
-        bool LooksThrough()
-        {
-            var middle = Vector2.zero;
-            var found = 0;
-            foreach (var joint in k_AroundHole)
-            {
-                var at = m_ImageLandmarks[joint] / new Vector2(m_ImageWidth, m_ImageHeight);
-                middle += at / k_AroundHole.Length;
-                if (m_DepthSampler.TrySample(at, 1, 0, out var depth, out _))
-                    m_AroundDepths[found++] = depth;
-            }
-            return found >= 4 && m_DepthSampler.TrySample(middle, 1, 0, out var through, out _) && IsThrough(m_AroundDepths, found, through);
-        }
-
-        // By the depths around a hole and in it. The nearer ones are the fingers: beside them the sensor may see past. Public, for testing.
-        public static bool IsThrough(float[] around, int count, float through)
-        {
-            Array.Sort(around, 0, count);
-            return through > around[count / 3] + k_ThroughMeters;
-        }
-
         // The palm's middle in the latest result's camera image, in pixels.
         Vector2 PalmInImage()
         {
@@ -1196,7 +1163,6 @@ namespace CardboardXR.Hands
                 Unplaced();
                 return true;
             }
-            SeesThrough = m_UseDepth && m_DepthSampler.TimestampNs == imageNs && LooksThrough();
             var measured = float.NaN;
             if (m_UseDepth && m_DepthSampler.TimestampNs == imageNs && !TryMeasurePalm(out measured))
                 m_DepthNoPixels++;

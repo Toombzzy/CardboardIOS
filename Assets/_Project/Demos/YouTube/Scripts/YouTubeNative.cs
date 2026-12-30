@@ -78,7 +78,7 @@ namespace CardboardXR.Demos.YouTube
     {
         // The site's picture, in pixels.
         public const int k_PictureWidth = 1280;
-        public const int k_PictureHeight = 856;
+        public const int k_PictureHeight = 742;
         // The video's, in the window.
         public const int k_VideoWidth = 960;
         public const int k_VideoHeight = 540;

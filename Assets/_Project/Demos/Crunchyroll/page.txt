@@ -4,6 +4,10 @@
 (() => {
 "use strict";
 if (window.crDo) return;
+// A Mac, as the page was asked for: a Mac has no touch, and by it sites tell an iPhone, or an iPad, that says it's one.
+for (const [name, value] of [["platform", "MacIntel"], ["maxTouchPoints", 0]])
+  try { Object.defineProperty(Navigator.prototype, name, { get: () => value, configurable: true }); } catch {}
+for (const at of [window, Window.prototype, Document.prototype, HTMLElement.prototype]) try { delete at.ontouchstart; } catch {}
 const tell = message => { try { webkit.messageHandlers.cr.postMessage(message); } catch {} };
 const frames = () => [...document.querySelectorAll("iframe")];
 const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
