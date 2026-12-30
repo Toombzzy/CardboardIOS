@@ -90,13 +90,29 @@ extern "C" void CardboardXR_TakePhoto(void* nativeSession, int orientation)
     AudioServicesPlaySystemSound(kShutter);
     if (@available(iOS 16.0, *))
     {
-        [session captureHighResolutionFrameWithCompletion:^(ARFrame* frame, NSError* error) {
-            if (SaveFrame(frame, orientation))
-                return;
-            NSLog(@"[Photos] No large photo, so a smaller one: %@", error);
+        // ARKit may take long over a large one, or never answer: then it's the image it's on. Whichever is first; both on the main thread.
+        __block BOOL done = NO;
+        void (^smaller)(NSString*) = ^(NSString* why) {
+            done = YES;
+            NSLog(@"[Photos] No large photo, so a smaller one: %@", why);
             if (!SaveFrame(session.currentFrame, orientation))
                 s_State = kFailed;
+        };
+        [session captureHighResolutionFrameWithCompletion:^(ARFrame* frame, NSError* error) {
+            // Kept beyond this block, in case it isn't on the main thread.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (done)
+                    return;
+                if (frame == nil)
+                    smaller(error.localizedDescription);
+                else
+                    done = SaveFrame(frame, orientation);
+            });
         }];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!done)
+                smaller(@"it took too long");
+        });
         return;
     }
     if (!SaveFrame(session.currentFrame, orientation))

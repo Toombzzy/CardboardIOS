@@ -33,11 +33,11 @@ static const CGFloat k_SiteHeight = 371;
 static const int k_PictureWidth = 1280;
 static const int k_PictureHeight = 742;
 // The player's view while it plays in the app's window, in points, which YouTube picks the video's quality by, and the
-// video's pictures there, in pixels, the same as in eyes.txt.
-static const CGFloat k_PlayerWidth = 640;
-static const CGFloat k_PlayerHeight = 360;
-static const int k_VideoWidth = 960;
-static const int k_VideoHeight = 540;
+// video's pictures there, in pixels: as large as eyes.txt makes them, or larger.
+static const CGFloat k_PlayerWidth = 1280;
+static const CGFloat k_PlayerHeight = 720;
+static const int k_VideoWidth = 1280;
+static const int k_VideoHeight = 720;
 // Between pictures of the site, in seconds: for a while after something happens there, and otherwise.
 static const NSTimeInterval k_BusyInterval = 0.12;
 static const NSTimeInterval k_IdleInterval = 1.0;
@@ -255,8 +255,8 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     if (_state == CardboardXRYouTubeWatching || _state == CardboardXRYouTubeBrowsing)
         return;
     [_player setAllMediaPlaybackSuspended:on completionHandler:nil];
-    [_browser setAllMediaPlaybackSuspended:on completionHandler:nil];
-    _browser.hidden = on;
+    [_browser setAllMediaPlaybackSuspended:on || _state == CardboardXRYouTubeInWindow completionHandler:nil];
+    _browser.hidden = on || _state == CardboardXRYouTubeInWindow;
 }
 
 // iOS stops a web view's process when memory runs short, which leaves it blank.
@@ -310,6 +310,9 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     [_bar removeFromSuperview];
     _bar = nil;
     [self hideBrowser];
+    _browser.hidden = NO;
+    [_browser setAllMediaPlaybackSuspended:NO completionHandler:nil];
+    [self siteBusy];
     [self leaveUnity];
 }
 
@@ -571,6 +574,9 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
         [self leaveUnity];
     }
     _state = CardboardXRYouTubeInWindow;
+    // The site isn't seen while a video plays: all of the phone is the video's.
+    [_browser setAllMediaPlaybackSuspended:YES completionHandler:nil];
+    _browser.hidden = YES;
     s_WantsCamera = NO;
     s_HasGaze = NO;
     memset(s_Status, 0, sizeof(s_Status));

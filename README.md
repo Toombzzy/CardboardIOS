@@ -197,7 +197,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu, or *Scan My Room* in the app library, shows the room through the
   camera while you walk around it, phone in hand, and saves it once it's known well enough. The next time 6DoF starts
   there, the app recognizes the room and puts the screens you moved back where you left them. If it doesn't
-  within 15 seconds, it tracks normally, and with LiDAR goes on comparing what it sees with the shape of every room you've scanned.
+  within 3 seconds (15 without LiDAR), it tracks normally, and with LiDAR goes on comparing what it sees with the shape of every room you've scanned.
   The scan works unseen under every app that runs in 6DoF: cubes, portals and paint you leave are held by it once they've
   been at rest for a moment. In a known room it checks its place against the scan each second, and puts any drift right while your head moves. *My room* in the same menu has Rescan and Delete room. The scan stays on the
   phone, in a hidden folder that isn't in Files or in backups.
@@ -225,7 +225,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, and the remembered room around the
   camera's picture. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
-  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
+  in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, crispness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, *Photo gestures* and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
   view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), the wall warning, *Hide behind furniture*, and how steady
@@ -249,7 +249,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Crunchyroll** (iPhone only) is Crunchyroll's own site in a window, with your own account: sign in once with *By touch*. Then look and pinch
   to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page.
   It's always the site for computers, by touch too, and links in it never open the Crunchyroll app. Its videos are
-  protected, so the phone shows the page itself over the window instead of a copy, and your hand is behind it.
+  protected, so for an episode the phone shows the page itself over the window instead of a copy, and your hand is behind it. It's bent to look
+  flat through the lenses by a part of iOS that Apple doesn't document; if an episode stays black, turn off *Flat Crunchyroll video* on the Speed page.
 - **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
   Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
   look down at the ground and pinch to go back to the map. Street View is flat pictures from one spot, so there's no depth in it, and leaning doesn't move you.

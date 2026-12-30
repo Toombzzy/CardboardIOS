@@ -62,6 +62,8 @@ Shader "CardboardXR/Passthrough"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            // How much to sharpen the camera's image, from 0 to 1, for all of them (StereoRig).
+            half _CameraCrisp;
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
 
@@ -201,7 +203,22 @@ Shader "CardboardXR/Passthrough"
                 sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.125 * x - 0.375 * y, 0).rgb;
                 sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.375 * x - 0.125 * y, 0).rgb;
                 sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.375 * x + 0.125 * y, 0).rgb;
-                return sum * 0.25;
+                half3 image = sum * 0.25;
+                UNITY_BRANCH
+                if (_CameraCrisp <= 0.0)
+                    return image;
+                // What stands out from a little way around it is made to stand out more. Not the least of it, which is the sensor's grain, and
+                // not by more than a little, which would draw lines along edges.
+                half3 around = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 1.4 * x, 0).rgb;
+                around += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 1.4 * x, 0).rgb;
+                around += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 1.4 * y, 0).rgb;
+                around += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 1.4 * y, 0).rgb;
+                half light = dot(image, half3(0.2126, 0.7152, 0.0722));
+                half more = light - dot(around, half3(0.2126, 0.7152, 0.0722)) * 0.25;
+                more *= smoothstep(0.02, 0.09, abs(more) / max(light, 0.02));
+                more = clamp(1.6 * _CameraCrisp * more, -0.3 * light, 0.3 * light);
+                // The same share of each color, so none of them changes.
+                return image * (1.0 + more / max(light, 1e-3));
             }
 
             half4 Frag(Varyings input) : SV_Target

@@ -1,5 +1,6 @@
-// Crunchyroll's own site for the Crunchyroll window (CrunchyrollDemo.cs), in a web view that lies over Unity's view, shaped to the
-// window as each eye sees it. Its videos are protected, so they're never copied: the phone shows the web view itself, once per eye.
+// Crunchyroll's own site for the Crunchyroll window (CrunchyrollDemo.cs). While the user browses, the web view sits unseen under
+// Unity's view, and Unity shows pictures of it on the window, as it does YouTube's site. An episode is protected, so it's never
+// copied: the web view itself then lies over Unity's view, shown once per eye and bent as the lens needs to look flat on the window.
 // For signing in it takes the whole screen instead, to use by touch; what's typed there goes to Crunchyroll and nowhere else.
 // Everything runs on the main thread, as Unity's scripts do.
 
@@ -9,8 +10,20 @@
 extern "C" UIViewController* UnityGetGLViewController();
 
 // The page's view, in points, as in CrunchyrollNative.cs.
-static const CGFloat k_PageWidth = 1120;
-static const CGFloat k_PageHeight = 630;
+static const CGFloat k_PageWidth = 1136;
+static const CGFloat k_PageHeight = 600;
+// Its picture while the user browses, in pixels, as in CrunchyrollNative.cs, and the time between pictures, in seconds: for a
+// while after something happens there, and otherwise.
+static const int k_PictureWidth = 1424;
+static const int k_PictureHeight = 752;
+static const NSTimeInterval k_BusyInterval = 0.1;
+static const NSTimeInterval k_IdleInterval = 1.5;
+static const NSTimeInterval k_BusySeconds = 2;
+// The grid that bends it, as in SheetMesh.cs: points across and down for each eye, and numbers for each point.
+static const int k_MeshAcross = 15;
+static const int k_MeshDown = 9;
+static const int k_MeshNumbers = 4;
+static const int k_MeshPoints = 2 * k_MeshDown * k_MeshAcross;
 static const CGFloat k_DotSize = 14;
 // Unity's picture reaches the screen about this many frames after it's asked for, where a view moves at once: the page waits as
 // long, to stay on its window as the head turns.
@@ -24,7 +37,54 @@ struct CardboardXRSheet
     int corners;
     CGPoint shape[8];
     CGPoint dot;
+    // Bent by the grid, rather than by its corners.
+    BOOL bent;
+    float points[k_MeshPoints * k_MeshNumbers];
+    int rows[2 * k_MeshDown];
 };
+
+// Core Animation's own way to bend a layer and all that's in it, live. It isn't in Apple's documents, so it's looked for by name and the
+// page is pinned by its corners if it isn't there.
+struct CardboardXRMeshPoint { CGFloat x, y, z; };
+struct CardboardXRMeshVertex { CGPoint from; CardboardXRMeshPoint to; };
+struct CardboardXRMeshFace { unsigned int corners[4]; float w[4]; };
+
+@interface NSObject (CardboardXRMesh)
++ (id)meshTransformWithVertexCount:(NSUInteger)vertexCount vertices:(const CardboardXRMeshVertex*)vertices faceCount:(NSUInteger)faceCount
+    faces:(const CardboardXRMeshFace*)faces depthNormalization:(NSString*)depthNormalization;
+- (void)setSubdivisionSteps:(int)steps;
+- (void)setMeshTransform:(id)transform;
+@end
+
+static Class MeshClass()
+{
+    static Class found = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class mesh = NSClassFromString(@"CAMutableMeshTransform");
+        if ([mesh respondsToSelector:@selector(meshTransformWithVertexCount:vertices:faceCount:faces:depthNormalization:)] &&
+            [mesh instancesRespondToSelector:@selector(setSubdivisionSteps:)] && [CALayer instancesRespondToSelector:@selector(setMeshTransform:)])
+            found = mesh;
+    });
+    return found;
+}
+
+// 32-bit RGBA, top row first. Any thread.
+static NSMutableData* CrunchyrollPixels(CGImageRef image)
+{
+    if (image == nullptr)
+        return nil;
+    NSMutableData* pixels = [NSMutableData dataWithLength:(NSUInteger)k_PictureWidth * k_PictureHeight * 4];
+    CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, k_PictureWidth, k_PictureHeight, 8, k_PictureWidth * 4,
+        colors, (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colors);
+    if (context == nullptr)
+        return nil;
+    CGContextDrawImage(context, CGRectMake(0, 0, k_PictureWidth, k_PictureHeight), image);
+    CGContextRelease(context);
+    return pixels;
+}
 
 static NSString* s_CrunchyrollNote = nil;
 static NSString* s_CrunchyrollProblem = nil;
@@ -67,6 +127,15 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
     UIView* _bar;
     CardboardXRSheet _waiting[k_FramesLate + 1];
     int _waitingCount;
+    // Whether it lies over Unity's view, and what it last showed there.
+    BOOL _over;
+    CardboardXRSheet _shown;
+    NSMutableData* _picture;
+    BOOL _pictureNew;
+    BOOL _takingPicture;
+    BOOL _asleep;
+    NSTimeInterval _pictureAt;
+    NSTimeInterval _busyUntil;
 }
 
 - (void)prepare:(NSString*)script
@@ -108,17 +177,107 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
     _dot.layer.borderColor = [UIColor colorWithWhite:0 alpha:0.5].CGColor;
     _mask = [CAShapeLayer layer];
     [_stage addSubview:_sheet];
-    [self putBack];
     [unity addSubview:_stage];
+    [self putBack];
+    if (MeshClass() == nil)
+        s_CrunchyrollNote = @"This iOS can't bend the page: episodes are pinned by the window's corners";
 }
 
+// The web view in its place: over Unity's view for an episode, and unseen under it otherwise, where it costs the phone nothing to show.
 - (void)putBack
 {
     [_web removeFromSuperview];
+    [self straighten];
     _web.transform = CGAffineTransformIdentity;
     _web.frame = CGRectMake(0, 0, k_PageWidth, k_PageHeight);
-    [_sheet addSubview:_web];
-    [_sheet addSubview:_dot];
+    if (_over)
+    {
+        [_sheet addSubview:_web];
+        [_sheet addSubview:_dot];
+        return;
+    }
+    UIView* unity = UnityGetGLViewController().view;
+    UIView* host = unity.window != nil ? (UIView*)unity.window : unity.superview;
+    [host insertSubview:_web atIndex:0];
+}
+
+// As it was before it was bent (showBent).
+- (void)straighten
+{
+    if (_shown.bent)
+    {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        [(NSObject*)_sheet.layer setMeshTransform:nil];
+        _sheet.layer.bounds = CGRectMake(0, 0, k_PageWidth, k_PageHeight);
+        _web.transform = CGAffineTransformIdentity;
+        _web.frame = CGRectMake(0, 0, k_PageWidth, k_PageHeight);
+        _dot.transform = CGAffineTransformIdentity;
+        [CATransaction commit];
+    }
+    memset(&_shown, 0, sizeof(_shown));
+}
+
+- (void)setOver:(BOOL)over
+{
+    if (over == _over)
+        return;
+    _over = over;
+    _waitingCount = 0;
+    _stage.alpha = 0;
+    _pictureNew = NO;
+    [self busy];
+    if (!_byTouch)
+        [self putBack];
+}
+
+// ---------- its picture ----------
+
+- (void)busy
+{
+    _busyUntil = NSProcessInfo.processInfo.systemUptime + k_BusySeconds;
+    _pictureAt = 0;
+}
+
+// Copies the page's latest picture if it's new, and starts the next when it's time.
+- (BOOL)copyPicture:(void*)into capacity:(int)capacity
+{
+    if (_web == nil || _over || _byTouch || _asleep)
+        return NO;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (!_takingPicture && now - _pictureAt >= (now < _busyUntil || _web.isLoading ? k_BusyInterval : k_IdleInterval))
+        [self takePicture];
+    if (!_pictureNew || capacity < (int)_picture.length)
+        return NO;
+    memcpy(into, _picture.bytes, _picture.length);
+    _pictureNew = NO;
+    return YES;
+}
+
+- (void)takePicture
+{
+    _takingPicture = YES;
+    _pictureAt = NSProcessInfo.processInfo.systemUptime;
+    WKSnapshotConfiguration* configuration = [[WKSnapshotConfiguration alloc] init];
+    configuration.afterScreenUpdates = NO;
+    configuration.snapshotWidth = @(k_PictureWidth / UIScreen.mainScreen.scale);
+    __weak CardboardXRCrunchyroll* weakSelf = self;
+    [_web takeSnapshotWithConfiguration:configuration completionHandler:^(UIImage* image, NSError* error) {
+        // Unpacked away from the main thread, which draws the room.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSMutableData* pixels = CrunchyrollPixels(image.CGImage);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                CardboardXRCrunchyroll* me = weakSelf;
+                if (me == nil)
+                    return;
+                me->_takingPicture = NO;
+                if (pixels == nil || me->_over)
+                    return;
+                me->_picture = pixels;
+                me->_pictureNew = YES;
+            });
+        });
+    }];
 }
 
 - (void)shutdown
@@ -139,6 +298,9 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
 // While the app rests.
 - (void)sleep:(BOOL)on
 {
+    _asleep = on;
+    if (!on)
+        [self busy];
     [_web setAllMediaPlaybackSuspended:on completionHandler:nil];
 }
 
@@ -165,7 +327,7 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
 
 - (void)place:(const float*)maps eyes:(int)eyes shape:(const float*)shape corners:(int)corners dot:(CGPoint)dot
 {
-    if (_byTouch)
+    if (_byTouch || !_over)
         return;
     CardboardXRSheet sheet = {};
     // Nothing of it is in view.
@@ -178,6 +340,24 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
     for (int i = 0; i < sheet.corners; i++)
         sheet.shape[i] = CGPointMake(shape[i * 2] * k_PageWidth, shape[i * 2 + 1] * k_PageHeight);
     sheet.dot = dot;
+    [self queue:sheet];
+}
+
+- (void)bend:(const float*)points rows:(const int*)rows dot:(CGPoint)dot
+{
+    if (_byTouch || !_over)
+        return;
+    CardboardXRSheet sheet = {};
+    sheet.eyes = 1;
+    sheet.bent = YES;
+    memcpy(sheet.points, points, sizeof(sheet.points));
+    memcpy(sheet.rows, rows, sizeof(sheet.rows));
+    sheet.dot = dot;
+    [self queue:sheet];
+}
+
+- (void)queue:(const CardboardXRSheet&)sheet
+{
     if (sheet.eyes == 0)
     {
         _waitingCount = 0;
@@ -193,8 +373,105 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
     _waitingCount--;
 }
 
+// Whether it would look the same as what's shown: with the head still the phone then has nothing to do. Less than a third of a pixel.
+- (BOOL)isShown:(const CardboardXRSheet&)sheet
+{
+    if (sheet.eyes != _shown.eyes || sheet.bent != _shown.bent || !sheet.bent || memcmp(sheet.rows, _shown.rows, sizeof(sheet.rows)) != 0)
+        return NO;
+    if (fabs(sheet.dot.x - _shown.dot.x) > 0.001 || fabs(sheet.dot.y - _shown.dot.y) > 0.001)
+        return NO;
+    for (int i = 0; i < k_MeshPoints * k_MeshNumbers; i++)
+        if (sheet.rows[i / (k_MeshAcross * k_MeshNumbers)] != 0 && fabsf(sheet.points[i] - _shown.points[i]) > 0.0001f)
+            return NO;
+    return YES;
+}
+
+// The grid as Core Animation takes it, or nil if nothing of it shows. The sheet's own size is the screen's width and the page's shape. Every
+// piece has a real size: one without any can hang the phone.
+static id MeshFrom(const CardboardXRSheet& sheet, CGSize screen, CGSize size)
+{
+    static CardboardXRMeshVertex vertices[k_MeshPoints];
+    static CardboardXRMeshFace faces[k_MeshPoints];
+    for (int i = 0; i < k_MeshPoints; i++)
+    {
+        const float* p = sheet.points + i * k_MeshNumbers;
+        vertices[i].from = CGPointMake(p[0], p[1]);
+        vertices[i].to = { p[2] * screen.width / size.width, p[3] * screen.height / size.height, 0 };
+    }
+    int count = 0;
+    for (int row = 0; row < 2 * k_MeshDown; row++)
+    {
+        if (row % k_MeshDown == k_MeshDown - 1 || sheet.rows[row] == 0 || sheet.rows[row + 1] == 0)
+            continue;
+        for (int column = 0; column < k_MeshAcross - 1; column++)
+        {
+            const unsigned int a = row * k_MeshAcross + column, b = a + 1, d = a + k_MeshAcross, c = d + 1;
+            // Twice the area of each half, in points.
+            #define HALF(i, j, k) (((vertices[j].to.x - vertices[i].to.x) * (vertices[k].to.y - vertices[i].to.y) - \
+                (vertices[k].to.x - vertices[i].to.x) * (vertices[j].to.y - vertices[i].to.y)) * size.width * size.height)
+            // Written so that something that isn't a number fails too.
+            const BOOL real = HALF(a, b, c) > 1 && HALF(a, c, d) > 1 && HALF(a, b, d) > 1 && HALF(b, c, d) > 1;
+            #undef HALF
+            if (!real)
+                continue;
+            CardboardXRMeshFace face = {};
+            face.corners[0] = a;
+            face.corners[1] = b;
+            face.corners[2] = c;
+            face.corners[3] = d;
+            faces[count++] = face;
+        }
+    }
+    if (count == 0)
+        return nil;
+    id mesh = [MeshClass() meshTransformWithVertexCount:k_MeshPoints vertices:vertices faceCount:count faces:faces depthNormalization:@"none"];
+    // As it is, with no rounding between the points.
+    [mesh setSubdivisionSteps:0];
+    return mesh;
+}
+
+- (void)showBent:(const CardboardXRSheet&)sheet
+{
+    if ([self isShown:sheet])
+        return;
+    const CGSize screen = _stage.bounds.size;
+    const CGSize size = CGSizeMake(screen.width, screen.width * k_PageHeight / k_PageWidth);
+    id mesh = MeshFrom(sheet, screen, size);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _stage.alpha = mesh == nil ? 0 : 1;
+    if (mesh != nil)
+    {
+        // Both eyes are in the grid.
+        CAReplicatorLayer* twice = (CAReplicatorLayer*)_stage.layer;
+        twice.instanceCount = 1;
+        twice.instanceTransform = CATransform3DIdentity;
+        _sheet.layer.mask = nil;
+        _sheet.layer.transform = CATransform3DIdentity;
+        _sheet.layer.bounds = CGRectMake(0, 0, size.width, size.height);
+        _sheet.layer.position = CGPointZero;
+        // Drawn no larger than the screen, which is all that can be seen.
+        const CGFloat scale = size.width / k_PageWidth;
+        _web.transform = CGAffineTransformMakeScale(scale, scale);
+        _web.center = CGPointMake(size.width / 2, size.height / 2);
+        _dot.transform = CGAffineTransformMakeScale(scale, scale);
+        _dot.hidden = sheet.dot.x < 0;
+        _dot.center = CGPointMake(sheet.dot.x * size.width, sheet.dot.y * size.height);
+        [(NSObject*)_sheet.layer setMeshTransform:mesh];
+    }
+    [CATransaction commit];
+    _shown = sheet;
+}
+
 - (void)show:(const CardboardXRSheet&)sheet
 {
+    if (sheet.bent)
+    {
+        [self showBent:sheet];
+        return;
+    }
+    [self straighten];
+    _shown = sheet;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _stage.alpha = sheet.eyes > 0 ? 1 : 0;
@@ -244,18 +521,21 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
 - (void)open:(NSString*)address
 {
     NSURL* url = [NSURL URLWithString:address];
+    [self busy];
     if (url != nil)
         [_web loadRequest:[NSURLRequest requestWithURL:url]];
 }
 
 - (void)back
 {
+    [self busy];
     if (_web.canGoBack)
         [_web goBack];
 }
 
 - (void)act:(NSString*)what a:(float)a b:(float)b
 {
+    [self busy];
     [_web evaluateJavaScript:[NSString stringWithFormat:@"window.crDo && crDo('%@', %.4f, %.4f); 0", what, a, b] completionHandler:nil];
 }
 
@@ -270,6 +550,9 @@ static CATransform3D TransformFrom(const float* m, CGSize screen)
     NSString* note = message.body[@"note"];
     if ([note isKindOfClass:[NSString class]])
         s_CrunchyrollNote = note;
+    // Something new came into view, such as a picture that has loaded.
+    if (message.body[@"changed"] != nil)
+        _busyUntil = MAX(_busyUntil, NSProcessInfo.processInfo.systemUptime + 0.5);
     if (message.body[@"typing"] != nil)
         s_CrunchyrollTyping = YES;
 }
@@ -296,7 +579,10 @@ static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)
 - (void)webView:(WKWebView*)webView didCommitNavigation:(WKNavigation*)navigation
 {
     memset(s_CrunchyrollStatus, 0, sizeof(s_CrunchyrollStatus));
+    [self busy];
 }
+
+- (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation { [self busy]; }
 
 - (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error
 {
@@ -383,6 +669,7 @@ static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)
     [self.view endEditing:YES];
     [_bar removeFromSuperview];
     _bar = nil;
+    [self busy];
     [self putBack];
     [self willMoveToParentViewController:nil];
     [self.view removeFromSuperview];
@@ -436,6 +723,14 @@ extern "C" void CardboardXR_CrunchyrollPlace(const float* maps, int eyes, const 
 {
     [s_Crunchyroll place:maps eyes:eyes shape:shape corners:corners dot:CGPointMake(dotX, dotY)];
 }
+
+extern "C" int CardboardXR_CrunchyrollCanBend() { return MeshClass() != nil ? 1 : 0; }
+extern "C" void CardboardXR_CrunchyrollBend(const float* points, const int* rows, float dotX, float dotY)
+{
+    [s_Crunchyroll bend:points rows:rows dot:CGPointMake(dotX, dotY)];
+}
+extern "C" void CardboardXR_CrunchyrollOver(int on) { [s_Crunchyroll setOver:on != 0]; }
+extern "C" int CardboardXR_CrunchyrollPicture(void* into, int capacity) { return [s_Crunchyroll copyPicture:into capacity:capacity] ? 1 : 0; }
 
 extern "C" void CardboardXR_CrunchyrollDo(const char* what, float a, float b) { [s_Crunchyroll act:CrunchyrollText(what) a:a b:b]; }
 extern "C" void CardboardXR_CrunchyrollOpen(const char* address) { [s_Crunchyroll open:CrunchyrollText(address)]; }

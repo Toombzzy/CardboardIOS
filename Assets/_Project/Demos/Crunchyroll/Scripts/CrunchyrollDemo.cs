@@ -9,15 +9,16 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Demos.Crunchyroll
 {
-    // Crunchyroll's own site in a window, with the user's own account. Its videos are protected: only the phone itself may show
-    // them, and a copy of the picture, as the YouTube window shows, would be black. So the web view itself lies over Unity's picture,
-    // shaped to the window for each eye (SheetPlace, CardboardXRCrunchyroll.mm), and what's in front of it, such as the hand, is behind it.
+    // Crunchyroll's own site in a window, with the user's own account. While browsing, the window shows pictures of the site, as YouTube's
+    // does. Its videos are protected: only the phone itself may show them, and a picture of one would be black. So for an episode the
+    // web view itself lies over Unity's picture, bent for each eye to look flat on the window (SheetMesh, CardboardXRCrunchyroll.mm), and
+    // what's in front of it, such as the hand, is behind it.
     // Looking and pinching presses, pinching and moving up or down scrolls, and signing in is by touch, on Crunchyroll's own page.
     // iOS only. Logs [Crunchyroll].
     public class CrunchyrollDemo : Demo, IPinchHandler, IControllerHandler
     {
         public const string k_Home = "https://www.crunchyroll.com/";
-        // In dp. The site keeps its web view's shape, and is as high as the window.
+        // In dp. The web view has the window's shape, so the site fills it.
         const float k_PageHeight = WorldUi.k_InnerHeight;
         const float k_PageWidth = k_PageHeight * CrunchyrollNative.k_Width / CrunchyrollNative.k_Height;
         const float k_HintHeight = 28f;
@@ -53,6 +54,16 @@ namespace CardboardXR.Demos.Crunchyroll
         readonly float[] m_BothMaps = new float[18];
         readonly float[] m_Shape = new float[16];
         bool m_Placed;
+        readonly SheetMesh m_Mesh = new();
+        SheetMesh.Seen m_Seen;
+        // Whether an episode is open, for which the page itself is shown, and since when none has been.
+        bool m_Over;
+        float m_NoneSince = float.NegativeInfinity;
+        const float k_LeaveSeconds = 0.6f;
+        RawImage m_Image;
+        Texture2D m_Texture;
+        byte[] m_Pixels;
+        TMP_Text m_Words;
 
         public override AppView View => m_ByTouch ? AppView.Alone : AppView.Window;
 
@@ -89,12 +100,18 @@ namespace CardboardXR.Demos.Crunchyroll
         {
             Application.onBeforeRender -= Place;
             CrunchyrollNative.Shutdown();
+            m_Over = m_Placed = false;
             if (m_ByTouch)
                 Uncover();
             m_ByTouch = false;
         }
 
-        void OnDestroy() => Application.onBeforeRender -= Place;
+        void OnDestroy()
+        {
+            Application.onBeforeRender -= Place;
+            if (m_Texture != null)
+                Destroy(m_Texture);
+        }
 
         void Update()
         {
@@ -117,14 +134,58 @@ namespace CardboardXR.Demos.Crunchyroll
             if (CrunchyrollNative.TakeTyping())
                 m_Hint.text = "To search, press Search. To type anything else, such as a password, press By touch";
             UpdatePlayer();
+            UpdatePicture();
             if (m_Pressed && m_Core.HandRig.IsPinching && m_Core.HandTracker.IsTracking)
                 Move(m_Core.HandTracker.PinchPoint);
+        }
+
+        // The site's latest picture, while no episode is open.
+        void UpdatePicture()
+        {
+            if (m_Over || !m_Page.gameObject.activeInHierarchy)
+                return;
+            m_Pixels ??= new byte[CrunchyrollNative.k_PictureWidth * CrunchyrollNative.k_PictureHeight * 4];
+            if (!CrunchyrollNative.Picture(m_Pixels))
+                return;
+            if (m_Texture == null)
+            {
+                m_Texture = new Texture2D(CrunchyrollNative.k_PictureWidth, CrunchyrollNative.k_PictureHeight, TextureFormat.RGBA32, false)
+                {
+                    name = "Crunchyroll Site",
+                    wrapMode = TextureWrapMode.Clamp,
+                };
+                m_Image.texture = m_Texture;
+                // Its top row comes first, where Unity's textures start at the bottom.
+                m_Image.uvRect = new Rect(0f, 1f, 1f, -1f);
+            }
+            m_Texture.LoadRawTextureData(m_Pixels);
+            m_Texture.Apply(false);
+            m_Image.color = Color.white;
+            m_Words.enabled = false;
+        }
+
+        // The page itself for an episode, or pictures of it. A player that's changing over isn't gone yet.
+        void ShowPage(bool episode)
+        {
+            if (episode)
+                m_NoneSince = float.PositiveInfinity;
+            else if (float.IsPositiveInfinity(m_NoneSince))
+                m_NoneSince = Time.unscaledTime;
+            var over = episode || m_Over && Time.unscaledTime - m_NoneSince < k_LeaveSeconds;
+            if (over == m_Over)
+                return;
+            m_Over = over;
+            CrunchyrollNative.Over(over);
+            // Under an episode the window is black, as a screen is, rather than the page as it was.
+            m_Image.color = Color.black;
+            Debug.Log($"[Crunchyroll] {(over ? "An episode: the page itself" : "Browsing: pictures of the page")}");
         }
 
         void UpdatePlayer()
         {
             CrunchyrollNative.Status(m_Status);
             var playing = m_Status[0] > 0f;
+            ShowPage(playing || m_Status[2] > 0f);
             if (m_PlaysOn.Needs(playing, Time.unscaledTime))
                 CrunchyrollNative.Play();
             Label(m_Play, playing ? "pause" : "play_arrow", playing ? "Pause" : "Play");
@@ -164,12 +225,22 @@ namespace CardboardXR.Demos.Crunchyroll
         [BeforeRenderOrder(150)]
         void Place()
         {
+            if (m_Core != null && m_Over && CrunchyrollNative.CanBend() && VisionSettings.FlatVideo.On)
+            {
+                m_Seen ??= See;
+                if (CanShow() && IsFacing() && m_Mesh.Fill(m_Seen, m_Core.Rig.IsMono ? 1 : 2))
+                {
+                    CrunchyrollNative.Bend(m_Mesh, IsInUse && TryLookedAt(out var looked) ? looked : -Vector2.one);
+                    m_Placed = true;
+                    return;
+                }
+                Hide();
+                return;
+            }
             var eyes = m_Core == null || !CanShow() ? 0 : Map();
             if (eyes == 0)
             {
-                if (m_Placed)
-                    CrunchyrollNative.Place(m_BothMaps, 0, m_Shape, 0, -Vector2.one);
-                m_Placed = false;
+                Hide();
                 return;
             }
             var corners = 0;
@@ -190,16 +261,36 @@ namespace CardboardXR.Demos.Crunchyroll
             m_Placed = true;
         }
 
+        void Hide()
+        {
+            if (m_Placed)
+                CrunchyrollNative.Place(m_BothMaps, 0, m_Shape, 0, -Vector2.one);
+            m_Placed = false;
+        }
+
+        // Where an eye sees a point of the page. The window's corners are the frame's, from IsFacing.
+        bool See(int eye, Vector2 page, out Vector2 at)
+        {
+            var seen = m_Core.Rig.TryToScreen((Eye)eye, m_World[1] + (m_World[2] - m_World[1]) * page.x + (m_World[0] - m_World[1]) * page.y, out var up);
+            at = new Vector2(up.x, 1f - up.y);
+            return seen;
+        }
+
+        bool IsFacing()
+        {
+            // Bottom left, top left, top right, bottom right.
+            m_Page.GetWorldCorners(m_World);
+            return Vector3.Dot(m_Page.forward, m_Page.position - m_Core.Head.position) > 0f;
+        }
+
         // It would cover whatever is in front of the window.
-        bool CanShow() => !m_ByTouch && !m_Search.gameObject.activeSelf && m_Page.gameObject.activeInHierarchy && M3Fade.IsShown(m_Panel.gameObject) &&
+        bool CanShow() => m_Over && !m_ByTouch && !m_Search.gameObject.activeSelf && m_Page.gameObject.activeInHierarchy && M3Fade.IsShown(m_Panel.gameObject) &&
                           m_Core.Rig.enabled && !m_Core.Settings.IsOpen && m_Core.Demos.Shown(gameObject.scene) > 0f;
 
         int Map()
         {
-            // Bottom left, top left, top right, bottom right.
-            m_Page.GetWorldCorners(m_World);
             // Only its front.
-            if (Vector3.Dot(m_Page.forward, m_Page.position - m_Core.Head.position) <= 0f)
+            if (!IsFacing())
                 return 0;
             var eyes = m_Core.Rig.IsMono ? 1 : 2;
             for (var eye = 0; eye < eyes; eye++)
@@ -342,18 +433,19 @@ namespace CardboardXR.Demos.Crunchyroll
         {
             m_Panel = WorldUi.Panel("Crunchyroll Panel", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance);
             M3.Surface("Backing", m_Panel, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight), Color.black, WorldUi.k_Radius);
-            var page = new GameObject("Page", typeof(RectTransform), typeof(Image), typeof(PageArea));
+            var page = new GameObject("Page", typeof(RectTransform), typeof(RawImage), typeof(PageArea));
             m_Page = (RectTransform)page.transform;
             m_Page.SetParent(m_Panel, false);
             m_Page.sizeDelta = new Vector2(k_PageWidth, k_PageHeight);
-            page.GetComponent<Image>().color = Color.black;
+            m_Image = page.GetComponent<RawImage>();
+            m_Image.color = Color.black;
             page.GetComponent<PageArea>().Clicked = () =>
             {
                 if (TryLookedAt(out var at))
                     CrunchyrollNative.Press(at);
             };
-            // Seen while the site itself isn't over it.
-            M3.Text("Words", m_Page, CrunchyrollNative.k_Available ? "Crunchyroll" : "Crunchyroll only works on an iPhone.", M3Theme.Type.TitleMedium,
+            // Seen until the site's first picture.
+            m_Words = M3.Text("Words", m_Page, CrunchyrollNative.k_Available ? "Crunchyroll" : "Crunchyroll only works on an iPhone.", M3Theme.Type.TitleMedium,
                 Vector2.zero, new Vector2(k_PageWidth - 64f, 48f), M3Theme.OnSurfaceVariant);
 
             m_Search = WorldUi.CreateGroup("Search", m_Panel);

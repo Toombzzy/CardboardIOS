@@ -32,9 +32,31 @@ function scroll(share) {
     if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollBy(by); return; }
   scrollBy(by);
 }
+// Whether a video is what the user came for, rather than one that plays by itself to decorate a page of titles.
+const watching = () => window !== top || /\/watch\//.test(location.pathname);
+const wanted = v => watching() || !v.muted;
+// Pages of titles are kept calm, since all they do costs the phone work: nothing plays or moves on its own there, or is blurred. And
+// behind an episode that fills the window nothing is drawn (data-cr-rest).
+const calm = document.createElement("style");
+calm.textContent = "html:not([data-cr-watch]) *,html:not([data-cr-watch]) ::before,html:not([data-cr-watch]) ::after{animation-iteration-count:1!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}[data-cr-rest]{visibility:hidden!important;animation:none!important}";
+function keepCalm() {
+  if (document.head && !calm.isConnected) document.head.append(calm);
+  document.documentElement?.toggleAttribute("data-cr-watch", watching());
+}
+document.addEventListener("DOMContentLoaded", keepCalm);
+document.addEventListener("play", e => { if (e.target?.tagName === "VIDEO" && !wanted(e.target)) e.target.pause(); }, true);
+// The app takes pictures of the page less often while nothing changes there: a picture of a title that has loaded is a change.
+let saidAt = 0;
+document.addEventListener("load", e => { const now = performance.now(); if (e.target?.tagName === "IMG" && now - saidAt > 250) { saidAt = now; tell({ changed: 1 }); } }, true);
 // The player over all of the page, or back where it was.
 let filled = null;
+function rest(e) {
+  for (const old of document.querySelectorAll("[data-cr-rest]")) old.removeAttribute("data-cr-rest");
+  for (; e && e.parentElement && e !== document.body; e = e.parentElement)
+    for (const other of e.parentElement.children) if (other !== e && !/^(SCRIPT|STYLE|LINK)$/.test(other.tagName)) other.setAttribute("data-cr-rest", "");
+}
 function fill(on) {
+  rest(null);
   if (filled) { filled.e.style.cssText = filled.css; document.documentElement.style.overflow = filled.over; filled = null; }
   if (!on) return;
   const v = video();
@@ -45,6 +67,7 @@ function fill(on) {
   filled = { e, css: e.style.cssText, over: document.documentElement.style.overflow };
   e.style.cssText += ";position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;z-index:2147483646!important;background:#000!important";
   document.documentElement.style.overflow = "hidden";
+  rest(e);
 }
 function act([what, a, b]) {
   if (what === "press") { press(a, b); return; }
@@ -62,8 +85,9 @@ addEventListener("message", e => { if (window !== top && e.source === parent && 
 // What the video does, and for the log why it doesn't.
 let last = "", asked = false;
 setInterval(() => {
+  keepCalm();
   const v = video();
-  if (!v) { if (last) { last = ""; tell({ status: [0, 0, 0] }); } return; }
+  if (!v || !wanted(v)) { if (last) { last = ""; tell({ status: [0, 0, 0] }); } return; }
   const now = [v.paused ? 0 : 1, Math.floor(v.currentTime), isFinite(v.duration) ? Math.floor(v.duration) : 0];
   if (now.join() !== last) { last = now.join(); tell({ status: now }); }
   if (asked) return;

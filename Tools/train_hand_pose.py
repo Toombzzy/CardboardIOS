@@ -19,12 +19,12 @@ OF = {"palm": 1, "stop": 1, "stop_inverted": 1, "ok": 2, "grip": 3, "like": 4, "
 # Two hands held flat together: each is an open palm, but isn't called one.
 SKIP = {"holy", "timeout", "hand_heart", "hand_heart2"}
 PALM = [0, 5, 9, 13, 17]
-SIZES = [42, 64, 32, 5]
-SECONDS = 90
+SIZES = [42, 96, 48, 5]
+SECONDS = 150
 # How many made-up hands, and how many of them go with each step's photos.
 OWN = 400_000
-OWN_SHARE = 640
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Assets/_Project/Scripts/Hands/HandPoseWeights.cs")
+OWN_SHARE = 768
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Assets/_Project/Scripts/Hands/Gestures/HandPoseWeights.cs")
 
 
 def read(job):

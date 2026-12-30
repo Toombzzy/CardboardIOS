@@ -807,12 +807,20 @@ function look(now) {
 
 // ---------- the video in the app's window ----------
 // The size of the app's pictures (CardboardXRYouTube.mm); the video keeps its own shape in it. One at a time: the next is only made
-// once the app has taken the last, so a busy phone gets fewer of them rather than late ones.
-const SHOT = { width: 960, height: 540, quality: .82, apart: 28 };
+// once the app has taken the last, so a busy phone gets fewer of them rather than late ones. If they take too long to make they're
+// smaller from then on; the app draws any size as large.
+const SHOT = { width: 1280, height: 720, quality: .85, apart: 28, slow: 15 };
+// What the player may choose from by itself, as the connection allows: it's asked for the best once for each video.
+let bestFor = "";
+function askBest() {
+  if (!about?.id || bestFor === about.id || !hasFrame) return;
+  bestFor = about.id;
+  try { document.getElementById("movie_player")?.setPlaybackQualityRange?.("medium", "hd1080"); } catch {}
+}
 let shot = null, sending = false, shotAt = 0, shotWords = "", windowed = false, shots = 0, shotsSince = 0, shotMs = 0;
 function picture(f) {
   const now = performance.now();
-  windowed = true; look(now);
+  windowed = true; look(now); askBest();
   if (!f.video) { hasFrame = false; return; }
   if (sending || now - shotAt < SHOT.apart || !video || video.readyState < 2 || !video.videoWidth) return;
   const fresh = !hasFrame || spoken !== shotWords || (video.requestVideoFrameCallback ? newFrame : video.currentTime !== lastTime);
@@ -823,11 +831,16 @@ function picture(f) {
   const w = video.videoWidth * a, h = video.videoHeight * a;
   g.fillStyle = "#000"; g.fillRect(0, 0, SHOT.width, SHOT.height);
   g.drawImage(video, (SHOT.width - w) / 2, (SHOT.height - h) / 2, w, h);
-  if (spoken) { g.save(); g.translate(SHOT.width / 2 - 360, SHOT.height - 124); g.scale(.6, .6); drawWords(g, spoken); g.restore(); }
+  const size = SHOT.width / 960;
+  if (spoken) { g.save(); g.translate(SHOT.width / 2 - 360 * size, SHOT.height - 124 * size); g.scale(.6 * size, .6 * size); drawWords(g, spoken); g.restore(); }
   const jpeg = shot.toDataURL("image/jpeg", SHOT.quality);
   sending = true; shotMs += performance.now() - now;
   if (!shots) shotsSince = now;
-  if (++shots === 300) { tell({ kind: "note", text: `Pictures for the window: ${(300000 / (now - shotsSince)).toFixed(0)} a second, ${(shotMs / 300).toFixed(1)} ms each to make` }); shots = 0; shotMs = 0; }
+  if (++shots === 90 && SHOT.width > 960 && shotMs / shots > SHOT.slow) {
+    tell({ kind: "note", text: `Pictures of ${SHOT.width} x ${SHOT.height} took ${(shotMs / shots).toFixed(1)} ms each: smaller ones from here on` });
+    SHOT.width = 960; SHOT.height = 540; shot = null;
+  }
+  if (shots === 300) { tell({ kind: "note", text: `Pictures for the window, ${SHOT.width} x ${SHOT.height} of a ${video.videoWidth} x ${video.videoHeight} video: ${(300000 / (now - shotsSince)).toFixed(0)} a second, ${(shotMs / 300).toFixed(1)} ms each to make` }); shots = 0; shotMs = 0; }
   if (!told) { told = true; tell({ kind: "drawing" }); }
   window.webkit.messageHandlers.vrPicture.postMessage(jpeg.slice(jpeg.indexOf(",") + 1)).catch(() => {}).then(() => { sending = false; });
 }

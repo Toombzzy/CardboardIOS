@@ -5,6 +5,9 @@ In cm: the wrist at 0, the fingers along y, the palm facing z and the thumb on t
 import numpy as np
 
 KNUCKLES = np.array([[2.6, 9.0, 0], [0.4, 9.3, 0], [-1.6, 8.7, 0], [-3.4, 7.7, 0]])
+# How far apart the fingertips of an almost-pinch are, in cm, and how many of the hands are held out level.
+GAP = (3, 5.5)
+LEVEL = 0.6
 BONES = np.array([[4.4, 2.6, 2.1], [4.9, 3.0, 2.3], [4.5, 2.8, 2.3], [3.5, 2.1, 2.0]])
 
 
@@ -28,7 +31,8 @@ def fingers(curl, spread, rng):
 
 
 def make(n, kind, rng):
-    """n hands: thumb, fist, palm, openpinch, closedpinch, point, partial (a thumb out with a finger or more out too)."""
+    """n hands: thumb, fist, palm, openpinch, closedpinch, almostpinch (the fingertips near each other, but
+    apart), point, partial (a thumb out with a finger or more out too)."""
     curl = np.clip(rng.normal(0.05, 0.08, (n, 4)), 0, 0.3)
     if kind in ("thumb", "fist"):
         curl = np.clip(rng.normal(0.95, 0.1, (n, 1)) + rng.normal(0, 0.06, (n, 4)), 0.72, 1.15)
@@ -38,6 +42,8 @@ def make(n, kind, rng):
         curl = np.where(out, curl, rng.normal(0.95, 0.1, (n, 4)))
     elif kind == "relaxed":
         curl = np.clip(rng.uniform(0.35, 0.65, (n, 1)) + rng.normal(0, 0.08, (n, 4)), 0, 0.7)
+    elif kind == "almostpinch":
+        curl[:, 1:] = rng.uniform(0, 0.9, (n, 1)) + rng.normal(0, 0.08, (n, 3))
     elif kind == "closedpinch":
         curl[:, 1:] = rng.uniform(0.5, 1, (n, 1)) + rng.normal(0, 0.06, (n, 3))
     if "pinch" in kind:
@@ -56,6 +62,8 @@ def make(n, kind, rng):
     else:
         if "pinch" in kind:
             tip = f[:, 0, 3] + rng.normal(0, 0.4, (n, 3)) + [0.2, -0.5, 0.3]
+            if kind == "almostpinch":
+                tip += unit(rng.normal(size=(n, 3)) + [0.4, -0.8, 0]) * rng.uniform(*GAP, (n, 1))
         elif kind in ("fist", "point"):
             # Over the curled fingers, or along their side.
             over = rng.random((n, 1))
@@ -78,10 +86,14 @@ def make(n, kind, rng):
 
 
 def seen(hand, rng):
-    """The image of hands held 22 to 65 cm from their owner's eyes. The arm comes from the owner, so the fingers never point back at them."""
+    """The image of hands held 22 to 65 cm from their owner's eyes. The arm comes from the owner, so the fingers never point back at them.
+
+    Most are held out level, which the owner sees along the arm: the fingers hide behind the hand there, and it was known the least."""
     n = len(hand)
     away = unit(rng.normal(size=(n * 3 + 50, 3)))
     away = away[away[:, 1] < 0.3][:n]
+    along = unit(np.stack([rng.uniform(-0.45, 0.8, n), np.full(n, -0.85), rng.uniform(-0.75, 0.75, n)], 1))
+    away = np.where(rng.random((n, 1)) < LEVEL, along, away)
     span = np.linalg.norm(hand[:, 5] - hand[:, 17], axis=1)
     hand = hand - hand[:, [0, 5, 17]].mean(1, keepdims=True)
     side = unit(np.cross(away, rng.normal(size=(n, 3))))
@@ -95,8 +107,8 @@ def seen(hand, rng):
 
 
 # Each kind, the pose it is, and how much of the hands. None are "relaxed" as a palm: that's halfway to one.
-KINDS = {"thumb": (4, 0.26), "fist": (0, 0.15), "partial": (0, 0.15), "point": (0, 0.08), "relaxed": (0, 0.08), "palm": (1, 0.14),
-         "openpinch": (2, 0.07), "closedpinch": (3, 0.07)}
+KINDS = {"thumb": (4, 0.24), "fist": (0, 0.13), "partial": (0, 0.13), "point": (0, 0.08), "relaxed": (0, 0.1), "almostpinch": (0, 0.06),
+         "palm": (1, 0.1), "openpinch": (2, 0.1), "closedpinch": (3, 0.1)}
 
 
 def hands(n, rng):

@@ -3,6 +3,12 @@
 (() => {
 "use strict";
 if (window.ytvrTap) return;
+// The lists of videos are kept calm: no previews that play by themselves, and nothing that goes on moving. It all costs the phone work.
+document.addEventListener("play", e => { if (e.target?.tagName === "VIDEO" && !/^\/(watch|shorts)/.test(location.pathname)) e.target.pause(); }, true);
+const calm = document.createElement("style");
+calm.textContent = "*,::before,::after{animation-iteration-count:1!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}";
+const keepCalm = () => { if (document.head && !calm.isConnected) document.head.append(calm); };
+keepCalm(); document.addEventListener("DOMContentLoaded", keepCalm);
 const field = e => e?.closest?.("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]") ?? null;
 // Presses what's at a point, given as shares of the page's view from its top left. Says "type" for a text field.
 window.ytvrTap = (across, down) => {

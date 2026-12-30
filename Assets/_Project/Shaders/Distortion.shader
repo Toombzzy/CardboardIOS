@@ -8,6 +8,7 @@ Shader "CardboardXR/Distortion"
         // The user's picture settings: brightness, contrast, color and warmth (-1 to 1).
         _Grade ("Grade", Vector) = (1, 1, 1, 0)
         _EdgeFade ("Edge Fade", Range(0, 1)) = 0
+        _Crisp ("Crispness", Range(0, 1)) = 0
     }
 
     SubShader
@@ -41,6 +42,7 @@ Shader "CardboardXR/Distortion"
                 float4 _MainTex_ST;
                 half4 _Grade;
                 half _EdgeFade;
+                half _Crisp;
             CBUFFER_END
 
             // Middle gray, which contrast turns about, in the linear colors this is given.
@@ -69,9 +71,24 @@ Shader "CardboardXR/Distortion"
                 return output;
             }
 
+            // Sharpened by how much a pixel of the screen differs from the four around it, and less where the contrast is high already, which so
+            // gets no bright or dark lines along its edges. As AMD's contrast adaptive sharpening does.
+            half3 Crisp(half3 middle, float2 uv)
+            {
+                float2 x = ddx(uv), y = ddy(uv);
+                half3 a = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv - x, 0).rgb, b = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + x, 0).rgb;
+                half3 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv - y, 0).rgb, d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + y, 0).rgb;
+                half3 least = min(middle, min(min(a, b), min(c, d))), most = max(middle, max(max(a, b), max(c, d)));
+                half3 weight = -0.2 * _Crisp * sqrt(saturate(min(least, 1.0 - most) / max(most, 1e-3)));
+                return saturate((middle + weight * (a + b + c + d)) / (1.0 + 4.0 * weight));
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 half4 color = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
+                UNITY_BRANCH
+                if (_Crisp > 0.0)
+                    color.rgb = Crisp(color.rgb, input.uv);
                 half3 rgb = color.rgb * _Grade.x;
                 rgb *= half3(1.0 + 0.25 * _Grade.w, 1.0, 1.0 - 0.25 * _Grade.w);
                 rgb = (rgb - k_MiddleGray) * _Grade.y + k_MiddleGray;

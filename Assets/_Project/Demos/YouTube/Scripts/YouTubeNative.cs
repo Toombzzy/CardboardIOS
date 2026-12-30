@@ -80,8 +80,8 @@ namespace CardboardXR.Demos.YouTube
         public const int k_PictureWidth = 1280;
         public const int k_PictureHeight = 742;
         // The video's, in the window.
-        public const int k_VideoWidth = 960;
-        public const int k_VideoHeight = 540;
+        public const int k_VideoWidth = 1280;
+        public const int k_VideoHeight = 720;
 
 #if UNITY_IOS && !UNITY_EDITOR
         public const bool k_Available = true;
