@@ -96,7 +96,8 @@ namespace CardboardXR.Demos.YouTube
         public static void Seek(float share) => CardboardXR_YouTubeSeek(share);
         // Whether it plays, how far it is, how long it is and how it's laid out.
         public static void Status(float[] into) => CardboardXR_YouTubeStatus(into);
-        public static bool VideoPicture(byte[] pixels) => CardboardXR_YouTubeVideoPicture(pixels, pixels.Length) != 0;
+        // 0 without a new one, 1 for one lying down, and 2 for an upright one, whose width and height are the other way around.
+        public static int VideoPicture(byte[] pixels) => CardboardXR_YouTubeVideoPicture(pixels, pixels.Length);
         public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
         public static int State() => CardboardXR_YouTubeState();
         public static void Hand(float[] fingers, bool pinching) => CardboardXR_YouTubeHand(fingers, pinching ? 1 : 0);
@@ -177,7 +178,7 @@ namespace CardboardXR.Demos.YouTube
         public static void Close() { }
         public static void Seek(float share) { }
         public static void Status(float[] into) { }
-        public static bool VideoPicture(byte[] pixels) => false;
+        public static int VideoPicture(byte[] pixels) => 0;
         public static void Browse(string settings) { }
         public static int State() => 0;
         public static void Hand(float[] fingers, bool pinching) { }

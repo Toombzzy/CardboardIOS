@@ -121,7 +121,8 @@ namespace CardboardXR.Demos
             Destroy(picture);
         }
 
-        void Say(string words)
+        // Words that show for a moment. The recorder's too (ViewRecorder).
+        public void Say(string words)
         {
             Message = words;
             Messages++;

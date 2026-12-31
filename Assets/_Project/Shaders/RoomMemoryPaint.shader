@@ -4,7 +4,6 @@
 //   With the image's depth (_HandStep over 0), a hand is left out: whatever is within reach and well in front of what's around
 // it. What was seen behind it before stays. With _Around on, only such places are painted, in the colors around them, for the
 // ones nothing has been seen behind.
-//   A second map takes how near each place was, by which the passthrough screen tells a near thing remembered from the room behind it.
 Shader "CardboardXR/RoomMemoryPaint"
 {
     Properties
@@ -46,8 +45,6 @@ Shader "CardboardXR/RoomMemoryPaint"
             float _Around;
             // As near as a hand can be to the camera, about 0.9 m, in one over the depth.
             #define REACH 1.1
-            // What the second map's 1 stands for, in one over the distance: nearer than anything is measured. The same as in Passthrough.
-            #define NEAREST 3.4
 
             struct Varyings
             {
@@ -69,14 +66,7 @@ Shader "CardboardXR/RoomMemoryPaint"
                 return output;
             }
 
-            struct Painted
-            {
-                half4 color : SV_Target0;
-                // One over the distance along the line of sight, which stays the same as the camera turns; 0 where it isn't known.
-                half4 nearness : SV_Target1;
-            };
-
-            Painted Frag(Varyings input)
+            half4 Frag(Varyings input) : SV_Target
             {
                 // Must undo DirectionToUv in RoomMemory.shader.
                 float yaw = (input.uv.x - 0.5) * 2.0 * PI;
@@ -92,21 +82,16 @@ Shader "CardboardXR/RoomMemoryPaint"
                 clip(edge);
                 half weight = smoothstep(0.0, 0.12, edge);
                 half3 color = SAMPLE_TEXTURE2D_LOD(_CameraImage, sampler_CameraImage, imageUv, 0).rgb;
-                float near = 0.0;
                 if (_HandStep > 0.0)
                 {
                     float4 behind = SAMPLE_TEXTURE2D_LOD(_Behind, sampler_LinearClamp, imageUv, 0);
                     float nearness = SAMPLE_TEXTURE2D_LOD(_Small, sampler_PointClamp, imageUv, 0).a;
                     bool isHand = nearness > REACH && nearness - behind.a > _HandStep;
                     clip(isHand == (_Around > 0.5) ? 1.0 : -1.0);
-                    near = _Around > 0.5 ? behind.a : nearness;
                     if (_Around > 0.5)
                         color = behind.rgb;
                 }
-                Painted painted;
-                painted.color = half4(color * weight, weight);
-                painted.nearness = half4(saturate(near * seen.z / NEAREST) * weight, 0.0, 0.0, weight);
-                return painted;
+                return half4(color * weight, weight);
             }
             ENDHLSL
         }

@@ -198,7 +198,8 @@ namespace CardboardXR.Stereo
                 return;
             m_NextPaceCheck = Time.unscaledTime + 1f;
             m_IsHot = DeviceState.IsHot;
-            // On a hot phone Unity's older display link has as many frames as it likes; with one at a time that was the slower one.
+            // About to overheat, iOS has Unity draw half as often, and one at a time was the slower then. Before that only late frames count: warm alone, two
+            // at once was a frame of delay for nothing.
             var queue = m_IsHot || !m_LowLatency ? 2 : m_Pace.Queue;
             if (QualitySettings.maxQueuedFrames != queue)
                 QualitySettings.maxQueuedFrames = queue;
@@ -307,6 +308,20 @@ namespace CardboardXR.Stereo
             material.SetFloat(k_EdgeFadeId, VisionSettings.EdgeFade.Value / 100f);
             material.SetFloat(k_CrispId, VisionSettings.Crispness.Value / 100f);
             Shader.SetGlobalFloat(k_CameraCrispId, VisionSettings.Crispness.Value / 100f);
+        }
+
+        // The left eye's picture as last drawn, before it's bent for the lens, and where its middle of view is, as shares from the bottom left. False without
+        // one, as while something else draws the view. In mono it's what's on the screen.
+        public bool TryGetEyePicture(out Texture picture, out Vector2 middle)
+        {
+            picture = m_Mono ? null : m_EyeTextures[0];
+            middle = new Vector2(0.5f, 0.5f);
+            if (picture == null || !isActiveAndEnabled)
+                return false;
+            var view = m_Lens.GetFieldOfView(Eye.Left);
+            var (left, right, bottom, top) = (Mathf.Tan(view.x), Mathf.Tan(view.y), Mathf.Tan(view.z), Mathf.Tan(view.w));
+            middle = new Vector2(left / (left + right), bottom / (bottom + top));
+            return true;
         }
 
         // Switches between the two eyes through the viewer's lenses and one view on the whole screen.

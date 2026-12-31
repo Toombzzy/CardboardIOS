@@ -43,6 +43,7 @@ namespace ProjectBootstrap
         const string ReticleShaderPath = "Assets/_Project/Shaders/Reticle.shader";
         const string BoundaryShaderPath = "Assets/_Project/Shaders/Boundary.shader";
         const string PassthroughShaderPath = "Assets/_Project/Shaders/Passthrough.shader";
+        const string HandCoverShaderPath = "Assets/_Project/Shaders/HandCover.shader";
         const string PassthroughFillShaderPath = "Assets/_Project/Shaders/PassthroughFill.shader";
         const string RoomMemoryShaderPath = "Assets/_Project/Shaders/RoomMemory.shader";
         const string RoomMemoryPaintShaderPath = "Assets/_Project/Shaders/RoomMemoryPaint.shader";
@@ -533,9 +534,9 @@ namespace ProjectBootstrap
         // the surface. It lightens under the gaze, and tapping it removes it.
         static void BuildAnchors(GameObject origin, HeadPoseFusion fusion, Shader unlit)
         {
-            // Lit, by the room's light in passthrough (PassthroughLighting), and casting shadows onto
-            // the surfaces it's on.
-            var material = CreateMaterial("Placed Cube", Shader.Find(LitShaderName), new Color(1f, 0.75f, 0.2f), null);
+            // Lit, by the room's light in passthrough (PassthroughLighting), casting shadows onto
+            // the surfaces it's on, and covered by what's real in front of it.
+            var material = CreateMaterial("Placed Cube", AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Project/Shaders/RoomObject.shader"), new Color(1f, 0.75f, 0.2f), null);
             material.SetFloat("_Smoothness", 0.3f);
             var cube = CreatePrimitive(PrimitiveType.Cube, "Placed Cube", null, material, keepCollider: true);
             cube.transform.localScale = Vector3.one * 0.1f;
@@ -570,6 +571,8 @@ namespace ProjectBootstrap
             grab.throwVelocityScale = 1.8f;
             grab.throwAngularVelocityScale = 0.5f;
             cube.AddComponent<CubePhysics>();
+            // Real things and hands cover it, its shadow falls right under it, and a quick hand bats it.
+            cube.AddComponent<RoomObject>();
             // XRI carries it; this turns it with the hand.
             cube.AddComponent<RotateWithHand>();
             // Turns it cyan while the hand could take it, since passthrough can't show how near it is.
@@ -797,6 +800,12 @@ namespace ProjectBootstrap
             else
                 serialized.FindProperty("m_FillMaterial").objectReferenceValue =
                     SaveAsset(new Material(fillShader) { name = "Passthrough Fill" }, $"{GeneratedFolder}/Passthrough Fill.mat");
+            var handShader = AssetDatabase.LoadAssetAtPath<Shader>(HandCoverShaderPath);
+            if (handShader == null)
+                Debug.LogError($"[Bootstrap] Missing {HandCoverShaderPath}");
+            else
+                serialized.FindProperty("m_HandCoverMaterial").objectReferenceValue =
+                    SaveAsset(new Material(handShader) { name = "Hand Cover" }, $"{GeneratedFolder}/Hand Cover.mat");
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 

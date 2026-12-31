@@ -18,8 +18,11 @@ namespace CardboardXR.Stereo
         const int k_SlowWindows = 2;
         // Only when the graphics take at least this much of a frame does drawing less help, in milliseconds.
         const float k_Heavy = 13f;
-        // Under this there's room for more.
+        // Under this there's room for one frame at a time again.
         const float k_Light = 8.5f;
+        // The eyes are drawn larger again if that would still take less than this, with two at once. The iPhone slows its graphics chip down until the work
+        // just fits, so there's often more room than it looks; whether that's so only shows by trying.
+        const float k_Fits = 16f;
         public const float k_FirstHold = 20f;
         const float k_MostHold = 640f;
         // Slow again this soon after it was undone: that was too early.
@@ -46,7 +49,7 @@ namespace CardboardXR.Stereo
             return scale < k_LeastScale ? scale : smaller < k_LeastScale ? k_LeastScale : smaller;
         }
 
-        // Every frame: how long it took, in seconds, how long the graphics took, in milliseconds, and whether the phone is hot. scale is the user's. True if something changed.
+        // Every frame: how long it took, in seconds, how long the graphics took, in milliseconds, and whether the phone is about to overheat (DeviceState.IsHot). scale is the user's. True if something changed.
         public bool Update(float deltaTime, float graphics, bool hot, float scale)
         {
             m_SinceEased += deltaTime;
@@ -73,9 +76,18 @@ namespace CardboardXR.Stereo
                 return Relieve(typical, scale);
             }
             m_Slow = 0;
-            // Hot, there's no telling: the chip is slowed down for that.
-            m_LightFor = typical < k_Light && !hot ? m_LightFor + seconds : 0f;
+            // On the point of overheating nothing is added.
+            m_LightFor = HasRoom(typical, scale) && !hot ? m_LightFor + seconds : 0f;
             return m_LightFor >= m_Hold && Ease();
+        }
+
+        // What drawing takes goes by how many pixels there are.
+        bool HasRoom(float graphics, float scale)
+        {
+            if (Step == 0)
+                return graphics < k_Light;
+            var larger = ScaleAt(scale, Step - 1) / ScaleAt(scale, Step);
+            return graphics * larger * larger < k_Fits;
         }
 
         bool Relieve(float graphics, float scale)

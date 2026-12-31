@@ -321,6 +321,8 @@ let inWindow = false, statusAt = 0, played = new Set();
 function frameWindow(now) {
   eyes()?.postMessage({ ytvrPicture: { video: !!begun } }, "*");
   tellStatus(now);
+  // It isn't in a row of Shorts, or that didn't come: any other video then.
+  if (wantedShort && now > wantedShort.until) { const { by } = wantedShort; wantedShort = null; if (by > 0) playAfter(); else playPrevious(); }
 }
 function tellStatus(now) {
   if (now - statusAt < 200) return;
@@ -332,13 +334,32 @@ function pressInWindow(name) {
   if (name === "Play") buttons[0][1]();
   if (name === "Left") skip(-10);
   if (name === "Right") skip(10);
-  if (name === "Up" && shorts) nextShort(-1);
-  if (name === "Down" && shorts) nextShort(1);
-  if (name === "Next") {
-    if (shorts) { nextShort(1); return; }
-    const next = lists.side.find(id => !played.has(id));
-    if (next) playNext(next);
+  // Up and Down are for an upright video. Its row takes YouTube a moment: a press before then waits for it.
+  if (name === "Up" || name === "Down") {
+    const by = name === "Up" ? -1 : 1;
+    if (shorts) nextShort(by); else if (by < 0 && past.length) playPrevious(); else wantedShort = { by, until: performance.now() + WAIT_SHORT_MS };
   }
+  if (name === "Next") playAfter();
+  if (name === "Previous") playPrevious();
+}
+// The ones left for another, newest last, for Previous.
+let past = [], wantedShort = null;
+const WAIT_SHORT_MS = 5000;
+function playAfter() {
+  if (shorts) { nextShort(1); return; }
+  const next = lists.side.find(id => !played.has(id));
+  if (next) playNext(next); else say("No more videos yet, try again in a moment");
+}
+function playPrevious() {
+  if (shorts?.at > 0) { nextShort(-1); return; }
+  if (!past.length) { say("This is the first one"); left.seekTo(0, true); return; }
+  const id = past.pop();
+  shorts = null; playNext(id, true);
+}
+// A notice in the view: the app's while the video is in its window, where this page isn't seen.
+function say(words) {
+  if (inWindow) tellApp({ note: "say:" + words });
+  else { notice = words; noticeUntil = performance.now() + 1200; }
 }
 window.nativeSeek = share => { const length = left?.getDuration?.() || 0; if (inWindow && begun && length) left.seekTo(Math.min(share * length, Math.max(0, length - 2)), true); };
 // Over all of the view from here on, with the settings as they are now.
@@ -353,7 +374,7 @@ window.nativeCover = settings => {
   recenter("Theatre opened"); showMenu(true);
 };
 async function startSolo(id) {
-  inWindow = true; played = new Set([id]);
+  inWindow = true; played = new Set([id]); past = []; wantedShort = null;
   resetAround(); resetLists(); shorts = null; current = id; center = null; playing = false; soloDrawing = false; hand = null; grab = null; begun = 0; keepPlace = false;
   place = null; aligned = false; held = [0, 0, 0]; screenWanted = null;
   moved = { yaw: 0, pitch: 0 };
@@ -369,8 +390,10 @@ async function startSolo(id) {
 }
 // Another video, from the lists around the screen: the screen stays where it is.
 let keepPlace = false;
-function playNext(id) {
-  played.add(id); resetLists(); current = id; begun = 0; playing = false; keepPlace = true; showMenu(false);
+function playNext(id, back) {
+  // Shorts have their own row to go back in, but for the way into it.
+  if (!back && !shorts && current) past.push(current);
+  wantedShort = null; played.add(id); resetLists(); current = id; begun = 0; playing = false; keepPlace = true; showMenu(false);
   solo.loadVideoById(id);
 }
 function onSolo(state) {
@@ -661,10 +684,15 @@ const FLICK = 5 * RAD, FLICK_MS = 650;
 function gotShorts({ id, ids, more }) {
   if (shorts && shorts.list[0] === id) { shorts.asking = false; shorts.more = more; shorts.list.push(...ids.filter(v => !shorts.list.includes(v))); }
   else if (id === current && ids.length) shorts = { list: [id, ...ids.filter(v => v !== id)], at: 0, more, asking: false };
+  if (id === current && wantedShort) {
+    const { by } = wantedShort; wantedShort = null;
+    if (shorts) nextShort(by); else if (by > 0) playAfter(); else playPrevious();
+  }
 }
 function nextShort(by) {
   const to = shorts.at + by;
-  if (!shorts.list[to]) { notice = by < 0 ? "This is the first one" : "Getting more Shorts"; noticeUntil = performance.now() + 1200; }
+  if (to < 0 && past.length) { playPrevious(); return; }
+  if (!shorts.list[to]) say(by < 0 ? "This is the first one" : "Getting more Shorts");
   else { shorts.at = to; playNext(shorts.list[to]); }
   if (shorts.more && !shorts.asking && shorts.list.length - shorts.at < 4) {
     shorts.asking = true; eyes()?.postMessage({ ytvrMoreShorts: { id: shorts.list[0], more: shorts.more } }, "*");

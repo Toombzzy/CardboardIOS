@@ -6,7 +6,7 @@ using UnityEditor.iOS.Xcode;
 
 namespace ProjectBootstrap
 {
-    // Links what CardboardXRPhotos.mm uses, and says why the app adds to the user's photos, without which iOS would end it.
+    // Links what CardboardXRPhotos.mm and CardboardXRRecorder.mm use, and says why the app adds to the user's photos, without which iOS would end it.
     class IosPhotos : IPostprocessBuildWithReport
     {
         public int callbackOrder => 5;
@@ -20,14 +20,14 @@ namespace ProjectBootstrap
                 return;
             var project = new PBXProject();
             project.ReadFromFile(path);
-            foreach (var framework in new[] { "ARKit", "AudioToolbox", "CoreImage", "Photos" })
+            foreach (var framework in new[] { "ARKit", "AudioToolbox", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo", "Photos", "QuartzCore" })
                 project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), framework + ".framework", false);
             project.WriteToFile(path);
 
             var info = Path.Combine(report.summary.outputPath, "Info.plist");
             var plist = new PlistDocument();
             plist.ReadFromFile(info);
-            plist.root.SetString("NSPhotoLibraryAddUsageDescription", "Photos and screenshots you take with your hands are saved to your photos.");
+            plist.root.SetString("NSPhotoLibraryAddUsageDescription", "Photos and screenshots you take with your hands, and videos you record, are saved to your photos.");
             plist.WriteToFile(info);
         }
     }

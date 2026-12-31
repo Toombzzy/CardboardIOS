@@ -24,9 +24,9 @@ depth there comes from the last shape that fit.
 ### Passthrough is only as deep as the depth behind it
 
 There's one camera. On an iPhone with LiDAR its image is drawn at the depth measured for each part
-of it, so each eye sees it from its own place. What only one eye would see, just past the edge of
-something near, was never in the image: it's filled in from what was seen there before, or from
-what's beside it, so edges close by can still look smeared.
+of it, so each eye sees it from its own place. It's one unbroken sheet (`PictureSheet`), so every part of the image is
+drawn exactly once: nothing shows twice, and what only one eye would see, just past the edge of something near, is
+the background beside it stretched a little. Looking past a hand at something far, the hand itself is doubled, as in life.
 
 Without LiDAR the image is the same in both eyes, drawn at one distance. It gives no sense of
 depth, and how far the hand is from a virtual object can't be judged by eye. A cube turns cyan
@@ -68,6 +68,12 @@ farther out still places one.
 
 They're passed by the scripts (intent extras on Android, environment variables on iOS), so opening
 the app from the phone's home screen uses the defaults.
+
+### Hands over windows, and things among furniture, haven't been tried on the phone
+
+`HandCover` draws the camera's own picture of the hand once more over a window, at the same place, and `RealThings.hlsl` hides virtual things behind real ones; both find the outline by the depth
+and the picture's colors together. Drawn and traced side by side (`NearEdgeTests`), the hand is in place in both eyes, with a noisy sensor too. A sleeve or hand of the
+window's surroundings' color, or a dark room, may still give a rough outline: *Spatial* in the settings turns each off. The hand only covers windows while it's tracked, and menus always stay in front.
 
 ## iPhone 15 Pro
 

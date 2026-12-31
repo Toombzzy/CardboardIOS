@@ -30,6 +30,35 @@ namespace CardboardXR.Demos.YouTube.Tests
         }
 
         [Test]
+        public void EachFlickIsOneShort()
+        {
+            var head = new GameObject("Head").transform;
+            try
+            {
+                var flick = new ShortsFlick();
+                int Flick(Vector3 way, float at)
+                {
+                    var sum = 0;
+                    flick.Begin(Vector3.zero, at);
+                    for (var i = 1; i <= 12; i++)
+                        sum += flick.Move(way * i / 12f, head, at + i / 60f);
+                    flick.End();
+                    return sum;
+                }
+                Assert.AreEqual(1, Flick(Vector3.up * 0.15f, 10f), "up is the next one, and only one");
+                Assert.AreEqual(0, Flick(Vector3.up * 0.1f, 10.4f), "the same flick, seen as two pinches");
+                Assert.AreEqual(-1, Flick(Vector3.down * 0.08f, 12f));
+                Assert.AreEqual(0, Flick(Vector3.up * 0.02f, 14f), "only a pinch");
+                Assert.AreEqual(0, Flick(new Vector3(0.1f, 0.05f, 0f), 16f), "aside");
+                Assert.AreEqual(1, Flick(new Vector3(0.02f, 0.06f, 0f), 18f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(head.gameObject);
+            }
+        }
+
+        [Test]
         public void OnlyAVideoThatGoesAroundStopsTheOthers()
         {
             Assert.IsFalse(YouTubeDemo.IsRound(0f), "flat");

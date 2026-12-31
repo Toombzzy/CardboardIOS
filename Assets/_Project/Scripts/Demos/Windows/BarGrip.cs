@@ -19,6 +19,8 @@ namespace CardboardXR.Demos
         Image m_Line;
         PanelGrab m_Grab;
         float m_Bright;
+        // Shorter on a bar that stands beside its window.
+        float m_Long = 1f;
 
         public static void Add(RectTransform bar, PanelGrab grab)
         {
@@ -31,6 +33,7 @@ namespace CardboardXR.Demos
             area.SetAsFirstSibling();
             var grip = area.gameObject.AddComponent<BarGrip>();
             grip.m_Grab = grab;
+            grip.m_Long = Mathf.Min(1f, bar.rect.width * 0.6f / k_LineHeld.x);
             grip.m_Line = M3.Surface("Line", area, Vector2.zero, k_Line, Color.white, k_Line.y / 2f);
             var line = grip.m_Line.rectTransform;
             line.anchorMin = line.anchorMax = new Vector2(0.5f, 0f);
@@ -57,7 +60,7 @@ namespace CardboardXR.Demos
         {
             m_Bright = bright;
             m_Line.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.28f, 0.95f, bright));
-            m_Line.rectTransform.sizeDelta = Vector2.Lerp(k_Line, k_LineHeld, bright);
+            m_Line.rectTransform.sizeDelta = Vector2.Scale(Vector2.Lerp(k_Line, k_LineHeld, bright), new Vector2(m_Long, 1f));
         }
     }
 }

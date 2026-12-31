@@ -48,7 +48,7 @@ namespace CardboardXR.Interaction
                     continue;
                 if (!new Plane(rect.forward, rect.position).Raycast(ray, out var distance) || distance > maxDistance)
                     continue;
-                if (!rect.rect.Contains(rect.InverseTransformPoint(ray.GetPoint(distance))) || !BlocksRaycasts(rect))
+                if (!rect.rect.Contains(rect.InverseTransformPoint(ray.GetPoint(distance))) || !BlocksRaycasts(rect, ray.GetPoint(distance)))
                     continue;
 
                 if (hit != null)
@@ -65,10 +65,13 @@ namespace CardboardXR.Interaction
             return hit != null;
         }
 
-        static bool BlocksRaycasts(Transform transform)
+        // Also false where a list it's in is scrolled so that it isn't seen (RectMask2D).
+        static bool BlocksRaycasts(Transform transform, Vector3 point)
         {
             for (var t = transform; t != null; t = t.parent)
             {
+                if (t.TryGetComponent<RectMask2D>(out var mask) && mask.isActiveAndEnabled && !mask.rectTransform.rect.Contains(t.InverseTransformPoint(point)))
+                    return false;
                 t.GetComponents(s_Groups);
                 foreach (var group in s_Groups)
                 {

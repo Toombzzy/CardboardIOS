@@ -8,7 +8,7 @@ namespace CardboardXR.Stereo
     // How far away the room is, smooth across the whole image and steady in time, for the camera's picture to be drawn at
     // (CardboardXR/Passthrough). The depth sensor is centimeters off along edges and folds and far off at glass, and drawn at that, straight
     // lines bend. An eye is only some 9 cm from the camera, so a real step across the room hardly shows, but a wrong one does.
-    // What's within reach isn't in it: that's drawn at its own depth. Each new image goes in little by little, on what was there
+    // What's within reach isn't in it: that's drawn at its own depth (PictureSheet). Each new image goes in little by little, on what was there
     // before, moved as the camera has. Works on the GPU (CardboardXR/PassthroughFill, Gather and Smooth).
     public sealed class RoomDepth : IDisposable
     {

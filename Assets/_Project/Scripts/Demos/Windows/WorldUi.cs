@@ -7,7 +7,7 @@ namespace CardboardXR.Demos
 {
     // Helpers for demos that build their panels at runtime with the Material kit (CardboardXR.UI.M3):
     // a panel the gaze pointer works (look, then pinch or tap the screen), laid out in dp, that a pinch
-    // can carry (PanelGrab) or make larger (WindowCorner) and its corner's circles close or make full screen (WindowBadge), and where to put it.
+    // can carry (PanelGrab) or make larger (WindowCorner), its arrows raise or lower (WindowLift) and its corner's circles close or make full screen (WindowBadge), and where to put it.
     public static class WorldUi
     {
         const int k_SortingOrder = -1;
@@ -22,6 +22,8 @@ namespace CardboardXR.Demos
         public const float k_InnerWidth = k_WindowWidth - 2f * k_Edge;
         public const float k_InnerHeight = k_WindowHeight - 2f * k_Edge;
         const float k_BarGap = 10f;
+        // Room for the corner that makes the window larger (WindowCorner).
+        const float k_SideGap = 20f;
 
         // A Material panel the gaze works, laid out in dp at its distance (see M3Canvas): a rounded surface
         // that stops the gaze, the surface container by default. Seen from the front, as GazeCanvas expects.
@@ -36,7 +38,7 @@ namespace CardboardXR.Demos
             var grab = panel.gameObject.AddComponent<PanelGrab>();
             panel.gameObject.AddComponent<WindowShadow>();
             grab.Corner = WindowCorner.Add(panel, grab);
-            WindowBadge.Add(panel, canFill: true);
+            grab.Lift = WindowLift.Add(panel, grab, WindowBadge.Add(panel, canFill: true));
             return panel;
         }
 
@@ -49,10 +51,27 @@ namespace CardboardXR.Demos
             bar.gameObject.AddComponent<WindowBar>();
             bar.anchorMin = bar.anchorMax = new Vector2(0.5f, 0f);
             bar.anchoredPosition = new Vector2(0f, -k_BarGap - height / 2f);
+            Grip(bar, window);
+            return bar;
+        }
+
+        // The same standing at a window's left, for its buttons one under another. It moves the window too, but the line that shows that is under the window.
+        public static RectTransform SideBar(string name, RectTransform window, Vector2 size)
+        {
+            var bar = M3.Surface(name, window, Vector2.zero, size, M3Theme.SurfaceContainerHigh, k_Radius, raycastTarget: true).rectTransform;
+            bar.gameObject.AddComponent<M3Backdrop>();
+            bar.gameObject.AddComponent<M3Window>().SetRadius(k_Radius);
+            bar.gameObject.AddComponent<WindowBar>().IsBeside = true;
+            bar.anchorMin = bar.anchorMax = new Vector2(0f, 0.5f);
+            bar.anchoredPosition = new Vector2(-k_SideGap - size.x / 2f, 0f);
+            return bar;
+        }
+
+        static void Grip(RectTransform bar, RectTransform window)
+        {
             // The menus over the palm's toolbar are moved by that together, and have no line of their own.
             if (window.TryGetComponent<PanelGrab>(out var grab))
                 BarGrip.Add(bar, grab);
-            return bar;
         }
 
         // Puts a panel ahead of the head at a distance, turned yawDegrees from where it faces and

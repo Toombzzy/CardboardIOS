@@ -175,6 +175,12 @@ namespace ProjectBootstrap
             }
 
             RenderOverRoom(camera, Path.Combine(folder, "app-library-glass.png"), scene);
+            WindowBadge.Add(above, () => { });
+            var record = RecordButton.Add(above);
+            Render(camera, Path.Combine(folder, "record.png"), -6f, 0f, scene);
+            record.Show(0f, 1f);
+            Render(camera, Path.Combine(folder, "record-on.png"), -6f, 0f, scene);
+            Object.DestroyImmediate(record.gameObject);
             library.ShowOriginals();
             for (var page = 0; page < library.PageCount; page++)
             {
@@ -246,6 +252,11 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-site.png"), M3Theme.k_PanelPitch, 0f, scene);
             Call(youTube, "ShowPage", CardboardXR.Demos.YouTube.YouTubeDemo.Page.Player);
             Render(camera, Path.Combine(folder, "youtube-player.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Set(youTube, "m_IsUpright", true);
+            Call(youTube, "ShapeWindow");
+            Render(camera, Path.Combine(folder, "youtube-short.png"), M3Theme.k_PanelPitch, 0f, scene);
+            Set(youTube, "m_IsUpright", false);
+            Call(youTube, "ShapeWindow");
         }
 
         // The menus' glass with a room of light and dark stripes behind it, as PassthroughController gives it the camera's picture.
@@ -448,32 +459,28 @@ namespace ProjectBootstrap
 
             var fill = new Material(Shader.Find("CardboardXR/PassthroughFill"));
             using var room = new CardboardXR.Stereo.RoomDepth(fill);
-            using var layers = new CardboardXR.Stereo.PictureLayers(fill);
-            layers.Add(picture, depth, 1f / 3f);
-            var materials = new Material[3];
-            for (var layer = 0; layer < materials.Length; layer++)
-            {
-                var material = materials[layer] = new Material(Shader.Find("CardboardXR/Passthrough")) { mainTexture = picture, renderQueue = 1002 - layer };
-                layers.Show(material);
-                material.SetVector("_DepthFrustum", frustum);
-                material.SetFloat("_RealDepth", 1f);
-                material.SetFloat("_Layer", layer);
-                material.SetFloat("_DepthWrite", layer == CardboardXR.Stereo.PictureLayers.k_Behind ? 0f : 1f);
-                material.SetFloat("_DepthTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
-                material.SetFloat("_FlatDistance", 3f);
-                var screen = new GameObject("Screen", typeof(MeshFilter), typeof(MeshRenderer));
-                SceneManager.MoveGameObjectToScene(screen, scene);
-                screen.transform.rotation = tilt;
-                screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(w, h);
-                screen.GetComponent<MeshRenderer>().sharedMaterial = material;
-            }
+            using var sheet = new CardboardXR.Stereo.PictureSheet(fill);
+            sheet.Add(picture, depth, null, frustum, Matrix4x4.identity, 1f / 3f, 0f);
+            var material = new Material(Shader.Find("CardboardXR/Passthrough")) { mainTexture = picture };
+            sheet.Show(material);
+            material.SetVector("_DepthFrustum", frustum);
+            material.SetFloat("_RealDepth", 1f);
+            material.SetFloat("_DepthWrite", 1f);
+            material.SetFloat("_DepthTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
+            material.SetFloat("_FlatDistance", 3f);
+            var screen = new GameObject("Screen", typeof(MeshFilter), typeof(MeshRenderer));
+            SceneManager.MoveGameObjectToScene(screen, scene);
+            screen.transform.rotation = tilt;
+            screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(128, 96);
+            screen.GetComponent<MeshRenderer>().sharedMaterial = material;
             var from = camera.transform.position;
             camera.transform.position = new Vector3(0.05f, 0.03f, -0.07f);
             // As it was, every edge of the depth in it, and now.
             Render(camera, Path.Combine(folder, "camera-room-own-depth.png"), -22f, 0f, scene);
             var smooth = room.Add(depth, Matrix4x4.identity, frustum, Matrix4x4.identity, 1f / 3f, 0f);
-            foreach (var material in materials)
-                material.SetTexture("_RoomMap", smooth);
+            sheet.Reset();
+            sheet.Add(picture, depth, smooth, frustum, Matrix4x4.identity, 1f / 3f, 1f);
+            sheet.Show(material);
             Render(camera, Path.Combine(folder, "camera-room.png"), -22f, 0f, scene);
             // The same by the lowest and the highest camera quality.
             foreach (var level in new[] { 0, CardboardXR.Stereo.CameraQuality.Names.Length - 1 })

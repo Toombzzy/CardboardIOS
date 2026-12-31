@@ -13,10 +13,10 @@ namespace CardboardXR.Demos.YouTube
         public const float k_ToolbarHeight = 84f;
         public const float k_SeekHeight = 36f;
 
-        // What the buttons do. Next may be null: then there's no such button. The last five are for full screen, which YouTube has its own panel for.
+        // What the buttons do. Previous and Next may be null: then there are no such buttons. The last five are for full screen, which YouTube has its own panel for.
         public struct Actions
         {
-            public UnityAction Videos, Back, Play, Ahead, Next, BigScreen, Theatre;
+            public UnityAction Videos, Previous, Back, Play, Ahead, Next, BigScreen, Theatre;
             public Action<float> Seek;
             public UnityAction Exit, Smaller, Bigger, Center;
         }
@@ -42,10 +42,10 @@ namespace CardboardXR.Demos.YouTube
             m_Seek.Clicked += share => actions.Seek?.Invoke(share);
             m_Time = M3.Text("Time", Root, "", M3Theme.Type.BodyMedium, new Vector2(288f, y), new Vector2(136f, 24f), M3Theme.OnSurfaceVariant);
 
-            var inWindow = Row("In Window", ("arrow_back", "Videos", actions.Videos), ("replay_10", "Back", actions.Back), ("play_arrow", "Play", actions.Play),
-                ("forward_10", "Ahead", actions.Ahead), ("skip_next", "Next", actions.Next), ("fullscreen", "Big screen", actions.BigScreen), ("movie", "Theatre", actions.Theatre));
+            var inWindow = Row("In Window", ("arrow_back", "Videos", actions.Videos), ("skip_previous", "Previous", actions.Previous), ("replay_10", "Back", actions.Back),
+                ("play_arrow", "Play", actions.Play), ("forward_10", "Ahead", actions.Ahead), ("skip_next", "Next", actions.Next), ("fullscreen", "Big screen", actions.BigScreen), ("movie", "Theatre", actions.Theatre));
             m_InWindow = inWindow.row;
-            m_Play = inWindow.made[2];
+            m_Play = Array.Find(inWindow.made, button => button.Text == "Play");
             Big = inWindow.made[^2];
             Theatre = inWindow.made[^1];
             if (actions.Exit == null)

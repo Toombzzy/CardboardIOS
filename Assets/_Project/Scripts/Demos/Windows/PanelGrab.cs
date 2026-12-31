@@ -71,11 +71,14 @@ namespace CardboardXR.Demos
             return new Pose(back * (world.position - sessionToWorld.position), back * world.rotation);
         }
 
-        // Carried, or pulled larger or smaller.
-        public bool IsHeld => Place.IsHeld || Corner != null && Corner.IsHeld;
+        // Carried, pulled larger or smaller, or moved up or down.
+        public bool IsHeld => Place.IsHeld || Corner != null && Corner.IsHeld || Lift != null && Lift.IsHeld;
 
         // What makes the window larger, if it can be.
         public WindowCorner Corner { get; set; }
+
+        // What moves it straight up or down, if it can be.
+        public WindowLift Lift { get; set; }
 
         // Whether only its bar moves it, as when a pinch on the window itself is for the app (PaintDemo).
         public bool OnlyByBar { get; set; }
@@ -202,6 +205,8 @@ namespace CardboardXR.Demos
             var head = core.Head;
             if (Corner != null && Resize(core, sixDof, began, pinching))
                 return;
+            if (Lift != null && Raise(core, began, pinching))
+                return;
             if (began && CanGrab(core))
             {
                 if (!PlacedByOwner)
@@ -248,6 +253,38 @@ namespace CardboardXR.Demos
             return true;
         }
 
+        // Whether the pinch is for the arrows over it.
+        bool Raise(CoreServices core, bool began, bool pinching)
+        {
+            var way = began && !IsLocked && !PlacedByOwner ? WindowLift.WayOf(core.Gaze.PinchTarget) : 0;
+            if (way != 0 && core.Gaze.PinchTarget.transform.IsChildOf(Lift.transform))
+            {
+                m_IsInRoom = true;
+                m_Start = transform.position;
+                Lift.Begin(way);
+            }
+            if (!Lift.IsHeld)
+                return false;
+            var by = pinching ? Lift.Pull(Time.unscaledDeltaTime) : Lift.LetGo();
+            transform.position = Raised(transform.position, by, core.Head.position.y);
+            if (pinching)
+                return true;
+            m_Kept = true;
+            if (core.Room != null)
+                core.Room.KeepScreen(name, new Pose(transform.position, transform.rotation));
+            Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(m_Start, transform.position), $"{name} moved up or down with its arrows");
+            return true;
+        }
+
+        // Only its height changes, and never to farther from the eyes' than a carried one goes. Public, for testing.
+        public static Vector3 Raised(Vector3 at, float by, float eyes)
+        {
+            var to = Mathf.Clamp(at.y + by, eyes - PanelPlace.k_MaxHeight, eyes + PanelPlace.k_MaxHeight);
+            // One that's already beyond that, as the user has sat down since, isn't pulled back.
+            at.y = by > 0f ? Mathf.Max(at.y, to) : Mathf.Min(at.y, to);
+            return at;
+        }
+
         bool IsPinching(CoreServices core, bool sixDof)
         {
             if (sixDof)
@@ -259,7 +296,7 @@ namespace CardboardXR.Demos
 
         bool CanGrab(CoreServices core)
         {
-            if (IsLocked || WindowCorner.IsOn(core.Gaze.PinchTarget))
+            if (IsLocked || MenuScroll.IsOn(core.Gaze.PinchTarget) || WindowCorner.IsOn(core.Gaze.PinchTarget) || WindowLift.WayOf(core.Gaze.PinchTarget) != 0)
                 return false;
             var target = core.Gaze.PinchTarget;
             var byBar = BarGrip.IsOn(target);

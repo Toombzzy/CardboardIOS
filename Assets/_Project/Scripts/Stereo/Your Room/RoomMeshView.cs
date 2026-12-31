@@ -12,7 +12,7 @@ namespace CardboardXR.Stereo
     public class RoomMeshView : MonoBehaviour
     {
         // Unity's own Ignore Raycast layer: the gaze goes through to menus and to AR's surfaces, which are what's pressed.
-        const int k_Layer = 2;
+        const int k_Layer = RoomSurfaces.k_RoomLayer;
 
         [SerializeField] SavedRoom m_Room;
         [SerializeField] HeadPoseFusion m_Fusion;
@@ -63,6 +63,18 @@ namespace CardboardXR.Stereo
             middle = known ? m_Object.transform.TransformPoint(m_Middle) : Vector3.zero;
             return known;
         }
+
+        // Where the room's own space is in the world, once that's known.
+        public bool TryGetPlace(out Pose place)
+        {
+            var known = m_IsLinedUp && m_Object != null;
+            place = known ? new Pose(m_Object.transform.position, m_Object.transform.rotation) : Pose.identity;
+            return known;
+        }
+
+        // Where something could walk in it, in its own space. Made the first time it's asked for, over a moment (RoomPaths.IsReady). Null without a room.
+        public RoomPaths Paths => m_Mesh == null ? null : m_Paths ??= new RoomPaths(m_Mesh);
+        RoomPaths m_Paths;
 
         // How far it is from a place in the world to the room's walls or furniture that way (of length 1), or this far if there's nothing nearer.
         public float Clear(Vector3 from, Vector3 way, float far) =>
@@ -215,6 +227,8 @@ namespace CardboardXR.Stereo
 
         void Unload()
         {
+            m_Paths?.Dispose();
+            m_Paths = null;
             if (m_Object != null)
                 Destroy(m_Object);
             if (m_Mesh != null)

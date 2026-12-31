@@ -572,7 +572,7 @@ namespace CardboardXR.Hands
             if (now >= m_NextHeatCheck)
             {
                 m_NextHeatCheck = now + 1f;
-                m_Hot = DeviceState.ThermalState is "serious" or "critical";
+                m_Hot = DeviceState.IsHot;
             }
             if (now >= m_NextLook)
             {

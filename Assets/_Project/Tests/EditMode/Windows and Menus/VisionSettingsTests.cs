@@ -63,7 +63,6 @@ namespace CardboardXR.Stereo.Tests
                 Assert.That(VisionSettings.OnPage(page).Count, Is.InRange(1, VisionPanel.k_MaxRows), page.ToString());
                 Assert.IsNotEmpty(M3Icons.Glyph(VisionSettings.PageIcon(page)), page.ToString());
             }
-            Assert.LessOrEqual(Enum.GetValues(typeof(VisionPage)).Length, VisionPanel.k_MaxPages);
         }
 
         [Test]
@@ -77,7 +76,6 @@ namespace CardboardXR.Stereo.Tests
                 Assert.GreaterOrEqual(more.Height(1440, 1440), less.Height(1440, 1440));
                 Assert.GreaterOrEqual(more.Filter, less.Filter);
                 Assert.GreaterOrEqual(more.Eyes, less.Eyes);
-                Assert.GreaterOrEqual(more.Outline, less.Outline);
                 Assert.Greater(more.Height(1440, 1440) + more.Filter + more.Eyes, less.Height(1440, 1440) + less.Filter + less.Eyes);
             }
             Assert.AreEqual(1440, CameraQuality.At(3f).Height(1440, 3024), "High is as it was");

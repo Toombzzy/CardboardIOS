@@ -1,3 +1,4 @@
+using CardboardXR.Hands;
 using CardboardXR.Interaction;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -6,8 +7,7 @@ using UnityEngine.UI;
 namespace CardboardXR.Demos.YouTube
 {
     // YouTube's site as a picture on the panel. A pinch presses what's looked at; pinching and moving
-    // the hand up or down pulls the page along, as a finger would. So does pointing at its lower half and swiping
-    // (FingerScroll). A screen tap presses too.
+    // the hand up or down pulls the page along, as a finger would (PinchPull). A screen tap presses too.
     // A game controller steps from link to link, which the page rings itself (site.txt).
     [RequireComponent(typeof(RawImage))]
     public class SiteScreen : MonoBehaviour, IPointerClickHandler, IFocusArea
@@ -21,11 +21,7 @@ namespace CardboardXR.Demos.YouTube
         Texture2D m_Texture;
         byte[] m_Pixels;
         Vector2 m_PressedAt;
-        bool m_Pressed;
-        bool m_Scrolling;
-        Vector3 m_From;
-        float m_Sent;
-        readonly FingerScroll m_Finger = new();
+        readonly PinchPull m_Pull = new();
         float m_Unsent;
         // A game controller is choosing on the page, and which way it last went.
         bool m_Choosing;
@@ -78,29 +74,7 @@ namespace CardboardXR.Demos.YouTube
 
         void OnDisable()
         {
-            m_Pressed = false;
-            m_Finger.Reset();
-        }
-
-        // Whether a finger is scrolling the page, which a pinch mustn't press then.
-        public bool IsSwiped => m_Finger.IsBusy;
-
-        // Each frame, with the hand's joints in the room, or null without a hand or while it pinches. The finger is where it's
-        // seen on the page.
-        public void Point(System.Collections.Generic.IReadOnlyList<Vector3> joints)
-        {
-            float? at = null;
-            if (!m_Pressed && FingerScroll.IsPointing(joints))
-            {
-                var tip = joints[Hands.HandGeometry.IndexTip];
-                // A swipe can run past the page's top or bottom, but not its sides.
-                if (TryPoint((RectTransform)transform, new Ray(m_Eyes.position, tip - m_Eyes.position), out var on) || on.x is > 0f and < 1f)
-                    at = on.y;
-            }
-            m_Unsent += m_Finger.Update(at, Time.unscaledDeltaTime);
-            if (Mathf.Abs(m_Unsent) < 0.002f)
-                return;
-            YouTubeNative.SiteScroll(m_Unsent, false);
+            m_Pull.Reset();
             m_Unsent = 0f;
         }
 
@@ -153,33 +127,24 @@ namespace CardboardXR.Demos.YouTube
                 YouTubeNative.SiteTap(m_PressedAt);
                 return;
             }
-            m_Pressed = true;
-            m_Scrolling = false;
-            m_From = hand.Value;
-            m_Sent = 0f;
+            m_Pull.Begin(hand.Value, Time.unscaledTime);
+            m_Unsent = 0f;
         }
 
         // The pinching hand moved.
         public void Move(Vector3 hand)
         {
-            if (!m_Pressed)
+            m_Unsent += m_Pull.Move(hand, m_Eyes.up, Time.unscaledDeltaTime) / k_MetersPerView;
+            if (Mathf.Abs(m_Unsent) < 0.004f)
                 return;
-            var up = Vector3.Dot(hand - m_From, m_Eyes.up);
-            if (!m_Scrolling && Mathf.Abs(up) < k_DragMeters)
-                return;
-            m_Scrolling = true;
-            var share = up / k_MetersPerView;
-            if (Mathf.Abs(share - m_Sent) < 0.004f)
-                return;
-            YouTubeNative.SiteScroll(share - m_Sent, false);
-            m_Sent = share;
+            YouTubeNative.SiteScroll(m_Unsent, false);
+            m_Unsent = 0f;
         }
 
         public void End()
         {
-            if (m_Pressed && !m_Scrolling)
+            if (m_Pull.IsHeld && !m_Pull.End(Time.unscaledTime, PinchRouter.WasLost))
                 YouTubeNative.SiteTap(m_PressedAt);
-            m_Pressed = false;
         }
 
         bool TryLookedAt(out Vector2 at) => TryPoint((RectTransform)transform, new Ray(m_Eyes.position, m_Eyes.forward), out at);

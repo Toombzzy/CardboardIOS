@@ -139,6 +139,7 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     // The video's latest picture, in the window, and whether it's new.
     NSData* _videoPicture;
     BOOL _videoPictureNew;
+    BOOL _videoUpright;
 }
 
 - (void)viewDidLoad
@@ -370,7 +371,8 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     // goes back to the list it was picked from.
     if (video == nil || _state == CardboardXRYouTubeBrowsing || s_Picked != nil)
         return;
-    s_Picked = video;
+    // Said with it, so that the window has a Short's shape at once.
+    s_Picked = [_browser.URL.path hasPrefix:@"/shorts/"] ? [video stringByAppendingString:@"/short"] : video;
     __weak CardboardXRYouTubeController* weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         CardboardXRYouTubeController* me = weakSelf;
@@ -618,11 +620,14 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData* jpeg = [[NSData alloc] initWithBase64EncodedString:text options:0];
         NSMutableData* pixels = nil;
+        BOOL upright = NO;
         if (jpeg != nil)
         {
             CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)jpeg, nullptr);
             CGImageRef image = source == nullptr ? nullptr : CGImageSourceCreateImageAtIndex(source, 0, nullptr);
-            pixels = PixelsFrom(image, k_VideoWidth, k_VideoHeight);
+            // An upright one is as many pixels, on its side.
+            upright = image != nullptr && CGImageGetHeight(image) > CGImageGetWidth(image);
+            pixels = upright ? PixelsFrom(image, k_VideoHeight, k_VideoWidth) : PixelsFrom(image, k_VideoWidth, k_VideoHeight);
             CGImageRelease(image);
             if (source != nullptr)
                 CFRelease(source);
@@ -633,19 +638,21 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
             {
                 me->_videoPicture = pixels;
                 me->_videoPictureNew = YES;
+                me->_videoUpright = upright;
             }
             replyHandler(pixels == nil ? @0 : @1, nil);
         });
     });
 }
 
-- (BOOL)copyVideo:(void*)into capacity:(int)capacity
+// 0 without a new one, 1 for one lying down and 2 for an upright one, whose width and height are the other way around.
+- (int)copyVideo:(void*)into capacity:(int)capacity
 {
     if (!_videoPictureNew || capacity < (int)_videoPicture.length)
-        return NO;
+        return 0;
     memcpy(into, _videoPicture.bytes, _videoPicture.length);
     _videoPictureNew = NO;
-    return YES;
+    return _videoUpright ? 2 : 1;
 }
 
 - (void)seek:(float)share
@@ -1120,10 +1127,10 @@ extern "C" void CardboardXR_YouTubeStatus(float* into)
     memcpy(into, s_Status, sizeof(s_Status));
 }
 
-// Copies the video's picture (960 by 540, RGBA, top row first) into pixels if there's a new one: 1, or 0.
+// Copies the video's picture (1280 by 720, RGBA, top row first) into pixels if there's a new one: 1, or 2 for an upright one, whose width and height are the other way around, or 0.
 extern "C" int CardboardXR_YouTubeVideoPicture(unsigned char* pixels, int capacity)
 {
-    return [s_Controller copyVideo:pixels capacity:capacity] ? 1 : 0;
+    return [s_Controller copyVideo:pixels capacity:capacity];
 }
 
 // 0 closed, 1 on YouTube's site by touch, 2 in Theatre, 3 in the app's window.

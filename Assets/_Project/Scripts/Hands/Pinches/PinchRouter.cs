@@ -40,6 +40,16 @@ namespace CardboardXR.Hands
         bool WorksBesideMenus => false;
     }
 
+    // A list that a pinching hand pulls along (MenuScroll).
+    public interface IPinchScroll
+    {
+        // The hand pinches on it: true if there's anything to scroll, and it follows the hand from now on.
+        bool BeginPull();
+
+        // The pinch is over, or its hand was lost: whether the hand pulled it, or was about to, rather than only pinching.
+        bool EndPull(bool lost);
+    }
+
     // Every pinch in every scene, from either source, goes through here in one order:
     //   1. the palm's settings gear, while it shows, opens the settings panel;
     //   2. a button under the gaze is clicked, so panels work in every demo whatever it does with
@@ -51,6 +61,7 @@ namespace CardboardXR.Hands
     // A pinch that would click (or open settings) within k_ClickLockoutSeconds of the last click does
     // nothing: both sources sometimes see one pinch as two, opening and closing again 0.1-0.3 s apart,
     // which clicked a button two or three times (cycling the video format through three settings).
+    // In a list that scrolls, a hand's pinch only clicks as it ends, and only if it hasn't pulled the list along.
     // Demo pinches and grabs aren't locked out. Only one source runs at a time (PinchInput hands the
     // camera over between modes). Logs [Pinch].
     public static class PinchRouter
@@ -58,6 +69,9 @@ namespace CardboardXR.Hands
         public const float k_ClickLockoutSeconds = 0.35f;
 
         static IPinchHandler s_Claimed;
+        static IPinchScroll s_Scroll;
+        static GazePointer s_Gaze;
+        static GazePointer.HeldClick s_Held;
         static float s_LastClick = float.NegativeInfinity;
 
         // When the last pinch closed, whatever it did, for showing the user that it was seen.
@@ -66,6 +80,12 @@ namespace CardboardXR.Hands
         // The current scene's taker of pinches, or null. Demos set it on entering and DemoManager
         // clears it on leaving.
         public static IPinchHandler Handler { get; set; }
+
+        // Whether the pinch that's just ending does because its hand was lost. If that was moving, it wasn't pressing anything.
+        public static bool WasLost { get; private set; }
+
+        // Whether End has to be told of this pinch's end: something follows it.
+        public static bool IsFollowed => s_Claimed != null || s_Scroll != null;
 
         // The order, pure, for testing. demoTakes is asked only once it's the demo's turn. lockedOut:
         // a click was too recent, so what would click does nothing.
@@ -89,7 +109,7 @@ namespace CardboardXR.Hands
         // the caller then does when this returns Grab.
         public static PinchRoute Begin(PinchSource source, GazePointer gaze, bool canGrab)
         {
-            End();
+            End(lost: true, press: false);
             // A button just looked away from still counts: pinching nudges the head, and is seen a moment late.
             var target = gaze.PinchTarget;
             var handler = Handler;
@@ -103,9 +123,16 @@ namespace CardboardXR.Hands
             var route = Order(!controller && !lockedOut && SettingsSummoner.TryConsumePinch(), menuInTheWay, IsButton(target),
                 handler != null ? () => handler.TryBeginPinch(target, source) : null,
                 canGrab, source == PinchSource.Hand && target != null && target.GetComponentInParent<PlacedObject>() != null, lockedOut);
+            var name = target != null ? target.name : "nothing";
+            // Not a click until it ends: if the fingers seem to open for a moment, the next pinch goes on pulling.
+            if (route is PinchRoute.Button or PinchRoute.Click && source == PinchSource.Hand && target != null && target.GetComponentInParent<IPinchScroll>() is { } scroll &&
+                scroll.BeginPull())
+            {
+                (s_Scroll, s_Gaze, s_Held) = (scroll, gaze, gaze.HoldClick());
+                return route;
+            }
             if (route is PinchRoute.Settings or PinchRoute.Button or PinchRoute.Click)
                 s_LastClick = now;
-            var name = target != null ? target.name : "nothing";
             switch (route)
             {
                 case PinchRoute.Button:
@@ -127,9 +154,18 @@ namespace CardboardXR.Hands
             return route;
         }
 
-        // The pinch opened, or its hand was lost: ends a demo's claim on it.
-        public static void End()
+        // The pinch opened, or its hand was lost: ends a demo's claim on it. press: whether what a list held back may still be clicked.
+        public static void End(bool lost = false, bool press = true)
         {
+            WasLost = lost;
+            var scroll = s_Scroll;
+            s_Scroll = null;
+            if (scroll != null && !scroll.EndPull(lost) && press && s_Gaze != null)
+            {
+                s_LastClick = Time.unscaledTime;
+                s_Gaze.Click(s_Held);
+            }
+            s_Held = default;
             var claimed = s_Claimed;
             s_Claimed = null;
             claimed?.EndPinch();
@@ -138,7 +174,7 @@ namespace CardboardXR.Hands
         // Clears the scene's handler, ending any pinch it holds: on leaving a scene.
         public static void Clear()
         {
-            End();
+            End(lost: true, press: false);
             Handler = null;
         }
 

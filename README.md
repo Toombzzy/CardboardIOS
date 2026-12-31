@@ -219,29 +219,30 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
   *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: lines a room you scanned before up with the real one at once, and scans again, or ends a scan; with LiDAR the room's shape shows faintly meanwhile, in waves that run out from you), *Lobby*, which closes the apps, and the toggle *Passthrough*. These menus are liquid glass, which bends what the camera sees at its edges. It stays
   where it opened when you turn, and comes along when you walk. To move it, or any other panel, look at an
-  empty part of it, pinch and drag. A window's bar does too, anywhere between its buttons and just around it: the short line under it lights up when you're on it. The *X* below it closes it. Look at a button and tap the screen, or
+  empty part of it, pinch and drag. The two arrows above a window (at the ends of a Short's buttons) move it straight up or down, and nothing else. A window's bar does too, anywhere between its buttons and just around it: the short line under it lights up when you're on it. The *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
-- **The settings menu** (*Settings* on the panel) has nine pages. *Lenses*: *Zoom* (the viewer's lens distance: lower it if everything looks zoomed in), lens
+- **The settings menu** (*Settings* on the panel) has ten pages, in a list that scrolls as the settings beside it do: pinch and move your hand up or down, or press the small arrows. There, a pinch presses a button as you let go. The small round button off its top right corner films what you see (*Recording clips*, below). *Lenses*: *Zoom* (the viewer's lens distance: lower it if everything looks zoomed in), lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Camera*: *Camera quality* (Performance, Low, Medium, High or Ultra: High is the usual; Ultra takes the largest picture the camera gives at 60 a second, reads it by a finer filter and draws the eyes larger, and warms the phone more),
-  *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
-  in with what the camera saw there before, or softly from around them if it never did), *Motion blur* (how long the camera may take over each image: lower is sharper as you move, it's kept in daylight, and by lamp light the camera takes one whole flicker of the lamps, or two or three in a dark room, so the picture doesn't flash; needs iOS 16),
-  how far its live picture reaches (*Live picture size*), and where the camera sits from your eyes. *Edges*: how
+  *Motion blur* (how long the camera may take over each image: lower is sharper as you move, it's kept in daylight, and by lamp light the camera takes one whole flicker of the lamps, or two or three in a dark room, so the picture doesn't flash; needs iOS 16),
+  how far its live picture reaches (*Live picture size*), and where the camera sits from your eyes. *Spatial*, how virtual things and the real room meet: *Real room depth* (the
+  camera's view in true 3D, on iPhones with LiDAR), *Hands over windows* (your real hand shows in front of a window it's in front of), *Real in front* (hands and furniture cover the virtual
+  things behind them), *Push with your hand*, *Shadows under things*, the wall warning and *Hide behind furniture*. What's off there costs nothing. *Edges*: how
   far each eye sees outward, inward, up and down, an edge fade, *Fill in the room* (what the camera saw earlier around its
   picture; off by default, so all you see is live, with the picture's own colors fading out around it), and *Full screen size*, 60 to 150%, for videos and windows full screen. *Picture*: brightness, contrast, color, warmth, the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
   3D depth, the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, crispness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, *Photo gestures* and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
-  view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), the wall warning, *Hide behind furniture*, *Night light* (the phone's own light, which then comes on by itself in a dark room), and how steady
+  view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), *Night light* (the phone's own light, which then comes on by itself in a dark room), and how steady
   tracking has been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
   screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,
   read when a video starts.
 - **YouTube** (iPhone only) starts in 3DoF or 6DoF, whichever is on, in a window, with *Browse* first. *Recent* lists what you watched last;
-  *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand, or
-  by pointing a finger at the lower half of the page and swiping up or down (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
+  *Browse* shows YouTube's site: look and pinch to press, or scroll by pinching and moving your hand up or down
+  (in 6DoF; the arrows work in both). *Search* opens a keyboard and *Speak* takes a search by voice, which
   asks for the microphone the first time. *By touch* shows the site full screen, for signing in. A video plays in the same window, and goes on while you use
-  another. *Big screen* puts it on a large screen that takes the whole view, with your room behind it if that's showing, and *Theatre* puts you in a cinema (a 360 video has *Look around* instead). A video never opens either by itself. There, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
+  another. A Short opens an upright window, with its buttons at the left and how far it is underneath: pinch on it and move your hand up for the next one or down for the one before, or use *Next* and *Previous*. *Big screen* puts it on a large screen that takes the whole view, with your room behind it if that's showing, and *Theatre* puts you in a cinema (a 360 video has *Look around* instead). A video never opens either by itself. There, pinch for its buttons; pinch away from them to hide them, or, in 6DoF, hold the
   pinch for a moment, then move your hand to move the screen. In 6DoF the screen stays where it is in the room: lean in,
   walk up to it or look at it from the side. In the cinema you're on a sofa in the middle, among rows of seats, with the projector's
   box behind you and only the video and a few dim lamps for light. *Bigger* moves you a row nearer to the screen, so there's one row fewer in front, and *Smaller* a row back.
@@ -323,6 +324,10 @@ floor, `[Anchor]` placed objects, `[Hands]` hand tracking and grabs, `[Pinch]` t
 errors are always kept.
 
 ## Recording clips
+
+On the iPhone, the round button off the settings menu's top right corner films what you see: one flat, undistorted picture, 1600 by 900 at 30 a second, made on the phone's video chip so the
+view stays at 60. It's red while it records. Press it again to stop, and the video goes to your photos, or to the app's folder in Files if it may not add photos. The app's own sounds are in it, but not
+those of web pages (YouTube, Spotify and the other sites), nor a web video that fills the view, and protected videos stay black.
 
 To film what one eye sees, without the lens distortion, record the phone's screen while using the
 app in the viewer, then flatten one eye with `Tools/record_eye.py`:

@@ -66,7 +66,11 @@ namespace CardboardXR.Demos
             {
                 (Volume = gameObject.AddComponent<VolumeGesture>()).Initialize(this);
                 (Photos = gameObject.AddComponent<PhotoGestures>()).Initialize(this);
+                gameObject.AddComponent<HandOverWindows>().Initialize(this);
+                gameObject.AddComponent<HandTouch>().Initialize(m_HandTracker, m_HandRig);
             }
+            if (m_Rig != null)
+                gameObject.AddComponent<ViewRecorder>().Initialize(this);
             if (m_Rig != null && m_Fusion != null && m_Passthrough != null)
                 (Cover = gameObject.AddComponent<StartCover>()).Initialize(this);
             if (m_Passthrough != null && m_Room != null)

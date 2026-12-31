@@ -99,6 +99,75 @@ namespace CardboardXR.Stereo.Tests
             Assert.That(place.Point.z, Is.InRange(0.7f, 0.85f));
         }
 
+        // An arm raised from the hip swings out from the head as it comes up: only a hand held farther out pushes the window away.
+        [Test]
+        public void RaisingTheHandDoesntPushItAway()
+        {
+            var place = InFront();
+            var far = Vector3.ProjectOnPlane(place.Point - k_Head, Vector3.up).magnitude;
+            place.Grab(k_Head, new Vector3(0f, -0.3f, 0.35f));
+            for (var i = 0; i <= 120; i++)
+                place.Carry(k_Head, Vector3.Lerp(new Vector3(0f, -0.3f, 0.35f), new Vector3(0f, 0.02f, 0.55f), i / 60f), k_Frame);
+            Assert.AreEqual(far, Vector3.ProjectOnPlane(place.Point - k_Head, Vector3.up).magnitude, 0.06f);
+            Assert.Greater(place.Point.y, k_Head.y);
+            Assert.Greater(PanelPlace.Reach(new Vector3(0f, 0f, 0.3f), new Vector3(0f, 0f, 0.5f)), 1.6f);
+        }
+
+        [Test]
+        public void TheArrowsChangeOnlyTheHeight()
+        {
+            var at = new Vector3(0.4f, 1.2f, 1.5f);
+            Assert.Less(Vector3.Distance(new Vector3(0.4f, 1.3f, 1.5f), PanelGrab.Raised(at, 0.1f, 1.6f)), 1e-4f);
+            Assert.AreEqual(1.6f + PanelPlace.k_MaxHeight, PanelGrab.Raised(at, 9f, 1.6f).y, 1e-4f);
+            Assert.AreEqual(4f, PanelGrab.Raised(new Vector3(0f, 4f, 1f), 0.1f, 1.6f).y, "one that's beyond already stays");
+            var window = WorldUi.Panel("Window", null, WorldUi.WindowSize, 1.5f);
+            try
+            {
+                var lift = window.GetComponent<PanelGrab>().Lift;
+                var (up, down) = (window.Find("Up and Down/Move Up").gameObject, window.Find("Up and Down/Move Down").gameObject);
+                Assert.AreEqual(1, WindowLift.WayOf(up));
+                Assert.AreEqual(-1, WindowLift.WayOf(down));
+                Assert.AreEqual(0, WindowLift.WayOf(window.gameObject));
+                // A short pinch is one step, however short.
+                lift.Begin(1);
+                var moved = lift.Pull(k_Frame) + lift.Pull(k_Frame);
+                moved += lift.LetGo();
+                Assert.AreEqual(WindowLift.k_Step, moved, 1e-4f);
+                Assert.IsFalse(lift.IsHeld);
+                // Held for a second it goes a good way down.
+                lift.Begin(-1);
+                moved = 0f;
+                for (var i = 0; i < 60; i++)
+                    moved += lift.Pull(k_Frame);
+                moved += lift.LetGo();
+                Assert.That(moved, Is.InRange(-0.35f, -0.2f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(window.gameObject);
+            }
+        }
+
+        [Test]
+        public void TheDotStaysAsFarAsTheWindowJustPastItsEdge()
+        {
+            var window = WorldUi.Panel("Window", null, WorldUi.WindowSize, 1.5f);
+            try
+            {
+                window.SetPositionAndRotation(new Vector3(0f, 0f, 1.5f), Quaternion.identity);
+                var half = window.rect.width * window.lossyScale.x / 2f;
+                Ray At(float x) => new(Vector3.zero, new Vector3(x, 0f, 1.5f));
+                Assert.IsTrue(CardboardXR.Interaction.GazePointer.TryBeside(At(half * 1.2f), window, out var distance));
+                Assert.AreEqual(new Vector3(half * 1.2f, 0f, 1.5f).magnitude, distance, 1e-3f);
+                Assert.IsFalse(CardboardXR.Interaction.GazePointer.TryBeside(At(half * 2f), window, out _));
+                Assert.IsFalse(CardboardXR.Interaction.GazePointer.TryBeside(new Ray(Vector3.zero, Vector3.back), window, out _));
+            }
+            finally
+            {
+                Object.DestroyImmediate(window.gameObject);
+            }
+        }
+
         [Test]
         public void RecenteringPutsItInFrontTheSameWayAgain()
         {

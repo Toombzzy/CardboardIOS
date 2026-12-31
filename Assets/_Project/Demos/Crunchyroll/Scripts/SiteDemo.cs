@@ -66,11 +66,9 @@ namespace CardboardXR.Demos.Crunchyroll
         bool m_ByTouch;
         CoreState m_Before;
         // The pinch on the page: where it began, on the page and in the room, and how much it has scrolled.
-        bool m_Pressed;
-        bool m_Scrolling;
+        readonly PinchPull m_Pull = new();
         Vector2 m_PressedAt;
-        Vector3 m_From;
-        float m_Sent;
+        float m_Unsent;
 
         readonly Vector3[] m_World = new Vector3[4];
         readonly Vector2[] m_Corners = new Vector2[4];
@@ -192,7 +190,7 @@ namespace CardboardXR.Demos.Crunchyroll
             m_Voice.Update();
             UpdatePlayer();
             UpdatePicture();
-            if (m_Pressed && m_Core.HandRig.IsPinching && m_Core.HandTracker.IsTracking)
+            if (m_Pull.IsHeld && m_Core.HandRig.IsPinching && m_Core.HandTracker.IsTracking)
                 Move(m_Core.HandTracker.PinchPoint);
         }
 
@@ -462,31 +460,24 @@ namespace CardboardXR.Demos.Crunchyroll
                 Site.Press(m_PressedAt);
                 return true;
             }
-            m_Pressed = true;
-            m_Scrolling = false;
-            m_From = m_Core.HandTracker.PinchPoint;
-            m_Sent = 0f;
+            m_Pull.Begin(m_Core.HandTracker.PinchPoint, Time.unscaledTime);
+            m_Unsent = 0f;
             return true;
         }
 
         void Move(Vector3 hand)
         {
-            var up = Vector3.Dot(hand - m_From, m_Core.Head.up);
-            if (!m_Scrolling && Mathf.Abs(up) < SiteScreen.k_DragMeters)
+            m_Unsent += m_Pull.Move(hand, m_Core.Head.up, Time.unscaledDeltaTime) / SiteScreen.k_MetersPerView;
+            if (Mathf.Abs(m_Unsent) < 0.004f)
                 return;
-            m_Scrolling = true;
-            var share = up / SiteScreen.k_MetersPerView;
-            if (Mathf.Abs(share - m_Sent) < 0.004f)
-                return;
-            Site.Scroll(share - m_Sent);
-            m_Sent = share;
+            Site.Scroll(m_Unsent);
+            m_Unsent = 0f;
         }
 
         public void EndPinch()
         {
-            if (m_Pressed && !m_Scrolling)
+            if (m_Pull.IsHeld && !m_Pull.End(Time.unscaledTime, PinchRouter.WasLost))
                 Site.Press(m_PressedAt);
-            m_Pressed = false;
         }
 
         public bool TryControllerAction(ControllerAction action)
@@ -563,7 +554,7 @@ namespace CardboardXR.Demos.Crunchyroll
                 return;
             }
             m_Before = m_Core.State;
-            m_Pressed = false;
+            m_Pull.Reset();
             m_Voice.Stop();
             m_Panel.gameObject.SetActive(false);
             m_Core.Settings.Close();

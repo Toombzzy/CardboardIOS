@@ -1,11 +1,10 @@
-// The room behind whatever is near in the camera's picture, for the passthrough screen to show where the eyes see past a
-// near thing's edge and the camera didn't (PassthroughController.TakeDepth). It gives how far away that is, and a color for
-// where the camera never saw what's there (RoomMemory has it otherwise): the colors around the thing, spread in behind it, soft,
-// and never the thing's own. A hand is told from the room by it too (RoomMemoryPaint).
+// Everything made of the measured depth before the picture is drawn at it (Passthrough). First, the room behind whatever is near in the camera's
+// picture, by which a hand is told from the room, so that it isn't remembered as part of it (RoomMemoryPaint): how far away that is, and the colors
+// around the thing, spread in behind it, soft, and never the thing's own.
 //   Shrink makes a small copy of the picture with, in alpha, one over the depth (0 without any). Spread then gives each
 // place the average of those around it, by far the most of it from the farthest, in color and in depth.
 //   Before both, Steady averages the depth itself with that of the images before (DepthSteady).
-//   Reach and Outline tell the two sides of every step from near to far apart, for the picture's layers (PictureLayers).
+//   Near, Widen and Sheet make how far out the picture is drawn everywhere (PictureSheet).
 //   Gather and Smooth make the smooth depth of the whole room, without what's within reach (RoomDepth).
 Shader "CardboardXR/PassthroughFill"
 {
@@ -233,7 +232,7 @@ Shader "CardboardXR/PassthroughFill"
             #define PLACES 48
             // How far around a place counts, as a share of the image's width.
             #define REACH 0.16
-            // The same as in Passthrough.
+            // The same as in Near.
             #define WITHIN_REACH 1.3
             #define OUT_OF_REACH 0.9
             // A window's glass, a mirror or a dark corner reads as anything at all. Beyond 5 m a wrong depth no longer shows.
@@ -313,133 +312,116 @@ Shader "CardboardXR/PassthroughFill"
             ENDHLSL
         }
 
-        // For the picture's grid: around each place, one over the depth of the nearer side of a step (red) and of the farther (green), the same without
-        // a step, and whether one is close by (blue).
-        Pass
-        {
-            Name "Reach"
-            HLSLPROGRAM
-            #pragma fragment Frag
-            #include "PictureSteps.hlsl"
-
-            // How far the sides reach over each other, in pixels of the depth map: more than Outline looks, so that where the grid goes from the one to
-            // the other is out of its sight. And how far the farther side has to be drawn.
-            #define SIDES 3
-            #define CLOSE 5
-
-            float4 Frag(Varyings input) : SV_Target
-            {
-                float2 uv = input.uv;
-                float nearest = 0.0, farthest = 1e3, closest = 0.0, farOff = 1e3, steep = 0.0, steepClose = 0.0;
-                for (int y = -CLOSE; y <= CLOSE; y++)
-                    for (int x = -CLOSE; x <= CLOSE; x++)
-                    {
-                        float2 found = NearAndSteep(uv + float2(x, y) * _DepthMap_TexelSize.xy);
-                        float there = found.x;
-                        closest = max(closest, there);
-                        farOff = min(farOff, there);
-                        steepClose = max(steepClose, found.y);
-                        if (max(abs(x), abs(y)) > SIDES)
-                            continue;
-                        nearest = max(nearest, there);
-                        farthest = min(farthest, there);
-                        steep = max(steep, found.y);
-                    }
-                float isClose = IsStep(closest, farOff, steepClose) ? 1.0 : 0.0;
-                bool isStep = IsStep(nearest, farthest, steep);
-                float2 sum = 0.0, count = 0.0;
-                for (int j = -SIDES; j <= SIDES; j++)
-                    for (int i = -SIDES; i <= SIDES; i++)
-                    {
-                        float there = NearAndSteep(uv + float2(i, j) * _DepthMap_TexelSize.xy).x;
-                        float side = SideOf(there, nearest, farthest);
-                        float2 weight = isStep ? float2(saturate(2.0 * side - 1.0), saturate(1.0 - 2.0 * side)) : 1.0;
-                        weight *= exp(-(i * i + j * j) / (isStep ? 6.0 : 1.5));
-                        sum += there * weight;
-                        count += weight;
-                    }
-                // In alpha, whether there may be a step where Outline looks, which is nearer by: by the least that any of them is.
-                return float4(sum / max(count, 1e-5), isClose, min(closest - farOff, steepClose) > StepAt(0.0) ? 1.0 : 0.0);
-            }
-            ENDHLSL
-        }
-
-        // As fine as the picture: the two sides again, and in blue how much of this place is the nearer one's. The depth map is coarse and off at a
-        // step, so the places around vote, those of the same color the most: the outline comes from the picture. In alpha, whether there's a step.
-        Pass
-        {
-            Name "Outline"
-            HLSLPROGRAM
-            #pragma fragment Frag
-            #include "PictureSteps.hlsl"
-
-            TEXTURE2D(_CameraImage);
-            TEXTURE2D(_Reach);
-
-            #define AROUND 2
-
-            float4 Frag(Varyings input) : SV_Target
-            {
-                // By whole pixels of the map, or the outline would have its steps.
-                float2 at = input.uv * _DepthMap_TexelSize.zw - 0.5, middle = round(at);
-                float2 own = (middle + 0.5) * _DepthMap_TexelSize.xy;
-                // Most of the picture is nowhere near a step. Looking all around each place in it for one was most of what the outlines cost.
-                UNITY_BRANCH
-                if (SAMPLE_TEXTURE2D_LOD(_Reach, sampler_PointClamp, own, 0).a < 0.5)
-                {
-                    float plain = NearAndSteep(input.uv).x;
-                    return float4(plain, plain, 1.0, 0.0);
-                }
-                float nearest = 0.0, farthest = 1e3, steep = 0.0;
-                int x, y;
-                for (y = -AROUND; y <= AROUND; y++)
-                    for (x = -AROUND; x <= AROUND; x++)
-                    {
-                        float2 found = NearAndSteep((middle + float2(x, y) + 0.5) * _DepthMap_TexelSize.xy);
-                        nearest = max(nearest, found.x);
-                        farthest = min(farthest, found.x);
-                        steep = max(steep, found.y);
-                    }
-                if (!IsStep(nearest, farthest, steep))
-                {
-                    float here = NearAndSteep(input.uv).x;
-                    return float4(here, here, 1.0, 0.0);
-                }
-                float3 color = SAMPLE_TEXTURE2D_LOD(_CameraImage, sampler_LinearClamp, input.uv, 0).rgb;
-                float2 sum = 0.0, count = 0.0;
-                float votes = 0.0, all = 0.0;
-                for (y = -AROUND; y <= AROUND; y++)
-                    for (x = -AROUND; x <= AROUND; x++)
-                    {
-                        float2 place = middle + float2(x, y), off = place - at;
-                        float there = NearAndSteep((place + 0.5) * _DepthMap_TexelSize.xy).x;
-                        float side = SideOf(there, nearest, farthest);
-                        float2 weight = float2(saturate(2.0 * side - 1.0), saturate(1.0 - 2.0 * side));
-                        sum += there * weight;
-                        count += weight;
-                        float3 other = SAMPLE_TEXTURE2D_LOD(_CameraImage, sampler_LinearClamp, input.uv + off * _DepthMap_TexelSize.xy, 0).rgb - color;
-                        float vote = exp(-dot(off, off) / 3.0 - dot(other, other) / 0.02) * abs(2.0 * side - 1.0) + 1e-6 * exp(-dot(off, off));
-                        votes += side > 0.5 ? vote : 0.0;
-                        all += vote;
-                    }
-                return float4(sum / max(count, 1e-5), smoothstep(0.35, 0.65, votes / all), 1.0);
-            }
-            ENDHLSL
-        }
-
-        // One over the depth, and in green the most it changes from the pixel before to the one after, across or down.
+        // For the sheet: one over the depth of what's near, and where nothing is, that of the smooth room (or its own, without one).
         Pass
         {
             Name "Near"
             HLSLPROGRAM
             #pragma fragment Frag
-            #include "PictureSteps.hlsl"
+
+            TEXTURE2D_FLOAT(_DepthMap);
+            TEXTURE2D(_RoomMap);
+            float4 _SheetSize;
+            float _Unknown;
+
+            // Things nearer than the first of these, in one over the depth, keep their own depth, and beyond the second they're part of the
+            // room: 0.77 and 1.1 m. The same as in Gather.
+            #define WITHIN_REACH 1.3
+            #define OUT_OF_REACH 0.9
+            // A thing this much nearer than the smooth room, in one over the depth, stands in front of it, and keeps its own depth too: at the first a
+            // little, at the second in full. More than the sensor is off by at a fold, and less than what's within reach is in front of any wall.
+            #define IN_FRONT 0.1
+            #define WELL_IN_FRONT 0.25
 
             float4 Frag(Varyings input) : SV_Target
             {
-                float2 across = float2(_DepthMap_TexelSize.x, 0.0), down = float2(0.0, _DepthMap_TexelSize.y);
-                float steep = max(abs(Nearness(input.uv + across) - Nearness(input.uv - across)), abs(Nearness(input.uv + down) - Nearness(input.uv - down)));
-                return float4(Nearness(input.uv), steep, 0.0, 1.0);
+                float room = SAMPLE_TEXTURE2D_LOD(_RoomMap, sampler_LinearClamp, input.uv, 0).r;
+                // The third nearest of nine places here: a speck the sensor has wrong isn't a thing.
+                float3 nearest = 0.0;
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        float depth = SAMPLE_TEXTURE2D_LOD(_DepthMap, sampler_PointClamp, input.uv + float2(x, y) * _SheetSize.xy / 3.0, 0).r;
+                        float near = depth > 0.05 && depth < 100.0 ? 1.0 / clamp(depth, 0.3, 10.0) : room > 0.0 ? room : _Unknown;
+                        nearest = near > nearest.x ? float3(near, nearest.xy) : near > nearest.y ? float3(nearest.x, near, nearest.y) : float3(nearest.xy, max(near, nearest.z));
+                    }
+                float own = nearest.z;
+                float isNear = max(smoothstep(OUT_OF_REACH, WITHIN_REACH, own), smoothstep(IN_FRONT, WELL_IN_FRONT, own - room));
+                return float4(room > 0.0 ? max(room, lerp(room, own, isNear)) : own, 0.0, 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        // Has every near thing reach out past its edges, less and less: hardly at first, so the edge itself is as near as the thing, then down to the room.
+        // First across, then down, which together go around it in a circle.
+        Pass
+        {
+            Name "Widen"
+            HLSLPROGRAM
+            #pragma fragment Frag
+
+            TEXTURE2D(_NearMap);
+            float4 _Way;
+
+            // How far down it is, in one over the depth, by the square of how far away, at unit distance. An eye is 3 cm from the camera's place, so beside a
+            // hand held close the picture is squeezed or stretched by some two fifths at the most, over about 15 degrees. Over more, it's by less, but more of the room
+            // bends as the hand goes by.
+            #define DOWN 24.0
+            #define PLACES 32
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float near = 0.0;
+                for (int i = -PLACES; i <= PLACES; i++)
+                {
+                    float off = i * _Way.z;
+                    near = max(near, SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + i * _Way.xy, 0).r - DOWN * off * off);
+                }
+                return float4(near, 0.0, 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        // The sheet itself: what Widen gave, without its creases, and most of the way there from where it was.
+        Pass
+        {
+            Name "Sheet"
+            HLSLPROGRAM
+            #pragma fragment Frag
+
+            TEXTURE2D(_NearMap);
+            float4 _SheetSize;
+            TEXTURE2D(_PastRoom);
+            float _HasPast;
+            float4x4 _NowToPast;
+            float4 _Frustum;
+            float4 _PastFrustum;
+            // How much of this image goes in, where it's nearer than before and where it's farther.
+            float4 _Shares;
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float sum = 0.0, count = 0.0;
+                for (int y = -3; y <= 3; y++)
+                    for (int x = -3; x <= 3; x++)
+                    {
+                        float weight = exp(-(x * x + y * y) / 6.0);
+                        sum += SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + float2(x, y) * _SheetSize.xy, 0).r * weight;
+                        count += weight;
+                    }
+                float now = max(sum / count, 0.02);
+                if (_HasPast < 0.5)
+                    return float4(now, 0.0, 0.0, 0.0);
+                // The same place in the room, where it was before.
+                float3 there = mul(_NowToPast, float4(float3(_Frustum.xy + (input.uv - 0.5) * _Frustum.zw, 1.0) / now, 1.0)).xyz;
+                if (there.z < 0.05)
+                    return float4(now, 0.0, 0.0, 0.0);
+                float2 at = (there.xy / there.z - _PastFrustum.xy) / _PastFrustum.zw + 0.5;
+                float past = SAMPLE_TEXTURE2D_LOD(_PastRoom, sampler_LinearClamp, at, 0).r;
+                // Bit by bit out of it at the edges, or what just came into view would show as a line.
+                float2 inside = min(at, 1.0 - at);
+                float known = smoothstep(0.0, 0.08, min(inside.x, inside.y));
+                return float4(lerp(now, past, (1.0 - (now > past ? _Shares.x : _Shares.y)) * known), 0.0, 0.0, 0.0);
             }
             ENDHLSL
         }

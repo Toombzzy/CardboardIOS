@@ -17,9 +17,7 @@ namespace CardboardXR.Stereo
     // true scale and the rest is spread outward, more toward the edges (Spread). ARKit tracks with the main
     // lens only, so a wider lens isn't an option. Where the phone measures depth (LiDAR) and the Real room depth setting is on, the image is
     // drawn on a grid pushed out to the depth measured in each place, and the eyes stay apart, so the
-    // room, the user's hand and virtual things all have their true depth. Where an eye sees past a near thing to what the
-    // camera doesn't see, what it saw there before fills the gap (RoomMemory), or else the colors around it
-    // (CardboardXR/PassthroughFill), which alone looked like a blurred shadow of the hand. What follows about a flat image
+    // room, the user's hand and virtual things all have their true depth. It's one smooth piece (PictureSheet), so nothing in it shows twice. What follows about a flat image
     // is for phones without it. Passthrough needs 6DoF, since ARCore must run, and hides the virtual environment (every
     // VirtualEnvironment, in whichever scene).
     // Switching to 3DoF turns it off until 6DoF is back. The "passthrough" launch option (1) starts
@@ -41,20 +39,14 @@ namespace CardboardXR.Stereo
         static readonly int k_FlatDistanceId = Shader.PropertyToID("_FlatDistance");
         static readonly int k_ZWriteId = Shader.PropertyToID("_DepthWrite");
         static readonly int k_ZTestId = Shader.PropertyToID("_DepthTest");
-        static readonly int k_RoomMapId = Shader.PropertyToID("_RoomMap");
-        static readonly int k_LayerId = Shader.PropertyToID("_Layer");
-        static readonly int k_MemoryId = Shader.PropertyToID("_Memory");
-        static readonly int k_MemoryNearId = Shader.PropertyToID("_MemoryNear");
-        static readonly int k_HasMemoryId = Shader.PropertyToID("_HasMemory");
         static readonly int k_CameraFilterId = Shader.PropertyToID("_CameraFilter");
-        static readonly int k_CameraToSessionId = Shader.PropertyToID("_CameraToSession");
         // How much nearer than the room behind it something within reach has to be to count as a hand and not be
         // remembered, in one over the depth: with a hand tracked, and without, when it may be furniture.
         const float k_HandStep = 0.4f;
         const float k_LikelyHandStep = 1f;
-        // The grid's cells across and down, finer than which the depth sensor doesn't see.
-        const int k_GridWidth = 256;
-        const int k_GridHeight = 192;
+        // The grid's cells across and down: the sheet it's laid on is smooth (PictureSheet).
+        const int k_GridWidth = 128;
+        const int k_GridHeight = 96;
         // How far away the remembered room around the image is, with the eyes apart and together, in meters.
         const float k_RoomDistance = 3f;
         const float k_FarDistance = 50f;
@@ -84,6 +76,8 @@ namespace CardboardXR.Stereo
         [SerializeField] RoomMemory m_Memory;
         [Tooltip("Makes the room behind near things (CardboardXR/PassthroughFill).")]
         [SerializeField] Material m_FillMaterial;
+        [Tooltip("Draws the hand over windows (CardboardXR/HandCover).")]
+        [SerializeField] Material m_HandCoverMaterial;
 
         ARCameraManager m_CameraManager;
         TrackedPoseDriver m_PoseDriver;
@@ -120,9 +114,7 @@ namespace CardboardXR.Stereo
         bool m_Logged;
         CameraFormat m_Format;
         float m_ShownDistance;
-        // The picture's other layers: what's behind near things, and the farther side of every step (CardboardXR/Passthrough).
-        readonly (MeshRenderer shown, Material material)[] m_Others = new (MeshRenderer, Material)[2];
-        PictureLayers m_Layers;
+        PictureSheet m_Sheet;
         DepthSteady m_Steady;
         RoomDepth m_RoomDepth;
         // This image's depth, until the camera has its place.
@@ -209,12 +201,8 @@ namespace CardboardXR.Stereo
                 Destroy(m_Quad);
             if (m_Grid != null)
                 Destroy(m_Grid);
-            foreach (var (_, material) in m_Others)
-            {
-                if (material != null)
-                    Destroy(material);
-            }
-            m_Layers?.Dispose();
+            m_Sheet?.Dispose();
+            m_HandCover?.Dispose();
             m_Depth.Dispose();
             m_Commands?.Release();
             m_Steady?.Dispose();
@@ -279,6 +267,7 @@ namespace CardboardXR.Stereo
             m_NewDepth = null;
             m_Steady?.Reset();
             m_RoomDepth?.Reset();
+            m_Sheet?.Reset();
             SetRealDepth(false);
             if (m_Rig != null)
                 m_Rig.MonoEyes = on && !ExpectsDepth;
@@ -286,6 +275,9 @@ namespace CardboardXR.Stereo
             m_Screen.enabled = false;
             m_NewImage = false;
             m_ShownDepth = null;
+            m_ThingsDepth = null;
+            RealThings.Hide();
+            m_HandCover?.Hide();
             if (m_Memory != null)
             {
                 m_Memory.Show(on, VisionSettings.FillEdges.On);
@@ -357,10 +349,64 @@ namespace CardboardXR.Stereo
             LogCameraMaterial(args);
         }
 
+        // Whether the picture is to be drawn at its measured depth.
+        bool ShowsDepth => VisionSettings.RealDepth.On && m_Rig != null && !m_Rig.IsMono;
+
+        // Lets real things cover virtual ones, while there are any (RealThings).
+        void ShowRealThings()
+        {
+            if (!RealThings.IsWanted)
+            {
+                m_HandCover?.Hide();
+                return;
+            }
+            if (m_ThingsDepth != null && Time.unscaledTime - m_LastThings < k_DepthHoldSeconds)
+            {
+                RealThings.Show(m_Texture, m_ThingsDepth, m_RealDepth && m_Sheet != null ? m_Sheet.Map : null, Frustum, VisionSettings.LiveView.Value / 100f - 1f, m_Screen.transform);
+                ShowHandCover();
+            }
+            else
+            {
+                RealThings.Hide();
+                m_HandCover?.Hide();
+            }
+        }
+
+        HandCover m_HandCover;
+        System.Collections.Generic.IReadOnlyList<Vector3> m_HandJoints;
+        float m_HandShown;
+
+        // Has the picture of a hand with these joints drawn over the windows, this much of it from 0 to 1, until it's called again (HandOverWindows).
+        public void CoverWindows(System.Collections.Generic.IReadOnlyList<Vector3> joints, float shown)
+        {
+            m_HandJoints = joints;
+            m_HandShown = shown;
+        }
+
+        void ShowHandCover()
+        {
+            if (m_HandShown <= 0f || m_HandCoverMaterial == null || m_ScreenFilter.sharedMesh != m_Grid || !HandCover.TryFind(m_HandJoints, m_Screen.transform.worldToLocalMatrix, Frustum,
+                    new Vector2Int(k_GridWidth, k_GridHeight), out var box, out var farthest))
+            {
+                m_HandCover?.Hide();
+                return;
+            }
+            m_HandCover ??= new HandCover(m_Screen.transform, m_HandCoverMaterial);
+            // As the screen itself was just given, so it's the same picture at the same place.
+            var material = m_HandCover.Material;
+            material.mainTexture = m_Screen.material.mainTexture;
+            material.SetFloat(k_RealDepthId, m_RealDepth ? 1f : 0f);
+            Place(material, m_FrustumCenter, m_FrustumSize, m_ShownDistance, VisionSettings.LiveView.Value / 100f - 1f);
+            m_HandCover.Show(m_Grid, box, farthest, m_HandShown);
+        }
+
+        Texture m_ThingsDepth;
+        float m_LastThings = float.NegativeInfinity;
+
         // Takes the depth measured for this image, if the phone measures it, for LateUpdate to show.
         void TakeDepth(Matrix4x4 widened)
         {
-            if (!VisionSettings.RealDepth.On || m_Rig == null || m_Rig.IsMono || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled ||
+            if (!ShowsDepth && !RealThings.IsWanted || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled ||
                 Application.platform != RuntimePlatform.IPhonePlayer)
                 return;
             var depth = m_Depth.Take(m_Occlusion.subsystem);
@@ -380,81 +426,31 @@ namespace CardboardXR.Stereo
             if (!m_RealDepth)
                 SetRealDepth(true);
             m_RoomDepth ??= new RoomDepth(m_FillMaterial);
-            var camera = m_ArCamera.transform;
-            m_RoomDepth.Add(depth, Matrix4x4.identity, Frustum, Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one),
-                1f / Distance, Time.unscaledTime);
-            var outline = CameraQuality.Now.Outline;
-            if (m_Layers != null && m_Layers.OutlineWidth != outline)
-            {
-                m_Layers.Dispose();
-                m_Layers = null;
-            }
-            m_Layers ??= new PictureLayers(m_FillMaterial, outline);
-            m_Layers.Add(m_Texture != null ? m_Texture : m_Screen.material.mainTexture, depth, 1f / Distance);
+            m_RoomDepth.Add(depth, Matrix4x4.identity, Frustum, CameraToSession, 1f / Distance, Time.unscaledTime);
+            m_Sheet ??= new PictureSheet(m_FillMaterial);
+            AddToSheet(depth);
         }
+
+        void AddToSheet(Texture depth) => m_Sheet.Add(m_Texture != null ? m_Texture : m_Screen.material.mainTexture, depth, m_RoomDepth.Map, Frustum, CameraToSession,
+            1f / Distance, Time.unscaledTime, VisionSettings.FillEdges.On);
+
+        Matrix4x4 CameraToSession => Matrix4x4.TRS(m_ArCamera.transform.localPosition, m_ArCamera.transform.localRotation, Vector3.one);
 
         Vector4 Frustum => new(m_FrustumCenter.x, m_FrustumCenter.y, m_FrustumSize.x, m_FrustumSize.y);
-
-        // The screen itself is the last layer, over these two, each a copy of it.
-        void ShowOthers(bool shown)
-        {
-            for (var i = 0; i < m_Others.Length; i++)
-            {
-                if (m_Others[i].shown == null && shown && m_FillMaterial != null)
-                {
-                    var layer = m_Others.Length - i;
-                    var copy = new GameObject($"Passthrough Layer {layer}", typeof(MeshFilter), typeof(MeshRenderer)) { layer = m_Screen.gameObject.layer };
-                    copy.transform.SetParent(m_Screen.transform, false);
-                    copy.GetComponent<MeshFilter>().sharedMesh = m_Grid;
-                    var renderer = copy.GetComponent<MeshRenderer>();
-                    renderer.shadowCastingMode = ShadowCastingMode.Off;
-                    renderer.receiveShadows = false;
-                    var material = new Material(m_Screen.material) { name = copy.name, renderQueue = (int)RenderQueue.Background + i };
-                    material.SetFloat(k_LayerId, layer);
-                    material.SetFloat(k_RealDepthId, 1f);
-                    // What's behind near things hides nothing.
-                    material.SetFloat(k_ZWriteId, layer == PictureLayers.k_Behind ? 0f : 1f);
-                    material.SetFloat(k_ZTestId, (float)CompareFunction.LessEqual);
-                    renderer.sharedMaterial = material;
-                    m_Others[i] = (renderer, material);
-                }
-                if (m_Others[i].shown != null)
-                    m_Others[i].shown.enabled = shown;
-            }
-            m_Screen.material.renderQueue = (int)RenderQueue.Background + m_Others.Length;
-        }
 
         // Where the screen's shader puts the image.
         void PlaceScreen(Vector2 center, Vector2 size, float distance, float spread)
         {
-            Place(m_Screen.material);
-            foreach (var (shown, material) in m_Others)
-            {
-                if (shown != null && shown.enabled)
-                    Place(material);
-            }
-
-            void Place(Material material)
-            {
-                PlaceImage(material, center, size, distance, spread);
-                if (!m_RealDepth || m_Layers == null)
-                    return;
-                material.mainTexture = m_Screen.material.mainTexture;
-                m_Layers.Show(material);
-                material.SetTexture(k_RoomMapId, m_RoomDepth?.Map);
-                var memory = m_Memory != null ? m_Memory.Behind : null;
-                material.SetFloat(k_HasMemoryId, memory != null ? 1f : 0f);
-                material.SetTexture(k_MemoryId, memory);
-                material.SetTexture(k_MemoryNearId, m_Memory != null ? m_Memory.NearMap : null);
-                material.SetMatrix(k_CameraToSessionId, Matrix4x4.Rotate(m_ArCamera.transform.localRotation));
-            }
+            Place(m_Screen.material, center, size, distance, spread);
         }
 
-        static void PlaceImage(Material material, Vector2 center, Vector2 size, float distance, float spread)
+        void Place(Material material, Vector2 center, Vector2 size, float distance, float spread)
         {
             material.SetFloat(k_FlatDistanceId, distance);
             material.SetVector(k_DepthFrustumId, new Vector4(center.x, center.y, size.x, size.y));
             material.SetFloat(k_SpreadId, spread);
+            if (m_RealDepth && m_Sheet != null)
+                m_Sheet.Show(material);
         }
 
         // Between the grid at its measured depths, with the eyes apart, and the flat image.
@@ -470,7 +466,6 @@ namespace CardboardXR.Stereo
             // Near parts of the grid hide far ones, but nothing virtual (see the shader).
             material.SetFloat(k_ZWriteId, real ? 1f : 0f);
             material.SetFloat(k_ZTestId, (float)(real ? CompareFunction.LessEqual : CompareFunction.Always));
-            ShowOthers(real);
             // The remembered room meets the image's edges about where the walls are, not at the horizon.
             if (m_Memory != null)
                 m_Memory.SetDistance(real ? k_RoomDistance : k_FarDistance);
@@ -695,11 +690,11 @@ namespace CardboardXR.Stereo
         // What the menus' glass shows of the room (Glass.shader): the small picture made for the depth, or none.
         void ShowInGlass(bool on)
         {
-            on &= m_RealDepth && m_Layers != null;
+            on &= m_RealDepth && m_Sheet != null;
             Shader.SetGlobalFloat(k_GlassOnId, on ? 1f : 0f);
             if (!on)
                 return;
-            Shader.SetGlobalTexture(k_GlassPictureId, m_Layers.Small);
+            Shader.SetGlobalTexture(k_GlassPictureId, m_Sheet.Small);
             Shader.SetGlobalVector(k_GlassFrustumId, Frustum);
             Shader.SetGlobalMatrix(k_GlassToCameraId, Matrix4x4.Rotate(Quaternion.Inverse(m_ArCamera.transform.rotation)));
         }
@@ -742,14 +737,15 @@ namespace CardboardXR.Stereo
             if (m_NewImage && m_NewDepth != null && m_FillMaterial != null)
             {
                 m_Steady ??= new DepthSteady(m_FillMaterial);
-                var camera = m_ArCamera.transform;
-                ShowDepth(m_Steady.Add(m_NewDepth, m_ImageToDepth, Frustum,
-                    Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one)));
+                m_ThingsDepth = m_Steady.Add(m_NewDepth, m_ImageToDepth, Frustum, CameraToSession);
+                m_LastThings = Time.unscaledTime;
+                if (ShowsDepth)
+                    ShowDepth(m_ThingsDepth);
             }
-            // Its colors and outlines come from the picture, which would otherwise be the one before in them.
-            else if (m_NewImage && m_RealDepth && m_ShownDepth != null && m_Layers != null)
+            // The glass and the edges around the picture have its colors, which would otherwise be those of the one before.
+            else if (m_NewImage && m_RealDepth && m_ShownDepth != null && m_Sheet != null)
             {
-                m_Layers.Add(m_Texture, m_ShownDepth, 1f / Distance);
+                AddToSheet(m_ShownDepth);
             }
             m_NewDepth = null;
             if (m_RealDepth && (Time.unscaledTime - m_LastDepth > k_DepthHoldSeconds || !VisionSettings.RealDepth.On || m_Rig.IsMono))
@@ -766,7 +762,7 @@ namespace CardboardXR.Stereo
                 m_Memory.HeadToCamera = -m_Fusion.ShownCameraToEyes;
             // Eased in proportion, so moving from 2 m to 0.3 m takes as long as 0.3 m to 0.045 m would.
             if (m_Memory != null)
-                m_Memory.ShowLive(waits ? null : m_RealDepth && m_Layers != null ? m_Layers.Small : m_Texture, m_ArCamera.transform.localRotation, Frustum);
+                m_Memory.ShowLive(waits ? null : m_RealDepth && m_Sheet != null ? m_Sheet.Small : m_Texture, m_ArCamera.transform.localRotation, Frustum);
             var target = Mathf.Max(Distance, k_MinDistance);
             var step = 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FocusSeconds);
             m_ShownDistance = Mathf.Exp(Mathf.Lerp(Mathf.Log(m_ShownDistance), Mathf.Log(target), step));
@@ -778,17 +774,16 @@ namespace CardboardXR.Stereo
             var screen = m_Screen.transform;
             screen.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             screen.localScale = Vector3.one;
+            ShowRealThings();
 
             // Here rather than as the image arrives, when the AR camera may not have its pose yet.
-            // A focus means a hand is in the image. The room behind near things comes from the memory too, so with
-            // measured depth it's kept even when it isn't shown around the image.
-            if (m_NewImage && m_Memory != null && (VisionSettings.FillEdges.On || m_RealDepth))
+            // A focus means a hand is in the image.
+            if (m_NewImage && m_Memory != null && VisionSettings.FillEdges.On)
             {
-                m_Memory.KeepNear(m_ArCamera.transform.localPosition);
                 var hasHand = m_FocusDistance.HasValue;
-                if (m_RealDepth && m_Layers != null)
+                if (m_RealDepth && m_Sheet != null)
                     m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, false,
-                        m_Layers.Small, m_Layers.Fill, hasHand ? k_HandStep : k_LikelyHandStep);
+                        m_Sheet.Small, m_Sheet.Fill, hasHand ? k_HandStep : k_LikelyHandStep);
                 else
                     m_Memory.Paint(m_Texture, m_ArCamera.transform.localRotation, m_FrustumCenter, m_FrustumSize, hasHand);
             }

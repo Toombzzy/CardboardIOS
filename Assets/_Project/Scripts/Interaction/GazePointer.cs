@@ -81,6 +81,33 @@ namespace CardboardXR.Interaction
             ExecuteEvents.Execute(handler, EventData, ExecuteEvents.pointerClickHandler);
         }
 
+        // A click kept for when a pinch ends: what on, and where the gaze was on it.
+        public readonly struct HeldClick
+        {
+            public readonly GameObject Handler;
+            public readonly RaycastResult At;
+
+            public HeldClick(GameObject handler, RaycastResult at) => (Handler, At) = (handler, at);
+        }
+
+        public HeldClick HoldClick()
+        {
+            var target = PinchTarget;
+            return new HeldClick(target != null ? ExecuteEvents.GetEventHandler<IPointerClickHandler>(target) : null, EventData.pointerCurrentRaycast);
+        }
+
+        // Clicks what was pinched, wherever the gaze is by now.
+        public void Click(HeldClick held)
+        {
+            if (held.Handler == null || !held.Handler.activeInHierarchy || !IsInteractive(held.Handler))
+                return;
+            var now = EventData.pointerCurrentRaycast;
+            EventData.pointerCurrentRaycast = held.At;
+            ExecuteEvents.Execute(held.Handler, EventData, ExecuteEvents.pointerClickHandler);
+            EventData.pointerCurrentRaycast = now;
+            Debug.Log($"[Gaze] Clicked {held.Handler.name}, as the pinch ended");
+        }
+
         // The distance to the target along the ray, or the maximum distance when there's none.
         public float TargetDistance { get; private set; }
 
@@ -123,7 +150,41 @@ namespace CardboardXR.Interaction
             var showReticle = !RayOverride.HasValue;
             if (m_Reticle.gameObject.activeSelf != showReticle)
                 m_Reticle.gameObject.SetActive(showReticle);
-            m_Reticle.SetTarget(TargetDistance, IsInteractive(m_Target));
+            m_Reticle.SetTarget(DotDistance(ray, found ? result.distance : float.PositiveInfinity), IsInteractive(m_Target));
+        }
+
+        // How far past a window's edge, as a share of its size, the dot is still as far away as the window.
+        const float k_BesideWindow = 0.35f;
+        GameObject m_DotOn;
+        RectTransform m_Window;
+
+        // How far away to show the dot, or 0 to leave it as far away as it was. It used to go to the end of the ray whenever nothing was there, and to the wall
+        // behind in the gap between two windows. Each eye sees the dot from its own side, so whenever its distance changes it moves sideways in both, by a
+        // degree and a half in the worst case, even with one eye closed: at a window's edge it jumped off whatever was being aimed at.
+        float DotDistance(Ray ray, float reach)
+        {
+            if (m_Target != m_DotOn)
+            {
+                m_DotOn = m_Target;
+                var canvas = m_Target != null ? m_Target.GetComponentInParent<GazeCanvas>() : null;
+                if (canvas != null)
+                    m_Window = (RectTransform)canvas.transform;
+                else if (m_Target != null && IsInteractive(m_Target))
+                    m_Window = null;
+            }
+            if (m_Window != null && m_Window.gameObject.activeInHierarchy && TryBeside(ray, m_Window, out var distance) && distance < reach)
+                return distance;
+            return float.IsPositiveInfinity(reach) ? 0f : reach;
+        }
+
+        // Where a ray meets a window's plane, if that's on it or just beside it. Public, for testing.
+        public static bool TryBeside(Ray ray, RectTransform window, out float distance)
+        {
+            if (!new Plane(window.forward, window.position).Raycast(ray, out distance))
+                return false;
+            var at = (Vector2)window.InverseTransformPoint(ray.GetPoint(distance)) - window.rect.center;
+            var half = window.rect.size * (0.5f + k_BesideWindow);
+            return Mathf.Abs(at.x) < half.x && Mathf.Abs(at.y) < half.y;
         }
 
         // Presses the target, as the viewer's button touching the screen does.

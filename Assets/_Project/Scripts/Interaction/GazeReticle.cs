@@ -31,7 +31,10 @@ namespace CardboardXR.Interaction
 
         MeshRenderer m_Renderer;
         MaterialPropertyBlock m_Block;
-        float m_Distance = 10f;
+        // One over how far away it is and is going: what each eye sees goes by that.
+        float m_Near = 0.5f;
+        float m_ToNear = 0.5f;
+        const float k_MoveSeconds = 0.08f;
         bool m_Interactive;
         // 0 is the dot, 1 the full ring.
         float m_Growth;
@@ -40,9 +43,11 @@ namespace CardboardXR.Interaction
         // otherwise nothing says whether a pinch will register.
         public bool HandSeen { get; set; }
 
+        // distance: 0 to leave it as far away as it was.
         public void SetTarget(float distance, bool interactive)
         {
-            m_Distance = Mathf.Max(distance, m_MinDistance);
+            if (distance > 0f)
+                m_ToNear = 1f / Mathf.Max(distance, m_MinDistance);
             m_Interactive = interactive;
         }
 
@@ -56,6 +61,10 @@ namespace CardboardXR.Interaction
         {
             m_Growth = Mathf.Lerp(m_Growth, m_Interactive ? 1f : 0f, Mathf.Clamp01(Time.unscaledDeltaTime * m_GrowthSpeed));
 
+            // Gliding there: the depth of a real surface is never still.
+            m_Near = Mathf.Lerp(m_Near, m_ToNear, 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_MoveSeconds));
+            var distance = 1f / m_Near;
+
             // Radii per meter of distance.
             var scale = VisionSettings.PointerSize.Value / 100f;
             var inner = RadiusForDiameter(scale * m_GrowthDegrees * m_Growth);
@@ -63,8 +72,8 @@ namespace CardboardXR.Interaction
             var outline = Mathf.Tan(m_OutlineDegrees * Mathf.Deg2Rad);
             var quadRadius = outer + outline;
 
-            transform.localPosition = new Vector3(0f, 0f, m_Distance);
-            var size = 2f * quadRadius * m_Distance;
+            transform.localPosition = new Vector3(0f, 0f, distance);
+            var size = 2f * quadRadius * distance;
             transform.localScale = new Vector3(size, size, 1f);
             m_Block.SetFloat(k_Inner, inner / quadRadius);
             m_Block.SetFloat(k_Outer, outer / quadRadius);

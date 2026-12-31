@@ -68,6 +68,23 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(1, pace.Queue);
         }
 
+        // As in the log of 2026-12-31, second one: 13 ms at the smallest size, for minutes, and it never got its sharpness back.
+        [Test]
+        public void SharpnessComesBackWhenItWouldFit()
+        {
+            var pace = new FramePace();
+            Run(pace, 60f, 35f, 40f);
+            var step = pace.Step;
+            Assert.Greater(step, 0);
+            Run(pace, FramePace.k_FirstHold + 3f, 60f, 15.5f);
+            Assert.AreEqual(step, pace.Step, "it wouldn't fit");
+            Run(pace, FramePace.k_FirstHold + 3f, 60f, 11f);
+            Assert.AreEqual(step - 1, pace.Step);
+            Run(pace, 200f, 60f, 11f);
+            Assert.AreEqual(k_Scale, pace.Scale(k_Scale));
+            Assert.AreEqual(2, pace.Queue, "one at a time needs more room than that");
+        }
+
         [Test]
         public void AHotPhoneIsntGivenMoreAndLoadingDoesntCount()
         {

@@ -79,6 +79,7 @@ namespace CardboardXR.Hands
 
         void OnSelectExited(SelectExitEventArgs args)
         {
+            ComeOut();
             var moved = Vector3.Distance(m_PickedUpAt, transform.position);
             if (args.isCanceled)
             {
@@ -94,6 +95,20 @@ namespace CardboardXR.Hands
             m_StillFor = 0f;
             m_ThrownAt = Time.time;
             Debug.Log($"[Hands] Let go of {name} {moved:F2} m from where it was picked up");
+        }
+
+        // Out of the table or wall it was let go of in, where physics would hold it or drop it through.
+        void ComeOut()
+        {
+            if (s_Head == null)
+                s_Head = FindAnyObjectByType<HeadPoseFusion>();
+            if (s_Head == null || !TryGetComponent<Collider>(out var own))
+                return;
+            var free = RoomSurfaces.Free(own, s_Head.transform.position);
+            if ((free - transform.position).sqrMagnitude < 1e-6f)
+                return;
+            Debug.Log($"[Hands] {name} was let go of inside something real: moved {Vector3.Distance(free, transform.position) * 100f:F0} cm out of it");
+            transform.position = m_Body.position = free;
         }
 
         void Freeze()

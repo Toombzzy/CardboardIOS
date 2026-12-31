@@ -1071,7 +1071,7 @@ namespace CardboardXR.Demos
             {
                 Use(on);
                 // For the window's size, and nothing in it (PanelGrab).
-                if (WindowCorner.IsOn(gazeTarget))
+                if (WindowCorner.IsOn(gazeTarget) || WindowLift.WayOf(gazeTarget) != 0)
                     return true;
                 return Take(on, gazeTarget, source);
             }

@@ -18,21 +18,21 @@ namespace CardboardXR.Demos
     // only its line in VisionSettings. Lives on the Demos object, as AppLibrary does. Logs [Settings].
     public class VisionPanel : MonoBehaviour
     {
-        // In dp. Larger than the apps' windows: there are nine pages to look at one by one, and a gap between their buttons keeps the gaze from resting on two.
+        // In dp. As tall as the apps' windows: what doesn't fit is scrolled to (MenuScroll), the pages at the left and the settings each by themselves.
         public const float k_Width = 800f;
-        public const float k_Height = 484f;
+        public const float k_Height = WorldUi.k_WindowHeight;
         const float k_InnerHeight = k_Height - 2f * WorldUi.k_Edge;
         const float k_Padding = 10f;
         // Under it, as an app's buttons are.
         const float k_FooterHeight = 60f;
-        // The most settings a page has room for.
+        // More settings than this on a page are too many to look through.
         public const int k_MaxRows = 8;
         // The buttons in the rows are made this much smaller, which keeps them clear of each other; what's written beside them isn't.
         const float k_ButtonScale = 0.78f;
         const float k_RowButton = M3Theme.k_Target * k_ButtonScale;
-        const float k_RowHeight = k_InnerHeight / k_MaxRows;
-        public const int k_MaxPages = 9;
-        const float k_TabHeight = k_InnerHeight / k_MaxPages;
+        // Neither goes into the window's height evenly, so where there's more, some of it always shows. And there's a gap between buttons, so the gaze doesn't rest on two.
+        const float k_RowHeight = 54f;
+        const float k_TabHeight = 50f;
         const float k_RailWidth = 152f;
         const float k_RowsWidth = k_Width - 2f * k_Padding - k_RailWidth - k_Padding;
         const float k_TitleWidth = 148f;
@@ -61,9 +61,10 @@ namespace CardboardXR.Demos
             public M3Button Toggle;
         }
 
-        readonly Dictionary<VisionPage, RectTransform> m_Pages = new();
+        readonly Dictionary<VisionPage, MenuScroll> m_Pages = new();
         readonly Dictionary<VisionPage, M3Button> m_Tabs = new();
         readonly List<Row> m_Rows = new();
+        MenuScroll m_Rail;
         TMP_Text m_Hint;
         // Whether the hand and its pinches are seen, under the Controls settings.
         TMP_Text m_HandCheck;
@@ -170,13 +171,14 @@ namespace CardboardXR.Demos
             if (m_Built)
                 return;
             m_Built = true;
-            const float top = k_InnerHeight / 2f;
-            var railX = -k_Width / 2f + k_Padding + k_RailWidth / 2f;
+            var pages = Enum.GetValues(typeof(VisionPage));
+            var railHeight = pages.Length * k_TabHeight;
+            m_Rail = MenuScroll.Add("Pages", m_Root, new Vector2(-k_Width / 2f + k_Padding + k_RailWidth / 2f, 0f), new Vector2(k_RailWidth, k_InnerHeight), railHeight);
             var index = 0;
-            foreach (VisionPage page in Enum.GetValues(typeof(VisionPage)))
+            foreach (VisionPage page in pages)
             {
-                var y = top - k_TabHeight / 2f - index++ * k_TabHeight;
-                m_Tabs[page] = M3.Button($"Page {page}", m_Root, VisionSettings.PageTitle(page), M3Button.Variant.Segment, new Vector2(railX, y),
+                var y = railHeight / 2f - k_TabHeight / 2f - index++ * k_TabHeight;
+                m_Tabs[page] = M3.Button($"Page {page}", m_Rail.Content, VisionSettings.PageTitle(page), M3Button.Variant.Segment, new Vector2(0f, y),
                     () => Press(() => ShowPage(page)), VisionSettings.PageIcon(page), k_RailWidth / k_ButtonScale);
                 Shrink(m_Tabs[page]);
             }
@@ -204,18 +206,21 @@ namespace CardboardXR.Demos
                 pair.Value.gameObject.SetActive(pair.Key == page);
             foreach (var pair in m_Tabs)
                 pair.Value.Selected = pair.Key == page;
+            m_Rail.BringIntoView((RectTransform)m_Tabs[page].transform, atOnce: !IsShown);
             m_Hint.text = k_Prompt;
             // The lenses' defaults change with the viewer.
             foreach (var row in m_Rows)
                 Refresh(row);
         }
 
-        RectTransform BuildPage(VisionPage page)
+        MenuScroll BuildPage(VisionPage page)
         {
-            var size = new Vector2(k_RowsWidth, k_MaxRows * k_RowHeight);
-            var group = M3.Group($"{page} Settings", m_Root,
-                new Vector2(k_Width / 2f - k_Padding - k_RowsWidth / 2f, 0f), size);
             var settings = VisionSettings.OnPage(page);
+            // With what's below the settings on some.
+            var rows = page switch { VisionPage.Controls => settings.Count + 2, VisionPage.Room => settings.Count + 3, VisionPage.Controllers => k_MaxRows, _ => settings.Count };
+            var size = new Vector2(k_RowsWidth, Mathf.Max(rows * k_RowHeight, k_InnerHeight));
+            var scroll = MenuScroll.Add($"{page} Settings", m_Root, new Vector2(k_Width / 2f - k_Padding - k_RowsWidth / 2f, 0f), new Vector2(k_RowsWidth, k_InnerHeight), size.y);
+            var group = scroll.Content;
             for (var i = 0; i < settings.Count; i++)
                 m_Rows.Add(BuildRow(group, settings[i], size.y / 2f - k_RowHeight / 2f - i * k_RowHeight));
             if (page == VisionPage.Controls)
@@ -234,7 +239,7 @@ namespace CardboardXR.Demos
             }
             if (page == VisionPage.Controllers)
                 BuildControllers(group, size.y / 2f - settings.Count * k_RowHeight, (k_MaxRows - settings.Count) * k_RowHeight);
-            return group;
+            return scroll;
         }
 
         // A live row: for finding where to hold the hand and trying the sensitivity, or comparing the hand

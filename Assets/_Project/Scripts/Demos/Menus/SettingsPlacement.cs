@@ -22,6 +22,7 @@ namespace CardboardXR.Demos
 
         PanelGrab m_Grab;
         WindowBadge m_PanelBadge;
+        RecordButton m_PanelRecord;
         bool m_IsPlaced;
         Vector3 m_LeftAt;
         int m_LeftFrame;
@@ -35,8 +36,12 @@ namespace CardboardXR.Demos
             m_Panel.gameObject.AddComponent<WindowShadow>().Over = () => m_Core.Settings.MenuShown;
             // The panel's own is only there while nothing's above it.
             m_PanelBadge = WindowBadge.Add(m_Panel, m_Core.Settings.Close);
+            m_PanelRecord = RecordButton.Add(m_Panel);
             foreach (var above in new[] { m_Library, m_Menu, m_OpenApps })
+            {
                 WindowBadge.Add(above, m_Core.Settings.Close, grab: m_Grab);
+                RecordButton.Add(above);
+            }
         }
 
         void OnEnable()
@@ -69,6 +74,8 @@ namespace CardboardXR.Demos
             var bare = !m_Library.gameObject.activeSelf && !m_Menu.gameObject.activeSelf && !m_OpenApps.gameObject.activeSelf;
             if (m_PanelBadge.gameObject.activeSelf != bare)
                 m_PanelBadge.gameObject.SetActive(bare);
+            if (m_PanelRecord.gameObject.activeSelf != bare)
+                m_PanelRecord.gameObject.SetActive(bare);
             var head = m_Core.Head;
             var recentered = m_Core.Fusion.RecenteredFrame;
             // If the last frame wasn't drawn, the panel is where SettingsSummoner had it, which says nothing.

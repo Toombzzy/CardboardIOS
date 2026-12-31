@@ -76,7 +76,7 @@ namespace CardboardXR.Demos
         [Tooltip("Where the tiles go.")]
         [SerializeField] RectTransform m_Grid;
         [SerializeField] TMP_Text m_Tagline;
-        const string k_FolderTagline = "Cubes, your own room, 360 videos, Orb Rush and Portal";
+        const string k_FolderTagline = "Cubes, 360 videos, Orb Rush and Portal";
         static readonly Color k_FolderTint = new(0.24f, 0.26f, 0.32f);
 
         // Which tiles show: the apps, those in the Originals folder, or the games.

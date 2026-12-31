@@ -21,7 +21,7 @@ namespace CardboardXR.Stereo
         public static int ScreenMaximumFramesPerSecond => CardboardXR_ScreenMaximumFramesPerSecond();
 
         // Too hot for iOS to run it at full speed.
-        public static bool IsHot => CardboardXR_ThermalState() >= 2;
+        public static bool IsHot => CardboardXR_ThermalState() >= 3;
 
         // How many frames ahead of the screen to work, 1 or 2 (FramePace). Gives what it is, or 0 with Unity's older display link, which it uses on a hot phone.
         public static int SetFrameLatency(int frames) => CardboardXR_FrameLatency(frames);

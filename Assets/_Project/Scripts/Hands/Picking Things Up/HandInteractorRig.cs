@@ -54,7 +54,7 @@ namespace CardboardXR.Hands
         float m_WaitsSince = -1f;
         // Whether this pinch took hold of something, rather than clicking.
         bool m_Grabbing;
-        // Whether a demo claimed this pinch (PinchRouter.Handler), rather than it clicking.
+        // Whether a demo claimed this pinch (PinchRouter.Handler), or a list follows it, rather than it clicking.
         bool m_Claimed;
         int m_PinchFrame = -1;
         int m_ReleaseFrame = -1;
@@ -78,7 +78,7 @@ namespace CardboardXR.Hands
 
         void OnDisable()
         {
-            EndPinch();
+            EndPinch(lost: true);
             m_Aims.Clear();
             m_AimTurn = Quaternion.identity;
             if (m_Interactor != null)
@@ -114,7 +114,7 @@ namespace CardboardXR.Hands
                 m_Interactor.gameObject.SetActive(hasHand);
             if (!hasHand)
             {
-                EndPinch();
+                EndPinch(lost: true);
                 m_Aims.Clear();
                 return;
             }
@@ -168,10 +168,10 @@ namespace CardboardXR.Hands
             // this as its select, just after this runs.
             var route = PinchRouter.Begin(PinchSource.Hand, m_Gaze, FindGrabbable() != null);
             m_Grabbing = route == PinchRoute.Grab;
-            m_Claimed = route == PinchRoute.Demo;
+            m_Claimed = PinchRouter.IsFollowed;
         }
 
-        void EndPinch()
+        void EndPinch(bool lost = false)
         {
             if (m_Pinched)
                 m_ReleaseFrame = Time.frameCount;
@@ -180,7 +180,7 @@ namespace CardboardXR.Hands
             if (m_Claimed)
             {
                 m_Claimed = false;
-                PinchRouter.End();
+                PinchRouter.End(lost);
             }
         }
 

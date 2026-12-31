@@ -28,7 +28,9 @@ namespace CardboardXR.Demos
         // Limits of a carried panel's distance along the floor and its height from the eyes, in meters.
         const float k_MinDistance = 0.5f;
         const float k_MaxDistance = 4f;
-        const float k_MaxHeight = 1.5f;
+        public const float k_MaxHeight = 1.5f;
+        // How far out a raised or lowered hand goes by itself, for each meter up or down.
+        const float k_Swing = 0.5f;
 
         Vector3 m_Stand;
         float m_Yaw;
@@ -181,7 +183,7 @@ namespace CardboardXR.Demos
             }
             var blend = 1f - Mathf.Exp(-deltaTime / k_CarrySmoothSeconds);
             m_Stand = head;
-            var reach = Mathf.Max(0.05f, Flat(hand).magnitude) / Mathf.Max(0.05f, Flat(m_HandFrom).magnitude);
+            var reach = Reach(m_HandFrom, hand);
             var turn = Mathf.DeltaAngle(Heading(m_HandFrom), Heading(hand));
             var distance = Mathf.Clamp(m_DistanceFrom * reach, k_MinDistance, k_MaxDistance);
             var rise = Slope(hand) - Slope(m_HandFrom);
@@ -190,6 +192,17 @@ namespace CardboardXR.Demos
             Facing = Mathf.LerpAngle(Facing, m_FacingFrom + turn, blend);
             m_Distance = Mathf.Lerp(m_Distance, distance, blend);
             m_Height = Mathf.Lerp(m_Height, height, blend);
+        }
+
+        // How much farther out the hand is than it was. A raised arm swings around the shoulder and so out from the head too, which pushed the window away each
+        // time it was moved up: that much of it doesn't count. Public, for testing.
+        public static float Reach(Vector3 from, Vector3 to)
+        {
+            var before = Mathf.Max(0.05f, from.magnitude);
+            var farther = to.magnitude - before;
+            var bySwing = k_Swing * Mathf.Abs(to.y - from.y);
+            farther = Mathf.Sign(farther) * Mathf.Max(0f, Mathf.Abs(farther) - bySwing);
+            return Mathf.Max(0.05f, before + farther) / before;
         }
 
         public void LetGo(Vector3 head)

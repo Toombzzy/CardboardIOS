@@ -9,6 +9,7 @@ namespace CardboardXR.Stereo
     {
         Lenses,
         Camera,
+        Spatial,
         Edges,
         Picture,
         Comfort,
@@ -229,8 +230,17 @@ namespace CardboardXR.Stereo
         // Comfort.
         public static readonly VisionSetting Depth = Percent(VisionPage.Comfort, "depth", "3D depth",
             "How deep 3D looks, in VR and the camera's view", 0f, 150f, 10f, 100f);
-        public static readonly VisionSetting RealDepth = Toggle(VisionPage.Camera, "realDepth", "Real room depth",
+        public static readonly VisionSetting RealDepth = Toggle(VisionPage.Spatial, "realDepth", "Real room depth",
             "The camera's view in true 3D, on iPhones with LiDAR. Turn off if edges ripple", true);
+        // Spatial: how virtual things and the real room meet. Each does and costs nothing while it's off.
+        public static readonly VisionSetting HandsOverWindows = Toggle(VisionPage.Spatial, "handsOverWindows", "Hands over windows",
+            "Your real hand shows in front of a window it's in front of. Turn off if its outline flickers", true);
+        public static readonly VisionSetting RealInFront = Toggle(VisionPage.Spatial, "realInFront", "Real in front",
+            "Your hands and furniture cover the virtual things behind them, such as cubes", true);
+        public static readonly VisionSetting HandPush = Toggle(VisionPage.Spatial, "handPush", "Push with your hand",
+            "A quick hand bats virtual things away. Reaching slowly never does", true);
+        public static readonly VisionSetting ThingShadows = Toggle(VisionPage.Spatial, "thingShadows", "Shadows under things",
+            "A soft shadow right under virtual things, which shows how high they are", true);
         public static readonly VisionSetting MenuSize = Percent(VisionPage.Comfort, "menuSize", "Menu size",
             "The size of menus and their text", 100f, 220f, 10f, 160f, "uiScale");
         public static readonly VisionSetting PointerSize = Percent(VisionPage.Comfort, "pointerSize", "Pointer size",
@@ -299,11 +309,11 @@ namespace CardboardXR.Stereo
         // Room, with how steady the view has been below them (VisionPanel).
         public static readonly VisionSetting SteadyStill = Toggle(VisionPage.Room, "steadyStill", "Steady when still",
             "Holds the view while your head is still. Moving always shows in full", true);
-        public static readonly VisionSetting WallWarning = Choice(VisionPage.Room, "wallWarning", "Wall warning",
+        public static readonly VisionSetting WallWarning = Choice(VisionPage.Spatial, "wallWarning", "Wall warning",
             "In VR, shows real surfaces when you get this close to them", new[] { 0f, 50f, 75f, 100f, 150f, 200f }, 0f,
             v => v < 0.5f ? "Off" : Number(v / 100f, "0.##") + " m", "boundaryCm");
 
-        public static readonly VisionSetting HideBehind = Toggle(VisionPage.Room, "hideBehind", "Hide behind furniture",
+        public static readonly VisionSetting HideBehind = Toggle(VisionPage.Spatial, "hideBehind", "Hide behind furniture",
             "In a room you've scanned, passthrough hides things that are behind your walls and furniture", false);
 
         public static readonly VisionSetting RoomInLobby = Toggle(VisionPage.Room, "roomInLobby", "My room as lobby",
@@ -325,6 +335,7 @@ namespace CardboardXR.Stereo
         {
             VisionPage.Lenses => "lens",
             VisionPage.Camera => "photo_camera",
+            VisionPage.Spatial => "layers",
             VisionPage.Controllers => "sports_esports",
             VisionPage.Room => "view_in_ar",
             VisionPage.Edges => "vrpano",

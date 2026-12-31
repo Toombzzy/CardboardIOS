@@ -21,10 +21,10 @@ namespace CardboardXR.Demos
         // From one circle's middle to the next.
         const float k_Apart = 48f;
         const float k_FadeSeconds = 0.2f;
-        static readonly Color k_Gray = new(0.62f, 0.62f, 0.65f, 0.38f);
-        static readonly Color k_LookedAt = new(0.82f, 0.82f, 0.85f, 0.95f);
-        static readonly Color k_Red = new(0.86f, 0.16f, 0.14f, 0.95f);
-        static readonly Color k_Cross = new(0.1f, 0.1f, 0.12f, 0.45f);
+        public static readonly Color k_Gray = new(0.62f, 0.62f, 0.65f, 0.38f);
+        public static readonly Color k_LookedAt = new(0.82f, 0.82f, 0.85f, 0.95f);
+        public static readonly Color k_Red = new(0.86f, 0.16f, 0.14f, 0.95f);
+        public static readonly Color k_Cross = new(0.1f, 0.1f, 0.12f, 0.45f);
 
         Image m_Circle;
         TMP_Text m_Icon;
@@ -137,6 +137,9 @@ namespace CardboardXR.Demos
             PlaceLock();
         }
 
+        // On the one that closes: how far in from the window's right edge the circles reach, in dp.
+        public float Reach { get; private set; }
+
         void PlaceLock()
         {
             var at = m_Rect.anchoredPosition;
@@ -145,6 +148,7 @@ namespace CardboardXR.Demos
                 if (next != null && next.gameObject.activeSelf)
                     next.m_Rect.anchoredPosition = at += Vector2.left * k_Apart;
             }
+            Reach = k_Target / 2f - at.x;
         }
 
         // The app's own circles, as it is now.

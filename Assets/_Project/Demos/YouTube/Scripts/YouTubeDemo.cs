@@ -98,6 +98,15 @@ namespace CardboardXR.Demos.YouTube
         SiteScreen m_SiteScreen;
         RectTransform m_TabBar;
         PlayerBar m_PlayerBar;
+        // For an upright video, such as a Short, the window is upright too, and has these instead.
+        ShortsBar m_ShortsBar;
+        bool m_IsUpright;
+        RectTransform m_Backing;
+        const string k_ShortMark = "/short";
+        // Before what the page has to say to the user.
+        const string k_Say = "say:";
+        // A flick of the hand on an upright video goes to the next one, or the one before.
+        readonly ShortsFlick m_Flick = new();
         VideoScreen m_Video;
         TMP_Text m_VideoWords;
         readonly float[] m_Status = new float[4];
@@ -235,6 +244,8 @@ namespace CardboardXR.Demos.YouTube
                 Stability.Report(what, 0f, $"the YouTube screen, by {how}");
                 KeepScreen(what, placed);
             }
+            else if (note.StartsWith(k_Say, StringComparison.Ordinal))
+                m_Core.Photos?.Say(note[k_Say.Length..]);
             else if (note.Length > 0)
                 Debug.LogWarning($"[YouTube] {note}");
             if (m_State == State.Menu)
@@ -373,18 +384,14 @@ namespace CardboardXR.Demos.YouTube
             var picked = YouTubeNative.TakePicked();
             if (picked.Length > 0)
             {
-                Watch(picked);
+                m_IsUpright = picked.EndsWith(k_ShortMark, StringComparison.Ordinal);
+                Watch(m_IsUpright ? picked[..^k_ShortMark.Length] : picked);
                 return;
             }
             if (YouTubeNative.TakeTyping())
                 ShowPage(Page.Keyboard);
             if (m_Core.HandRig.IsPinching && m_Core.HandTracker.IsTracking)
                 m_SiteScreen.Move(m_Core.HandTracker.PinchPoint);
-            if (m_Shown == Page.Site)
-            {
-                var free = m_Core.HandTracker.isActiveAndEnabled && m_Core.HandTracker.IsTracking && !m_Core.HandRig.IsPinching && !m_Core.Settings.IsOpen;
-                m_SiteScreen.Point(free ? m_Core.HandTracker.Joints : null);
-            }
             UpdateVoice();
         }
 
@@ -461,6 +468,24 @@ namespace CardboardXR.Demos.YouTube
             if (m_PlayerBar.Big.gameObject.activeSelf == isRound)
                 m_PlayerBar.Big.gameObject.SetActive(!isRound);
             m_PlayerBar.Show(playing, time, length);
+            m_ShortsBar.Show(playing, time, length);
+            if (m_IsUpright)
+                UpdateFlick();
+            if (m_Video.HasPicture && m_Video.IsUpright != m_IsUpright)
+            {
+                m_IsUpright = m_Video.IsUpright;
+                ShapeWindow();
+            }
+        }
+
+        void UpdateFlick()
+        {
+            var tracker = m_Core.HandTracker;
+            if (!tracker.isActiveAndEnabled || !tracker.IsTracking || !m_Core.HandRig.IsPinching || m_Core.Settings.IsOpen)
+                return;
+            var by = m_Flick.Move(tracker.PinchPoint, m_Core.Head, Time.unscaledTime);
+            if (by != 0)
+                YouTubeNative.Button(by > 0 ? "Down" : "Up");
         }
 
         // Public, for testing.
@@ -575,14 +600,17 @@ namespace CardboardXR.Demos.YouTube
                 YouTubeNative.Pinch();
             if (Covers(m_State))
                 return true;
-            // The window's buttons have had theirs.
+            // The window's buttons have had theirs. On an upright video the hand flicks through them, and only the bar moves the window.
             if (m_State == State.InWindow)
-                return false;
+            {
+                if (!m_IsUpright || gazeTarget == null || !gazeTarget.transform.IsChildOf(m_Pages[Page.Player]))
+                    return false;
+                if (source == PinchSource.Hand && m_Core.HandTracker.IsTracking)
+                    m_Flick.Begin(m_Core.HandTracker.PinchPoint, Time.unscaledTime);
+                return true;
+            }
             if (gazeTarget == null || gazeTarget.GetComponentInParent<SiteScreen>() == null)
                 return false;
-            // The fingers closing at the end of a swipe.
-            if (source == PinchSource.Hand && m_SiteScreen.IsSwiped)
-                return true;
             if (source == PinchSource.Controller && m_SiteScreen.TryPressChosen())
                 return true;
             var hand = source == PinchSource.Hand && m_Core.HandTracker.IsTracking;
@@ -592,6 +620,7 @@ namespace CardboardXR.Demos.YouTube
 
         public void EndPinch()
         {
+            m_Flick.End();
             if (m_State == State.Menu)
                 m_SiteScreen.End();
         }
@@ -749,6 +778,13 @@ namespace CardboardXR.Demos.YouTube
         public static string VolumeNote(float level, Vector3 at) =>
             FormattableString.Invariant($"Volume:{level:F2}:{at.x:F3}:{at.y:F3}:{at.z:F3}");
 
+        // One seen before says its shape with its first picture.
+        void WatchAgain(string video)
+        {
+            m_IsUpright = false;
+            Watch(video);
+        }
+
         void Watch(string video)
         {
             if (m_State != State.Menu || !Available())
@@ -850,7 +886,7 @@ namespace CardboardXR.Demos.YouTube
                 var index = i;
                 var y = top - 42f - itemPitch / 2f - i * itemPitch;
                 m_Items.Add(M3.ListItem($"Recent {i}", recent, "play_arrow", new Vector2(0f, y), WorldUi.k_InnerWidth - 24f,
-                    () => Watch(m_Recents.Videos[index].Id)));
+                    () => WatchAgain(m_Recents.Videos[index].Id)));
             }
 
             // The site, with what a finger would do to it down its right.
@@ -896,17 +932,18 @@ namespace CardboardXR.Demos.YouTube
 
         void BuildPlayer(RectTransform page)
         {
-            M3.Surface("Backing", page, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight), Color.black, WorldUi.k_Radius);
+            m_Backing = M3.Surface("Backing", page, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight), Color.black, WorldUi.k_Radius).rectTransform;
             var video = new GameObject("Video", typeof(RectTransform), typeof(RawImage), typeof(VideoScreen));
             var rect = (RectTransform)video.transform;
             rect.SetParent(page, false);
-                        rect.sizeDelta = new Vector2(k_VideoWidth, k_VideoHeight);
+            rect.sizeDelta = new Vector2(k_VideoWidth, k_VideoHeight);
             m_Video = video.GetComponent<VideoScreen>();
             m_VideoWords = M3.Text("Words", page, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(k_VideoWidth - 64f, 48f));
 
             m_PlayerBar = new PlayerBar(m_Panel, new PlayerBar.Actions
             {
                 Videos = YouTubeNative.Close,
+                Previous = () => YouTubeNative.Button("Previous"),
                 Back = () => YouTubeNative.Button("Left"),
                 Play = Play,
                 Ahead = () => YouTubeNative.Button("Right"),
@@ -915,6 +952,34 @@ namespace CardboardXR.Demos.YouTube
                 Theatre = Theatre,
                 Seek = YouTubeNative.Seek,
             });
+            m_ShortsBar = new ShortsBar(m_Panel, new ShortsBar.Actions
+            {
+                Videos = YouTubeNative.Close,
+                Previous = () => YouTubeNative.Button("Up"),
+                Play = Play,
+                Next = () => YouTubeNative.Button("Down"),
+                BigScreen = BigScreen,
+                Theatre = Theatre,
+                Seek = YouTubeNative.Seek,
+            });
+        }
+
+        // The window in the shape of what's in it: upright only for an upright video.
+        void ShapeWindow()
+        {
+            var isPlayer = m_Shown == Page.Player;
+            var upright = isPlayer && m_IsUpright;
+            m_Panel.sizeDelta = upright ? ShortsBar.WindowSize : WorldUi.WindowSize;
+            m_Backing.sizeDelta = m_Panel.sizeDelta - 2f * WorldUi.k_Edge * Vector2.one;
+            ((RectTransform)m_Video.transform).sizeDelta = upright ? new Vector2(ShortsBar.k_VideoWidth, ShortsBar.k_VideoHeight) : new Vector2(k_VideoWidth, k_VideoHeight);
+            m_VideoWords.rectTransform.sizeDelta = new Vector2(m_Backing.sizeDelta.x - 32f, 48f);
+            m_PlayerBar.Root.gameObject.SetActive(isPlayer && !upright);
+            m_ShortsBar.IsShown = upright;
+            var grab = m_Panel.GetComponent<PanelGrab>();
+            grab.OnlyByBar = upright;
+            grab.Lift.Refresh();
+            if (!upright)
+                m_Flick.End();
         }
 
         static void Play() => YouTubeNative.Button("Play");
@@ -928,10 +993,10 @@ namespace CardboardXR.Demos.YouTube
             if (page != Page.Player)
                 m_Menu = page;
             m_TabBar.gameObject.SetActive(page != Page.Player);
-            m_PlayerBar.Root.gameObject.SetActive(page == Page.Player);
             if (page != Page.Keyboard)
                 StopVoice();
             m_Shown = page;
+            ShapeWindow();
             foreach (var (each, group) in m_Pages)
                 group.gameObject.SetActive(each == page);
             foreach (var (each, tab) in m_Tabs)

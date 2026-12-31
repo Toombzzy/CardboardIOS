@@ -13,6 +13,8 @@ namespace CardboardXR.Demos.YouTube
         byte[] m_Pixels;
 
         public bool HasPicture { get; private set; }
+        // Whether the last picture was of an upright video, such as a Short.
+        public bool IsUpright { get; private set; }
 
         void Awake()
         {
@@ -32,11 +34,16 @@ namespace CardboardXR.Demos.YouTube
         void Update()
         {
             m_Pixels ??= new byte[YouTubeNative.k_VideoWidth * YouTubeNative.k_VideoHeight * 4];
-            if (!YouTubeNative.VideoPicture(m_Pixels))
+            var got = YouTubeNative.VideoPicture(m_Pixels);
+            if (got == 0)
                 return;
-            if (m_Texture == null)
+            IsUpright = got == 2;
+            var (width, height) = IsUpright ? (YouTubeNative.k_VideoHeight, YouTubeNative.k_VideoWidth) : (YouTubeNative.k_VideoWidth, YouTubeNative.k_VideoHeight);
+            if (m_Texture == null || m_Texture.width != width)
             {
-                m_Texture = new Texture2D(YouTubeNative.k_VideoWidth, YouTubeNative.k_VideoHeight, TextureFormat.RGBA32, false)
+                if (m_Texture != null)
+                    Destroy(m_Texture);
+                m_Texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
                 {
                     name = "YouTube Video",
                     wrapMode = TextureWrapMode.Clamp,
