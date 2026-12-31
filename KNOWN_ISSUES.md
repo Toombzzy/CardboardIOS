@@ -103,6 +103,11 @@ it first needed another small drawing program. Those are now built beside the ga
 pop in late the first time. That and the finer picture (*3DS sharpness*) haven't been tried on the phone yet. Its 3D is off, and so are motion controls. If the
 emulator stops with an error, the app has to be opened again before another 3DS game.
 
+### AR Foundation's depth texture breaks after one image without depth
+
+`AROcclusionManager.TryGetEnvironmentDepthTexture` (6.x) destroys its texture before it finds that an image came without depth, and throws ever after. On the
+iPhone that stopped the camera's picture for good, seconds after the start, and left the start cover up for its full 16 seconds. `DepthTexture` is used instead: don't go back.
+
 ### Ultra camera quality hasn't been measured on the phone
 
 Whether ARKit offers a larger 4:3 picture at 60 a second isn't known; the `[Camera]` line in `session.log` says which it runs. If it doesn't, Ultra is only the finer

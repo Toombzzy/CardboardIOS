@@ -112,6 +112,8 @@ namespace CardboardXR.Stereo
         bool m_NewImage;
         float? m_FocusDistance;
         AROcclusionManager m_Occlusion;
+        readonly DepthTexture m_Depth = new();
+        bool m_SaidDepthFailed;
         MeshFilter m_ScreenFilter;
         Mesh m_Grid;
         bool m_RealDepth;
@@ -216,6 +218,7 @@ namespace CardboardXR.Stereo
                     Destroy(material);
             }
             m_Layers?.Dispose();
+            m_Depth.Dispose();
             m_Commands?.Release();
             m_Steady?.Dispose();
             m_RoomDepth?.Dispose();
@@ -231,48 +234,17 @@ namespace CardboardXR.Stereo
         // By its button, which may have been pressed by mistake.
         public event System.Action ToggledOff;
 
-        // Looks after the picture while it's on: a new beginning takes a moment off and then on again.
-        readonly PictureWatch m_Watch = new();
-        PictureWatch.Step m_Stopped;
-        float m_StartsAt;
-        const float k_OffSeconds = 0.4f;
+        // Says once in the log when it's on and no picture comes. Nothing is started again by itself: that would cost tracking its place in the room.
+        const float k_MissingSeconds = 3f;
+        bool m_SaidMissing;
 
-        void WatchPicture()
+        void NoteMissing()
         {
-            if (Application.platform != RuntimePlatform.IPhonePlayer)
+            var missing = Time.unscaledTime - Mathf.Max(m_TurnedOn, m_LastImage) > k_MissingSeconds;
+            if (missing == m_SaidMissing)
                 return;
-            if (m_Stopped != PictureWatch.Step.None)
-            {
-                if (Time.unscaledTime >= m_StartsAt)
-                    StartAgain();
-                return;
-            }
-            var step = m_Watch.Update(m_NewImage, m_CameraManager.permissionGranted && Application.isFocused, Time.unscaledDeltaTime);
-            if (step == PictureWatch.Step.None)
-                return;
-            Debug.LogWarning($"[Passthrough] No camera picture, starting {(step == PictureWatch.Step.Session ? "AR" : "it")} again: {CameraState}");
-            m_Stopped = step;
-            m_StartsAt = Time.unscaledTime + k_OffSeconds;
-            if (step == PictureWatch.Step.Session)
-                m_Fusion.RunAr(false);
-            else
-                m_CameraManager.enabled = false;
-            // Made anew from the next image.
-            if (m_CameraMaterial != null)
-                Destroy(m_CameraMaterial);
-            m_CameraMaterial = null;
-        }
-
-        void StartAgain()
-        {
-            var stopped = m_Stopped;
-            m_Stopped = PictureWatch.Step.None;
-            if (m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
-                return;
-            if (stopped == PictureWatch.Step.Session)
-                m_Fusion.RunAr(true);
-            else if (stopped == PictureWatch.Step.Picture)
-                m_CameraManager.enabled = true;
+            m_SaidMissing = missing;
+            Debug.LogWarning($"[Passthrough] {(missing ? "No camera picture" : "The camera's picture is back")}: {CameraState}");
         }
 
         // Turns it on or off as the user's own choice, so 3DoF turning it off doesn't bring it back
@@ -360,10 +332,21 @@ namespace CardboardXR.Stereo
             m_FrustumCenter = new Vector2(
                 (min.x + max.x - 1f + projection.m02) / projection.m00,
                 (min.y + max.y - 1f + projection.m12) / projection.m11);
-            TakeDepth(widened);
             m_NewImage = true;
             m_IsLive = true;
             m_LastImage = Time.unscaledTime;
+            // Last, and never thrown on: the picture goes on without depth, and so do the hands and the room, which get the same image after this.
+            try
+            {
+                TakeDepth(widened);
+            }
+            catch (System.Exception e)
+            {
+                m_NewDepth = null;
+                if (!m_SaidDepthFailed)
+                    Debug.LogWarning($"[Passthrough] The measured depth can't be shown: {e}");
+                m_SaidDepthFailed = true;
+            }
             if (m_HasImage)
                 return;
 
@@ -381,7 +364,10 @@ namespace CardboardXR.Stereo
         void TakeDepth(Matrix4x4 widened)
         {
             if (!VisionSettings.RealDepth.On || m_Rig == null || m_Rig.IsMono || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled ||
-                Application.platform != RuntimePlatform.IPhonePlayer || !m_Occlusion.TryGetEnvironmentDepthTexture(out var depth) || depth == null)
+                Application.platform != RuntimePlatform.IPhonePlayer)
+                return;
+            var depth = m_Depth.Take(m_Occlusion.subsystem);
+            if (depth == null)
                 return;
             m_NewDepth = depth;
             m_ImageToDepth = widened;
@@ -737,8 +723,6 @@ namespace CardboardXR.Stereo
             var sixDof = m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             if (!m_On)
             {
-                if (m_Stopped != PictureWatch.Step.None)
-                    StartAgain();
                 if (m_ResumeWithSixDof && sixDof)
                 {
                     m_ResumeWithSixDof = false;
@@ -749,12 +733,11 @@ namespace CardboardXR.Stereo
             // Switching to 3DoF turns ARCore, and so the camera, off.
             if (!sixDof)
             {
-                m_Stopped = PictureWatch.Step.None;
                 SetPassthrough(false);
                 m_ResumeWithSixDof = true;
                 return;
             }
-            WatchPicture();
+            NoteMissing();
             if (!m_HasImage)
                 return;
 

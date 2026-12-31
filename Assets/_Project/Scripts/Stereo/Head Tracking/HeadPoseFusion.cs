@@ -300,9 +300,6 @@ namespace CardboardXR.Stereo
 
         public void SetMode(Mode mode) => SetMode(mode, force: false);
 
-        // Stops AR for a moment or starts it again, in the same place if it still knows it, for when its camera stopped by itself (PassthroughController).
-        public void RunAr(bool run) => m_ArPose.enabled = run && m_Mode == Mode.SixDof;
-
         void SetMode(Mode mode, bool force)
         {
             if (mode == m_Mode && !force)
