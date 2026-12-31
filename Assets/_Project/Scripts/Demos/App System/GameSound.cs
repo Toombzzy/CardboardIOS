@@ -17,6 +17,34 @@ namespace CardboardXR.Demos
 
         protected int Rate => m_Rate;
 
+        // How much of the sound is let through, from 0 to 1.
+        public float Gain
+        {
+            get => m_Gain;
+            set => m_Gain = Mathf.Clamp01(value);
+        }
+
+        volatile float m_Gain = 1f;
+        float m_GainNow = 1f;
+
+        // On the sound thread, once the game's sound is in: makes it that loud, gliding there, since a step would click.
+        protected void Level(float[] data, int channels) => m_GainNow = Level(data, channels, m_GainNow, m_Gain);
+
+        // Returns where it got to. Public, for testing.
+        public static float Level(float[] data, int channels, float from, float to)
+        {
+            if (from == 1f && to == 1f)
+                return to;
+            var frames = data.Length / channels;
+            for (var i = 0; i < frames; i++)
+            {
+                var gain = from + (to - from) * (i + 1) / frames;
+                for (var c = 0; c < channels; c++)
+                    data[i * channels + c] *= gain;
+            }
+            return to;
+        }
+
         public bool On
         {
             get => m_On;

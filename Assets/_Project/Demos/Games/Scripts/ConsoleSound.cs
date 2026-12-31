@@ -8,8 +8,10 @@ namespace CardboardXR.Demos.Games
         // On Unity's sound thread.
         void OnAudioFilterRead(float[] data, int channels)
         {
-            if (On)
-                ConsoleNative.Sound(data, data.Length / channels, channels, Rate);
+            if (!On)
+                return;
+            ConsoleNative.Sound(data, data.Length / channels, channels, Rate);
+            Level(data, channels);
         }
     }
 }

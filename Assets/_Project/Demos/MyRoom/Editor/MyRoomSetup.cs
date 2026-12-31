@@ -18,6 +18,7 @@ namespace ProjectBootstrap
             Tagline = "Walk around in your scanned room",
             Icon = "home",
             Tint = new Color(0.2f, 0.5f, 0.38f),
+            Original = true,
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.Off, Hands = Need.On },
         };
 

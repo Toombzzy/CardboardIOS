@@ -3,6 +3,9 @@ using UnityEngine;
 
 namespace CardboardXR.Demos.Games
 {
+    // How a game's two screens lie in the window.
+    public enum ScreenOrder { OneSmaller, SameSize, Stacked }
+
     // Where a game's one or two screens go in the window, in dp from the middle of the picture area. Pure, for testing.
     public static class ScreenLayout
     {
@@ -15,11 +18,33 @@ namespace CardboardXR.Demos.Games
         const float k_InsetShare = 0.3f;
         const float k_InsetMargin = 16f;
 
-        // The window's, whatever it shows.
+        // How high two screens over each other may be in the window: more than one alone, or they'd be small.
+        const float k_StackHeight = 520f;
+
+        // The most the window has for pictures.
         public static readonly Vector2 Window = new(WorldUi.k_InnerWidth, WorldUi.k_InnerHeight);
 
-        // The picture area for one screen of this shape, full screen: no higher than a television's. In the window it's always the same.
-        public static Vector2 One(float aspect, bool full) => !full ? Window : new(k_Width, k_Width / Mathf.Max(aspect, k_LeastAspect));
+        // The picture area for one screen of this shape: in the window only as wide as the picture, and full screen no higher than a television's.
+        public static Vector2 One(float aspect, bool full) => !full ? Fit(aspect, Window) : new(k_Width, k_Width / Mathf.Max(aspect, k_LeastAspect));
+
+        public static ScreenOrder Next(ScreenOrder order) => (ScreenOrder)(((int)order + 1) % 3);
+
+        // Two screens of the same shape. upper: over or left of the other, or the big one.
+        public static (Vector2 area, Rect upper, Rect lower) Two(float aspect, bool full, ScreenOrder order)
+        {
+            if (order == ScreenOrder.OneSmaller)
+                return Two(aspect, full);
+            var whole = full ? new Vector2(k_Width, k_Width / k_LeastAspect) : Window;
+            if (order == ScreenOrder.SameSize)
+            {
+                var wide = Fit(aspect, new Vector2((whole.x - k_Gap) / 2f, whole.y));
+                return (new Vector2(2f * wide.x + k_Gap, wide.y), new Rect(-wide.x - k_Gap / 2f, -wide.y / 2f, wide.x, wide.y),
+                    new Rect(k_Gap / 2f, -wide.y / 2f, wide.x, wide.y));
+            }
+            var size = Fit(aspect, new Vector2(whole.x, ((full ? whole.y : k_StackHeight) - k_Gap) / 2f));
+            return (new Vector2(size.x, 2f * size.y + k_Gap), new Rect(-size.x / 2f, k_Gap / 2f, size.x, size.y),
+                new Rect(-size.x / 2f, -k_Gap / 2f - size.y, size.x, size.y));
+        }
 
         // The biggest of a shape that fits in an area.
         public static Vector2 Fit(float aspect, Vector2 area) =>

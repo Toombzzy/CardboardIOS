@@ -30,11 +30,16 @@ namespace CardboardXR.Demos.Spotify
         Track m_Track;
         string m_CoverFrom = "";
         bool m_ShowsPlayer;
+        Action m_PlayPressed;
+        Action m_NextPressed;
+        Action m_PreviousPressed;
 
         protected override SitePage Site => SitePage.Spotify;
         protected override string Name => "Spotify";
         protected override string Home => k_Home;
         protected override bool IsVideo => false;
+        // While there's a song, it goes on without its window.
+        public override bool CanMinimise => m_Track.Title is { Length: > 0 };
         protected override string SearchFor(string wanted) => SearchAddress(wanted);
         protected override string Script => base.Script + "\n" + (m_MusicScript != null ? m_MusicScript.text : "");
 
@@ -65,6 +70,7 @@ namespace CardboardXR.Demos.Spotify
             ("skip_next", "Next", Next),
             ("music_note", "Player", () => ShowPlayer(!m_ShowsPlayer)),
             ("search", "Search", () => ShowSearch(!m_Search.gameObject.activeSelf)),
+            ("mic", "Speak", Speak),
             ("smartphone", "By touch", ByTouch),
         };
 
@@ -115,7 +121,7 @@ namespace CardboardXR.Demos.Spotify
             m_Track = track;
             var there = track.Title.Length > 0;
             if (there)
-                NowPlaying.Set(this, track.Title, track.Artist, track.IsPlaying, PlayOrPause, Next, Previous);
+                NowPlaying.Set(this, track.Title, track.Artist, track.IsPlaying, m_PlayPressed ??= PlayOrPause, m_NextPressed ??= Next, m_PreviousPressed ??= Previous, "spotify");
             else
                 NowPlaying.Clear(this);
             Label(m_Play, track.IsPlaying ? "pause" : "play_arrow", track.IsPlaying ? "Pause" : "Play");

@@ -94,3 +94,7 @@ The emulators are not included. `Native/Consoles/build.py` takes them from Retro
 (https://buildbot.libretro.com/stable/1.22.2/apple/ios-arm64/) and puts them in an app built with it. They are melonDS DS (GPL 3), mGBA
 (MPL 2.0), Gambatte, Nestopia UE, PCSX ReARMed and Beetle PCE Fast (GPL 2), and Snes9x and Genesis Plus GX (not for commercial use). Their
 licenses don't all allow being passed on together, so an app with them in isn't for passing on. Games are the player's own.
+
+## Names and logos
+
+The names and logos of YouTube, Netflix, Spotify, Crunchyroll, Google Maps, Safari and other apps and sites belong to their owners. They are shown only to tell which app or site a tile opens. This project is not made, sponsored or approved by any of them.

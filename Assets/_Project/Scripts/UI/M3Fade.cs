@@ -19,6 +19,11 @@ namespace CardboardXR.UI
         // The panel grows from this much of its size as it fades in.
         const float k_StartScale = 0.96f;
         public const float k_ClickGuardSeconds = 0.35f;
+        // One that springs (M3Glass) takes longer to settle, and starts smaller.
+        public const float k_SpringSeconds = 0.42f;
+        const float k_SpringScale = 0.86f;
+
+        public bool Springs { get; set; }
 
         CanvasGroup m_Group;
         Vector3 m_BaseScale = Vector3.one;
@@ -95,7 +100,7 @@ namespace CardboardXR.UI
                 }
                 return;
             }
-            m_Value = Mathf.MoveTowards(m_Value, target, Time.unscaledDeltaTime / (m_Hiding ? k_OutSeconds : k_InSeconds));
+            m_Value = Mathf.MoveTowards(m_Value, target, Time.unscaledDeltaTime / (m_Hiding ? k_OutSeconds : Springs ? k_SpringSeconds : k_InSeconds));
             Apply();
         }
 
@@ -103,10 +108,20 @@ namespace CardboardXR.UI
         {
             // Decelerating: quick at first, settling into place.
             var eased = 1f - (1f - m_Value) * (1f - m_Value);
+            if (Springs && !m_Hiding)
+            {
+                m_Group.alpha = Mathf.Clamp01(m_Value * k_SpringSeconds / k_InSeconds) * m_Strength;
+                m_Group.blocksRaycasts = m_Strength > 0f;
+                transform.localScale = m_BaseScale * Mathf.LerpUnclamped(k_SpringScale, 1f, Spring(m_Value));
+                return;
+            }
             m_Group.alpha = eased * m_Strength;
             m_Group.blocksRaycasts = !m_Hiding && m_Strength > 0f;
             transform.localScale = m_BaseScale * Mathf.Lerp(k_StartScale, 1f, eased);
         }
+
+        // From 0 to 1 over the time from 0 to 1, a few percent past it on the way. Public, for testing.
+        public static float Spring(float t) => t >= 1f ? 1f : 1f - Mathf.Exp(-6f * t) * Mathf.Cos(1.5f * Mathf.PI * t) * (1f - t * t * t);
 
         // Shows an object, fading it in if it can; cancels a fade out.
         public static void Show(GameObject target)

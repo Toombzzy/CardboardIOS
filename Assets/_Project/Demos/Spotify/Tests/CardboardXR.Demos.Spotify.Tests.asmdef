@@ -8,6 +8,7 @@
         "CardboardXR.Demos",
         "CardboardXR.Demos.Crunchyroll",
         "CardboardXR.Demos.Netflix",
+        "CardboardXR.Demos.Safari",
         "CardboardXR.Hands",
         "CardboardXR.Interaction",
         "CardboardXR.Stereo",

@@ -22,6 +22,13 @@ namespace CardboardXR.Demos.Portal
         AudioSource m_Audio;
         AudioClip m_Whoosh;
 
+        public override Loudness Loudness => Loudness.Slider;
+        protected override void OnVolume(float gain)
+        {
+            if (m_Audio != null)
+                m_Audio.volume = gain;
+        }
+
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;

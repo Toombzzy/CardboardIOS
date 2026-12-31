@@ -36,7 +36,8 @@ namespace CardboardXR.Demos.Games
         {
             // Without Nintendo's own system files, and with the touching done here.
             new ConsoleSystem("Nintendo DS", "melondsds", new[] { ".nds" },
-                "melonds_sysfile_mode=builtin\nmelonds_touch_mode=touch\nmelonds_mic_input=silence\nmelonds_show_cursor=disabled\nmelonds_show_mic_state=disabled",
+                // Its 3D is drawn on another of the phone's cores, beside the game itself.
+                "melonds_threaded_renderer=enabled\nmelonds_sysfile_mode=builtin\nmelonds_touch_mode=touch\nmelonds_mic_input=silence\nmelonds_show_cursor=disabled\nmelonds_show_mic_state=disabled",
                 hasTouch: true, kept: PadButtons.ZL | PadButtons.ZR | PadButtons.LeftStick | PadButtons.RightStick),
             new ConsoleSystem("Game Boy Advance", "mgba", new[] { ".gba" }),
             new ConsoleSystem("Game Boy Color", "gambatte", new[] { ".gbc" }),

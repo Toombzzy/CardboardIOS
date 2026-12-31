@@ -96,6 +96,15 @@ namespace ProjectBootstrap
                     MoveNew();
                     Show(netflix, "m_Panel", M3Theme.k_PanelDistance, 0f);
                     Render(camera, Path.Combine(folder, "netflix.png"), 0f, 0f, preview);
+                    // With a film on: the bar it shares with YouTube, in the window, full screen and in the cinema.
+                    var bar = (CardboardXR.Demos.YouTube.PlayerBar)Get(netflix, "m_Player");
+                    bar.Root.gameObject.SetActive(true);
+                    ((RectTransform)Get(netflix, "m_BrowseBar")).gameObject.SetActive(false);
+                    ((TMP_Text)Get(netflix, "m_Words")).text = "";
+                    bar.Show(true, 1812f, 6240f);
+                    Render(camera, Path.Combine(folder, "netflix-player.png"), 0f, 0f, preview);
+                    bar.ShowFull(true, true);
+                    RenderCinema(camera, preview, folder, (RectTransform)Get(netflix, "m_Panel"));
                     ((RectTransform)Get(netflix, "m_Panel")).gameObject.SetActive(false);
                 }
                 var spotify = Demo("CardboardXR.Demos.Spotify.SpotifyDemo, CardboardXR.Demos.Spotify");
@@ -152,7 +161,7 @@ namespace ProjectBootstrap
             CardboardXR.Hands.SettingsSummoner.Place(panel, above, Vector3.zero, 0f);
             Render(camera, Path.Combine(folder, "settings-bar.png"), -12f, 0f, scene);
             var music = panel.gameObject.AddComponent<MusicLine>();
-            NowPlaying.Set(music, "A Song With Quite a Long Name", "Somebody, Somebody Else", true, null, null, null);
+            NowPlaying.Set(music, "A Song With Quite a Long Name", "Somebody, Somebody Else", true, null, null, null, "spotify");
             Call(music, "Update");
             Render(camera, Path.Combine(folder, "settings-bar-music.png"), -12f, 0f, scene);
             NowPlaying.Clear(music);
@@ -163,6 +172,14 @@ namespace ProjectBootstrap
                 // Not by the arrow button: its click only works in play mode.
                 Call(library, "ShowPage", page);
                 Render(camera, Path.Combine(folder, $"app-library-{page + 1}.png"), -6f, 0f, scene);
+            }
+
+            RenderOverRoom(camera, Path.Combine(folder, "app-library-glass.png"), scene);
+            library.ShowOriginals();
+            for (var page = 0; page < library.PageCount; page++)
+            {
+                Call(library, "ShowPage", page);
+                Render(camera, Path.Combine(folder, $"app-library-originals-{page + 1}.png"), -6f, 0f, scene);
             }
 
             // The games: none yet, then samples.
@@ -231,6 +248,49 @@ namespace ProjectBootstrap
             Render(camera, Path.Combine(folder, "youtube-player.png"), M3Theme.k_PanelPitch, 0f, scene);
         }
 
+        // The menus' glass with a room of light and dark stripes behind it, as PassthroughController gives it the camera's picture.
+        static void RenderOverRoom(Camera camera, string path, Scene scene)
+        {
+            var room = new Texture2D(256, 128, TextureFormat.RGBA32, false, true);
+            for (var y = 0; y < room.height; y++)
+            {
+                for (var x = 0; x < room.width; x++)
+                    room.SetPixel(x, y, x / 16 % 2 == 0 ? new Color(0.75f, 0.6f, 0.4f) : y / 16 % 2 == 0 ? new Color(0.1f, 0.25f, 0.5f) : new Color(0.05f, 0.05f, 0.06f));
+            }
+            room.Apply();
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            SceneManager.MoveGameObjectToScene(wall, scene);
+            wall.transform.SetPositionAndRotation(Vector3.forward * 10f, Quaternion.identity);
+            wall.transform.localScale = new Vector3(24f, 12f, 1f);
+            var material = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { mainTexture = room };
+            wall.GetComponent<MeshRenderer>().sharedMaterial = material;
+            Shader.SetGlobalTexture("_GlassPicture", room);
+            Shader.SetGlobalVector("_GlassFrustum", new Vector4(0f, 0f, 2.4f, 1.2f));
+            Shader.SetGlobalMatrix("_GlassToCamera", Matrix4x4.identity);
+            Shader.SetGlobalFloat("_GlassOn", 1f);
+            Render(camera, path, -6f, 0f, scene);
+            Shader.SetGlobalFloat("_GlassOn", 0f);
+            Object.DestroyImmediate(wall);
+            Object.DestroyImmediate(material);
+            Object.DestroyImmediate(room);
+        }
+
+        // From the user's seat, and looking around in it.
+        static void RenderCinema(Camera camera, Scene scene, string folder, RectTransform window)
+        {
+            var far = Cinema.Far(Cinema.k_Rows);
+            var meters = 2f * Cinema.k_HalfWidth / window.rect.width;
+            var bar = (WindowBar.SizeWith(window).y - window.rect.height) / 2f * meters;
+            var half = window.rect.height / 2f * meters;
+            window.GetComponent<M3Canvas>().SetDistance(meters / M3Theme.DpToMeters(1f, 1f));
+            window.SetPositionAndRotation(new Vector3(0f, bar / 2f, far), Quaternion.identity);
+            var hall = Cinema.Open(Pose.identity, new Rect(-Cinema.k_HalfWidth, -bar / 2f - half, 2f * Cinema.k_HalfWidth, 2f * half + bar), far, Cinema.k_Rows, camera.transform);
+            SceneManager.MoveGameObjectToScene(hall.gameObject, scene);
+            foreach (var (name, pitch, yaw) in new[] { ("", 0f, 0f), ("-left", 4f, -70f), ("-down", -45f, 15f), ("-behind", 0f, 180f) })
+                Render(camera, Path.Combine(folder, $"cinema{name}.png"), pitch, yaw, scene);
+            Object.DestroyImmediate(hall.gameObject);
+        }
+
         // YouTube's first page with made-up recent videos.
         internal static void ShowSampleVideos(Component youTube)
         {
@@ -271,6 +331,16 @@ namespace ProjectBootstrap
                 badge.Refresh();
             Render(camera, Path.Combine(folder, "window-shadow.png"), -22f, 0f, scene);
             Render(camera, Path.Combine(folder, "window-locked.png"), 0f, 0f, scene);
+            var volume = VolumeSlider.Add(window);
+            volume.SetVolume(0.35f);
+            volume.gameObject.SetActive(true);
+            volume.GetComponent<CanvasGroup>().alpha = 1f;
+            var close = System.Array.Find(window.GetComponentsInChildren<WindowBadge>(), badge => !badge.IsLock && !badge.IsFullScreen);
+            ((WindowBadge)Get(close, "m_Sound")).gameObject.SetActive(true);
+            Call(close, "PlaceLock");
+            Call(close, "ShowVolume", 0.35f);
+            Render(camera, Path.Combine(folder, "window-volume.png"), 8f, 0f, scene);
+            Object.DestroyImmediate(volume.gameObject);
             RenderResting(camera, scene, folder, window);
             foreach (var root in scene.GetRootGameObjects())
                 root.SetActive(root == camera.gameObject || root == window.gameObject);
@@ -451,8 +521,19 @@ namespace ProjectBootstrap
             Call(games, "LayOut");
             Render(camera, Path.Combine(folder, "games-none.png"), 0f, 0f, scene);
             WithSampleGames(files => ((CardboardXR.Demos.Games.GamesDemo)games).OnGame(Path.Combine(files, "Sample One (USA).nds")));
+            // Here it can only say that it needs an iPhone.
             Call(games, "Say", "");
+            Set(games, "m_Problem", null);
+            Call(games, "LayOut");
             Render(camera, Path.Combine(folder, "games-two-screens.png"), 0f, 0f, scene);
+            foreach (var order in new[] { CardboardXR.Demos.Games.ScreenOrder.SameSize, CardboardXR.Demos.Games.ScreenOrder.Stacked })
+            {
+                Set(games, "m_Order", order);
+                Call(games, "LayOut");
+                ((UnityEngine.UI.RawImage)Get(games, "m_Upper")).color = Color.gray;
+                Render(camera, Path.Combine(folder, $"games-{order.ToString().ToLowerInvariant()}.png"), 0f, 0f, scene);
+            }
+            Set(games, "m_Order", CardboardXR.Demos.Games.ScreenOrder.OneSmaller);
             Set(games, "m_IsFull", true);
             ((UnityEngine.UI.RawImage)Get(games, "m_Upper")).color = Color.gray;
             Call(games, "LayOut");
@@ -546,6 +627,7 @@ namespace ProjectBootstrap
                 var panel = Show(paint, "m_Panel", 1.1f, 0f);
                 Render(camera, Path.Combine(folder, "paint.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
+                RenderStrokes(camera, folder, (CardboardXR.Demos.Paint.PaintDemo)paint, scene, made);
             }
 
             var rush = Demo("CardboardXR.Demos.Rush.RushDemo, CardboardXR.Demos.Rush");
@@ -604,6 +686,27 @@ namespace ProjectBootstrap
         }
 
         // Detected surfaces as a scan shows them: a floor and a table-height patch, mid-wave and after.
+        // A curl with each of the drawing app's pencils, close by.
+        static void RenderStrokes(Camera camera, string folder, CardboardXR.Demos.Paint.PaintDemo paint, Scene? scene, System.Action made)
+        {
+            var strokes = new List<GameObject>();
+            var colors = new[] { new Color(0.75f, 0.75f, 0.78f), new Color(0.3f, 0.45f, 1f), new Color(1f, 0.25f, 0.25f), new Color(1f, 0.8f, 0.35f), new Color(0.2f, 0.9f, 1f) };
+            var styles = new[] { "Pencil", "Ink", "Tube", "Metal", "Glow" };
+            for (var i = 0; i < styles.Length; i++)
+            {
+                var style = (CardboardXR.Demos.Paint.BrushStyle)System.Enum.Parse(typeof(CardboardXR.Demos.Paint.BrushStyle), styles[i]);
+                var stroke = new GameObject($"Stroke {styles[i]}", typeof(MeshFilter), typeof(MeshRenderer)).AddComponent<CardboardXR.Demos.Paint.PaintStroke>();
+                strokes.Add(stroke.gameObject);
+                stroke.Begin(style, i == 0 ? 0.006f : 0.014f, colors[i], paint.MaterialFor(style));
+                for (var t = 0f; t < 1f; t += 0.008f)
+                    stroke.Add(new Vector3(-0.24f + 0.48f * t + 0.03f * Mathf.Sin(t * 26f), 0.16f - i * 0.08f + 0.025f * Mathf.Cos(t * 26f), 0.6f), Vector3.back);
+            }
+            made?.Invoke();
+            Render(camera, Path.Combine(folder, "paint-strokes.png"), 0f, 0f, scene);
+            foreach (var stroke in strokes)
+                Object.DestroyImmediate(stroke);
+        }
+
         static void RenderSurfaces(Camera camera, string folder)
         {
             var material = new Material(Shader.Find("CardboardXR/Boundary"));
@@ -686,9 +789,20 @@ namespace ProjectBootstrap
         internal static void Call(Component target, string method, params object[] arguments) =>
             target.GetType().GetMethod(method, k_Private).Invoke(target, arguments);
 
-        internal static object Get(Component target, string field) => target.GetType().GetField(field, k_Private).GetValue(target);
+        internal static object Get(Component target, string field) => Field(target, field).GetValue(target);
 
-        internal static void Set(Component target, string field, object value) => target.GetType().GetField(field, k_Private).SetValue(target, value);
+        internal static void Set(Component target, string field, object value) => Field(target, field).SetValue(target, value);
+
+        // Private ones of what it's built on too.
+        static System.Reflection.FieldInfo Field(Component target, string name)
+        {
+            for (var type = target.GetType(); type != null; type = type.BaseType)
+            {
+                if (type.GetField(name, k_Private) is { } field)
+                    return field;
+            }
+            throw new System.MissingFieldException(target.GetType().Name, name);
+        }
 
         // A panel straight ahead at a distance and pitch, facing away from the camera as GazeCanvas expects.
         static RectTransform Show(Component target, string field, float distance, float pitch)

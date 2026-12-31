@@ -15,16 +15,18 @@ namespace CardboardXR.Demos
     public sealed class WindowRow
     {
         // Between windows side by side, and over each other, where there's the circle too (WindowBadge); in meters.
-        public const float k_Gap = 0.08f;
+        public const float k_Gap = 0.05f;
         public const float k_GapAbove = 0.14f;
         // Turning the head or body is easier than looking up or down.
         const float k_UpCost = 2.4f;
         // No window opens with an edge farther around than this, some 135 degrees: past it they'd meet behind the user.
         public const float k_Reach = 4.1f;
         // How far away the windows are, or farther if the middle of the room is, up to this; and never nearer than this for a wall, and how far in front of it.
-        public const float k_Distance = 2.2f;
-        public const float k_Farthest = 3f;
+        public const float k_Distance = 2.6f;
+        public const float k_Farthest = 3.4f;
         const float k_Nearest = 1.2f;
+        // A window opens this much smaller to the eye than it would at the distance it's made for, as if it were farther off, so the head turns less to the ones beside it.
+        public const float k_Apparent = 0.86f;
         const float k_FromWall = 0.15f;
         // The middle of the room is what windows are put toward if it's this near to straight ahead, in degrees, and not where the user stands, in meters.
         const float k_Toward = 40f;
@@ -100,7 +102,7 @@ namespace CardboardXR.Demos
         {
             var to = place - m_Head;
             to.y = 0f;
-            return to.magnitude * M3Theme.k_PanelDistance / k_Radius;
+            return to.magnitude * M3Theme.k_PanelDistance / k_Radius * k_Apparent;
         }
 
         // This far from someone at from, or less if there's a wall in the way.
@@ -108,7 +110,7 @@ namespace CardboardXR.Demos
             : Mathf.Max(Mathf.Min(distance, k_Nearest), Mathf.Min(distance, Clear(from, way, distance + k_FromWall) - k_FromWall));
 
         // A window this size, in meters, by how much of the circle it takes up: flat, it touches the circle at its middle.
-        public static Vector2 OnCircle(Vector2 size) => new(2f * k_Radius * Mathf.Atan(size.x / 2f / k_Radius), size.y);
+        public static Vector2 OnCircle(Vector2 size) => new(2f * k_Radius * Mathf.Atan(size.x * k_Apparent / 2f / k_Radius), size.y * k_Apparent);
 
         // Where a place is in the row: around and up from its middle. False if it's well inside or outside the circle.
         public bool TryInRow(Vector3 place, out Vector2 at)
@@ -124,7 +126,9 @@ namespace CardboardXR.Demos
             var turn = Quaternion.Euler(0f, m_Yaw + at.x / k_Radius * Mathf.Rad2Deg, 0f);
             var way = turn * new Vector3(0f, k_Up + at.y, k_Radius) / k_Radius;
             var away = m_Distance * k_Radius / M3Theme.k_PanelDistance;
-            return new Pose(m_Head + way * Reach(m_Head, way, away), turn);
+            // Those level with the row stand upright. One over or under it leans to face the user, or it would be seen from the side.
+            var lean = Mathf.Abs(at.y) < k_Level ? 0f : -Mathf.Atan2(k_Up + at.y, k_Radius) * Mathf.Rad2Deg;
+            return new Pose(m_Head + way * Reach(m_Head, way, away), turn * Quaternion.Euler(lean, 0f, 0f));
         }
 
         // Part of the way from one place to another: along the circle if both are on it, as straight across comes nearer the user.

@@ -258,9 +258,9 @@ namespace CardboardXR.Stereo
             v => Number(v, "0") + " ms", "predictionMs");
 
         public static readonly VisionSetting SecondHandModel = Toggle(VisionPage.Speed, "secondHandModel", "Second hand model",
-            "Apple's hand model helps follow your hand, with 6DoF on. Off keeps the phone cooler", true);
+            "Apple's hand model helps follow your hand. Off keeps the phone cooler", true);
         public static readonly VisionSetting PinchCamera = Choice(VisionPage.Speed, "pinchCamera", "Pinch camera",
-            "Images a second to look for pinches in, with 6DoF off. Lower keeps the phone cooler", new[] { 15f, 30f }, 30f,
+            "Images a second to look for pinches in when the room isn't being followed. Lower keeps the phone cooler", new[] { 15f, 30f }, 30f,
             v => Number(v, "0") + "/s");
 
         public static readonly VisionSetting FlatVideo = Toggle(VisionPage.Speed, "flatVideo", "Flat site video",
@@ -276,19 +276,19 @@ namespace CardboardXR.Stereo
             "How long to hold a screen tap before the view recenters", 0.5f, 3f, 0.25f, () => 1f, v => Number(v, "0.##") + " s");
 
         public static readonly VisionSetting HandWait = Range(VisionPage.Controls, "handWait", "Hand wait",
-            "How long your hand is ignored when 6DoF or a room scan starts, to find surfaces sooner", 0f, 6f, 0.5f, () => 0f,
+            "How long your hand is ignored when room tracking or a room scan starts, to find surfaces sooner", 0f, 6f, 0.5f, () => 0f,
             v => v < 0.25f ? "None" : Number(v, "0.#") + " s");
 
         public static readonly VisionSetting HandJoints = Toggle(VisionPage.Controls, "handJoints", "Show hand joints",
-            "Draws your tracked hand's joints and bones, with 6DoF on", true);
+            "Draws your tracked hand's joints and bones", true);
         public static readonly VisionSetting VolumeByThumb = Toggle(VisionPage.Controls, "volumeByThumb", "Thumbs up volume",
             "Hold a thumbs up, then turn it: upright is full volume, a quarter turn left is silent", true);
         public static readonly VisionSetting PhotoGestures = Toggle(VisionPage.Controls, "photoGestures", "Photo gestures",
-            "With 6DoF on. Two C hands facing each other take a photo, two L hands a screenshot", true);
+            "Two C hands facing each other take a photo, two L hands a screenshot", true);
 
         // Room, with how steady the view has been below them (VisionPanel).
         public static readonly VisionSetting SteadyStill = Toggle(VisionPage.Room, "steadyStill", "Steady when still",
-            "With 6DoF on, holds the view while your head is still. Moving always shows in full", true);
+            "Holds the view while your head is still. Moving always shows in full", true);
         public static readonly VisionSetting WallWarning = Choice(VisionPage.Room, "wallWarning", "Wall warning",
             "In VR, shows real surfaces when you get this close to them", new[] { 0f, 50f, 75f, 100f, 150f, 200f }, 0f,
             v => v < 0.5f ? "Off" : Number(v / 100f, "0.##") + " m", "boundaryCm");
@@ -300,7 +300,7 @@ namespace CardboardXR.Stereo
             "Once your scanned room is recognized, the lobby is your own room, with passthrough off", true);
 
         public static readonly VisionSetting NightLight = Toggle(VisionPage.Room, "nightLight", "Night light",
-            "With 6DoF on, the phone's own light comes on in a dark room, so your hands and the room are seen", false);
+            "The phone's own light comes on in a dark room, so your hands and the room are seen", false);
 
         // Controllers, with what's connected below them (VisionPanel).
         public static readonly VisionSetting UseController = Toggle(VisionPage.Controllers, "useController", "Use controller",

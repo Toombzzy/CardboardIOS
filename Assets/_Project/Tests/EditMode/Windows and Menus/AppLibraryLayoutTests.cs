@@ -71,16 +71,42 @@ namespace CardboardXR.Stereo.Tests
                 void Set(string entries) => JsonUtility.FromJsonOverwrite("{\"m_Demos\":[" + entries + "]}", catalog);
                 const string app = "{\"Id\":\"a\"}", game = "{\"Id\":\"g\",\"PlaysGames\":true}";
                 Set($"{app},{app}");
-                Assert.AreEqual(3, AppLibrary.Room(catalog));
+                Assert.AreEqual(2, AppLibrary.Room(catalog));
                 Set($"{app},{game},{app}");
                 Assert.AreEqual(5, AppLibrary.Room(catalog));
                 Set($"{app},{app},{app},{app},{app},{game}");
-                Assert.AreEqual(6, AppLibrary.Room(catalog));
+                Assert.AreEqual(5, AppLibrary.Room(catalog));
+                // The first ones are one tile, their folder, which may need pages itself.
+                const string old = "{\"Id\":\"o\",\"Original\":true}";
+                Set($"{app},{old},{old}");
+                Assert.AreEqual(2, AppLibrary.Room(catalog));
+                Set($"{app},{old},{old},{old},{old},{old}");
+                Assert.AreEqual(5, AppLibrary.Room(catalog));
             }
             finally
             {
                 Object.DestroyImmediate(catalog);
             }
+        }
+
+        // As the user asked: the videos and the music first.
+        [Test]
+        public void TheFirstPageIsForVideosAndMusic()
+        {
+            var catalog = UnityEditor.AssetDatabase.LoadAssetAtPath<DemoCatalog>("Assets/_Project/Demos/DemoCatalog.asset");
+            var shown = new System.Collections.Generic.List<string>();
+            foreach (var entry in catalog.Demos)
+            {
+                if (!entry.PlaysGames && !entry.Original)
+                    shown.Add(entry.Id);
+            }
+            CollectionAssert.AreEquivalent(new[] { "youtube", "netflix", "spotify", "crunchyroll" }, shown.GetRange(0, 4));
+            CollectionAssert.Contains(shown, "safari");
+            foreach (var id in new[] { "sandbox", "portal", "rush", "my-room", "scan-room", "video" })
+                Assert.IsTrue(catalog.TryGet(catalog.IndexOf(id), out var entry) && entry.Original, id);
+            foreach (var entry in catalog.Demos)
+                Assert.IsTrue(entry.PlaysGames || AppLogo.For(entry.Id) != null, $"{entry.Id} has a logo");
+            Assert.IsNotNull(AppLogo.For(AppLogo.k_Originals));
         }
 
         [Test]

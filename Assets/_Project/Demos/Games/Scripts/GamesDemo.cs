@@ -14,7 +14,8 @@ namespace CardboardXR.Demos.Games
     // Console games from the player's own files (RomFolder), one at a time in a window, with a Bluetooth controller. They're picked in the
     // app library (GameShelf), and another one takes the place of the one that's on. Which console a file is for goes by its ending (ConsoleSystem).
     //   A Nintendo DS has two screens. The lower one is touched by looking at it and pinching, or with the right stick and
-    // ZR. Pressing the right stick swaps which of them is big, and ZL hides the small one while it's over the big one.
+    // ZR. The circle beside the window's lock changes how the two lie: one smaller, both the same size, or one over the other. Pressing the right stick
+    // swaps them, and ZL hides the small one while it's over the big one.
     //   Games save by themselves, as on the console, in the Saves folder beside the ROMs. Logs [Games].
     public class GamesDemo : Demo, IControllerGame, IPinchHandler
     {
@@ -50,6 +51,9 @@ namespace CardboardXR.Demos.Games
         bool m_Paused;
         bool m_IsFull;
         bool m_LowerIsBig;
+        const string k_OrderKey = "Games.ScreenOrder";
+        ScreenOrder m_Order;
+        M3Button m_All;
         bool m_HidesSmall;
         PadButtons m_LastButtons;
         Vector2 m_Touch = new(0.5f, 0.5f);
@@ -68,11 +72,39 @@ namespace CardboardXR.Demos.Games
 
         public override float DwellSeconds => WindowFocus.k_GameDwellSeconds;
 
+        // For games with two screens only.
+        public override string CircleIcon => m_Game == null || !m_Game.System.HasTouch ? null : IconOf(ScreenLayout.Next(m_Order));
+
+        // What a pinch on it changes to.
+        static string IconOf(ScreenOrder order) => order switch
+        {
+            ScreenOrder.SameSize => "view_column",
+            ScreenOrder.Stacked => "splitscreen",
+            _ => "vertical_split",
+        };
+
+        public override void OnCircle()
+        {
+            m_Order = ScreenLayout.Next(m_Order);
+            PlayerPrefs.SetInt(k_OrderKey, (int)m_Order);
+            PlayerPrefs.Save();
+            Debug.Log($"[Games] Screens: {m_Order}");
+            LayOut();
+        }
+
         public override float FullAcross => m_Game != null ? VisionSettings.GameSize.Value : base.FullAcross;
+
+        public override Loudness Loudness => Loudness.Slider;
+        protected override void OnVolume(float gain)
+        {
+            if (m_Sound != null)
+                m_Sound.Gain = gain;
+        }
 
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
+            m_Order = (ScreenOrder)Mathf.Clamp(PlayerPrefs.GetInt(k_OrderKey, 0), 0, 2);
             BuildPanel();
             m_Sound = new GameObject("Console Sound", typeof(AudioSource)).AddComponent<ConsoleSound>();
             m_Sound.transform.SetParent(transform, false);
@@ -287,13 +319,14 @@ namespace CardboardXR.Demos.Games
             var two = m_Game != null && m_Game.System.HasTouch;
             var aspect = m_Aspect > 0.1f ? m_Aspect : 4f / 3f;
             Vector2 area;
-            m_Lower.gameObject.SetActive(two && !(m_IsFull && m_HidesSmall && !m_LowerIsBig));
-            m_Upper.gameObject.SetActive(!(two && m_IsFull && m_HidesSmall && m_LowerIsBig));
+            var hides = m_IsFull && m_HidesSmall && m_Order == ScreenOrder.OneSmaller;
+            m_Lower.gameObject.SetActive(two && !(hides && !m_LowerIsBig));
+            m_Upper.gameObject.SetActive(!(two && hides && m_LowerIsBig));
             if (two)
             {
                 // Each is half of the picture.
                 Rect big, small;
-                (area, big, small) = ScreenLayout.Two(m_Aspect > 0.1f ? m_Aspect * 2f : aspect, m_IsFull);
+                (area, big, small) = ScreenLayout.Two(m_Aspect > 0.1f ? m_Aspect * 2f : aspect, m_IsFull, m_Order);
                 Put(m_LowerIsBig ? m_Lower : m_Upper, big);
                 Put(m_LowerIsBig ? m_Upper : m_Lower, small);
                 (m_LowerIsBig ? m_Upper : m_Lower).transform.SetAsLastSibling();
@@ -307,10 +340,23 @@ namespace CardboardXR.Demos.Games
                 Put(m_Upper, new Rect(-size / 2f, size));
                 m_Upper.uvRect = new Rect(0f, 0f, 1f, 1f);
             }
-            m_Panel.sizeDelta = m_IsFull ? area : WorldUi.WindowSize;
+            // Without a game its words need the room.
+            m_Panel.sizeDelta = m_IsFull ? area : m_Game == null || m_Problem != null ? WorldUi.WindowSize : area + 2f * WorldUi.k_Edge * Vector2.one;
             m_Player.sizeDelta = area;
             m_Bar.gameObject.SetActive(!m_IsFull);
             m_Swap.gameObject.SetActive(two);
+            // The bar is never narrower than its buttons, and otherwise as wide as the window.
+            const float edge = 12f, gap = 16f;
+            float all = ((RectTransform)m_All.transform).rect.width, swap = two ? ((RectTransform)m_Swap.transform).rect.width : 0f;
+            var bar = Mathf.Max(m_Panel.sizeDelta.x, all + (two ? swap + gap : 0f) + 2f * edge);
+            m_Bar.sizeDelta = new Vector2(bar, k_BarHeight);
+            ((RectTransform)m_All.transform).anchoredPosition = new Vector2(-bar / 2f + edge + all / 2f, 0f);
+            ((RectTransform)m_Swap.transform).anchoredPosition = new Vector2(bar / 2f - edge - swap / 2f, 0f);
+            var left = -bar / 2f + edge + all + gap;
+            var right = bar / 2f - edge - (two ? swap + gap : 0f);
+            m_Title.gameObject.SetActive(right - left > 60f);
+            m_Title.rectTransform.anchoredPosition = new Vector2((left + right) / 2f, 0f);
+            m_Title.rectTransform.sizeDelta = new Vector2(Mathf.Max(0f, right - left), 24f);
 
             static void Put(RawImage screen, Rect at)
             {
@@ -391,7 +437,7 @@ namespace CardboardXR.Demos.Games
             m_Bar = WorldUi.Bar("Bar", m_Panel, k_BarHeight);
             const float side = ScreenLayout.k_Width / 2f - 12f;
             var back = M3.ButtonWidth("All games", "apps");
-            M3.Button("All Games", m_Bar, "All games", M3Button.Variant.Tonal, new Vector2(-side + back / 2f, 0f), () => m_Core.Demos.ShowGames(), "apps");
+            m_All = M3.Button("All Games", m_Bar, "All games", M3Button.Variant.Tonal, new Vector2(-side + back / 2f, 0f), () => m_Core.Demos.ShowGames(), "apps");
             var swap = M3.ButtonWidth("Swap screens", null);
             m_Swap = M3.Button("Swap", m_Bar, "Swap screens", M3Button.Variant.Tonal, new Vector2(side - swap / 2f, 0f), Swap);
             m_Title = M3.Text("Title", m_Bar, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(2f * (side - Mathf.Max(back, swap)) - 16f, 24f));

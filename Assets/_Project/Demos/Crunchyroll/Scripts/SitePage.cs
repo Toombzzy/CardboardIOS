@@ -9,6 +9,7 @@ namespace CardboardXR.Demos.Crunchyroll
         public static readonly SitePage Crunchyroll = new(0);
         public static readonly SitePage Netflix = new(1);
         public static readonly SitePage Spotify = new(2);
+        public static readonly SitePage Safari = new(3);
 
         readonly int m_Site;
 
@@ -80,6 +81,8 @@ namespace CardboardXR.Demos.Crunchyroll
         public void Scroll(float share) => CardboardXR_WebSiteDo(m_Site, "scroll", share, 0f);
         public void Play() => CardboardXR_WebSiteDo(m_Site, "play", 0f, 0f);
         public void Skip(float seconds) => CardboardXR_WebSiteDo(m_Site, "skip", seconds, 0f);
+        // To a share of the video's length.
+        public void Seek(float share) => CardboardXR_WebSiteDo(m_Site, "seek", share, 0f);
         public void Fill(bool on) => CardboardXR_WebSiteDo(m_Site, "fill", on ? 1f : 0f, 0f);
         public void Open(string address) => CardboardXR_WebSiteOpen(m_Site, address);
         public void Back() => CardboardXR_WebSiteBack(m_Site);

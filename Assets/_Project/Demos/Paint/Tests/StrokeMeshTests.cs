@@ -57,13 +57,30 @@ namespace CardboardXR.Demos.Paint.Tests
             var points = Line(12, Vector3.forward * 0.01f);
             StrokeMesh.Build(points, Facing(12, Vector3.up), 0.02f, BrushStyle.Tube, vertices, triangles);
             Assert.AreEqual(12 * StrokeMesh.TubeSides, vertices.Count);
-            Assert.AreEqual(11 * StrokeMesh.TubeSides * 6, triangles.Count);
+            Assert.AreEqual(11 * StrokeMesh.TubeSides * 6 + 2 * (StrokeMesh.TubeSides - 2) * 3, triangles.Count, "with its ends closed");
             var ring = 6 * StrokeMesh.TubeSides;
             for (var s = 0; s < StrokeMesh.TubeSides; s++)
             {
                 var offset = vertices[ring + s] - points[6];
                 Assert.AreEqual(0.01f, offset.magnitude, 1e-5f);
                 Assert.AreEqual(0f, Vector3.Dot(offset, Vector3.forward), 1e-6f);
+            }
+        }
+
+        [Test]
+        public void EveryPointOfItTakesLight()
+        {
+            foreach (BrushStyle style in System.Enum.GetValues(typeof(BrushStyle)))
+            {
+                List<Vector3> vertices = new(), normals = new();
+                List<Vector2> places = new();
+                StrokeMesh.Build(Line(9, Vector3.right * 0.01f), Facing(9, Vector3.back), 0.01f, style, vertices, new List<int>(), normals, places, new float[9]);
+                Assert.AreEqual(vertices.Count, normals.Count);
+                Assert.AreEqual(vertices.Count, places.Count);
+                foreach (var normal in normals)
+                    Assert.AreEqual(1f, normal.magnitude, 1e-3f);
+                Assert.AreEqual(0.08f, places[^1].x, 1e-4f, "meters along it");
+                Assert.LessOrEqual(StrokeMesh.ShareAt(2f, style), StrokeMesh.ShareAt(0f, style), "no wider where the hand is quick");
             }
         }
 

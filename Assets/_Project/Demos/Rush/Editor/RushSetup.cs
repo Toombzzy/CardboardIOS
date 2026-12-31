@@ -19,6 +19,7 @@ namespace ProjectBootstrap
             Tagline = "Hit the incoming orbs with your hand",
             Icon = "bolt",
             Tint = new Color(0.12f, 0.55f, 0.62f),
+            Original = true,
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.Off, Hands = Need.On },
         };
 

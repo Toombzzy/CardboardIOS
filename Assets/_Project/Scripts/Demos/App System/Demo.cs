@@ -14,6 +14,16 @@ namespace CardboardXR.Demos
         Immersive,
     }
 
+    // What the user can do about an app's sound on its own, with the circle beside its window's lock.
+    public enum Loudness
+    {
+        // It has none.
+        None,
+        // Only on or off: an iPhone doesn't let an app say how loud a web page is, only whether it's heard.
+        Switch,
+        Slider,
+    }
+
     // The root of a demo scene. DemoManager calls OnDemoEnter once the scene has loaded and Core has
     // switched to what the demo needs, and OnDemoExit before unloading it, while Core is still as
     // the demo left it. Subclass it for each demo; anything a demo changed in Core that DemoManager
@@ -73,6 +83,29 @@ namespace CardboardXR.Demos
 
         // Whether a picture of its window shows what's in it. One the phone draws over Unity's picture isn't in Unity's.
         public virtual bool HasPicture => true;
+
+        // Whether its window can be put away while it goes on, as music and videos do: the menu's line (MusicLine) brings it back.
+        public virtual bool CanMinimise => false;
+
+        // The icon of a circle of its own over its window, beside the lock, or null for none; and a pinch on it.
+        public virtual string CircleIcon => null;
+        public virtual void OnCircle() { }
+
+        // Its sound, apart from the others' and the phone's volume: from 0 to 1, set by DemoManager.
+        public virtual Loudness Loudness => Loudness.None;
+        public float Volume { get; private set; } = 1f;
+
+        public void SetVolume(float volume)
+        {
+            Volume = Mathf.Clamp01(volume);
+            OnVolume(Gain(Volume));
+        }
+
+        // How much of the sound is let through, at once and after it's opened.
+        protected virtual void OnVolume(float gain) { }
+
+        // Half way along a slider should sound about half as loud, which takes a quarter of the sound. Public, for testing.
+        public static float Gain(float volume) => volume * volume;
 
         // It rests, with a picture of it in its window's place, or goes on: stop whatever still costs something, and go on from there after.
         public virtual void OnSleep(bool asleep) { }

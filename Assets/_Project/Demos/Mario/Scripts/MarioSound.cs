@@ -8,8 +8,10 @@ namespace CardboardXR.Demos.Mario
         // On Unity's sound thread.
         void OnAudioFilterRead(float[] data, int channels)
         {
-            if (On)
-                MarioNative.Sound(data, data.Length / channels, channels, Rate);
+            if (!On)
+                return;
+            MarioNative.Sound(data, data.Length / channels, channels, Rate);
+            Level(data, channels);
         }
     }
 }

@@ -116,7 +116,7 @@ namespace CardboardXR.Demos
                 ShowStability();
             if (m_HandCheck == null || !m_HandCheck.isActiveAndEnabled)
                 return;
-            var models = HandTracker.Summary.Length > 0 ? HandTracker.Summary : "Hold your hand up with 6DoF on";
+            var models = HandTracker.Summary.Length > 0 ? HandTracker.Summary : "Hold your hand up";
             if (m_ModelCheck.text != models)
                 m_ModelCheck.text = models;
             var pinched = Time.unscaledTime - PinchRouter.LastPinch < k_PinchShownSeconds;

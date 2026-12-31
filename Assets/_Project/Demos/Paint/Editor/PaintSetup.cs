@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ProjectBootstrap
 {
-    // Air Paint: the stroke materials, a dark floor grid for VR, and the demo.
+    // 3Dpencil: the stroke materials, a dark floor grid for VR, and the demo.
     class PaintSetup : DemoSetup
     {
         public override string Name => "Paint";
@@ -14,9 +14,9 @@ namespace ProjectBootstrap
         public override DemoCatalog.Entry Entry => new()
         {
             Id = "paint",
-            Title = "Air Paint",
-            Description = "Paint in the air around you with your hand, like Tilt Brush. Pinch to paint; look at the tool panel and pinch to change color, brush and size.",
-            Tagline = "Paint in the air with your hand",
+            Title = "3Dpencil",
+            Description = "Draw in the air around you with your hand. Pinch to draw; look at the tool panel and pinch to change color, pencil and size.",
+            Tagline = "Draw in the air with your hand",
             Icon = "brush",
             Tint = new Color(0.48f, 0.31f, 0.75f),
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.On, Hands = Need.On },

@@ -59,7 +59,10 @@ namespace CardboardXR.Demos
             }
             else
             {
-                M3.Icon("Icon", root, entry.Icon, k_IconSize, new Vector2(0f, 24f), k_Dull);
+                if (AppLogo.Put(root, entry.Id, k_IconSize, new Vector2(0f, 24f)) is { } logo)
+                    logo.color = k_Dull;
+                else
+                    M3.Icon("Icon", root, entry.Icon, k_IconSize, new Vector2(0f, 24f), k_Dull);
                 M3.Text("Title", root, entry.Title, M3Theme.Type.TitleLarge, new Vector2(0f, -56f), new Vector2(size.x - 48f, 30f), k_Dull);
             }
             var words = M3.Surface("Words", root, new Vector2(0f, -size.y / 2f + 34f), new Vector2(264f, 32f), new Color(0f, 0f, 0f, 0.7f), M3Theme.k_ShapeFull);

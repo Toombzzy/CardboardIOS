@@ -19,6 +19,7 @@ namespace ProjectBootstrap
             Tagline = "Put cubes on your real tables and floor, and move them by hand",
             Icon = "view_in_ar",
             Tint = new Color(0.78f, 0.49f, 0.12f),
+            Original = true,
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.On, Hands = Need.On, ScanSurfaces = true },
         };
 

@@ -1,4 +1,4 @@
-// Added to every frame of Crunchyroll's, Netflix's and Spotify's sites (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
+// Added to every frame of Crunchyroll's, Netflix's and Spotify's sites, and Safari's (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
 // asks for, and says how the video is doing. It only presses, scrolls and plays, as a finger would: the video itself is the phone's
 // to show, and nothing here reads it. Text by name, since Unity only takes text files by a few extensions.
 (() => {
@@ -9,7 +9,7 @@ for (const [name, value] of [["platform", "MacIntel"], ["maxTouchPoints", 0]])
   try { Object.defineProperty(Navigator.prototype, name, { get: () => value, configurable: true }); } catch {}
 for (const at of [window, Window.prototype, Document.prototype, HTMLElement.prototype]) try { delete at.ontouchstart; } catch {}
 // What a Mac's browser plays through has another name on an iPhone, and only works with nothing to cast to. Crunchyroll finds it by itself.
-if (/(^|\.)(netflix|spotify)\.com$/.test(location.hostname) && !window.MediaSource && window.ManagedMediaSource) {
+if (!/(^|\.)crunchyroll\.com$/.test(location.hostname) && !window.MediaSource && window.ManagedMediaSource) {
   window.MediaSource = window.ManagedMediaSource;
   for (const name of ["src", "srcObject"]) {
     const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, name);
@@ -40,9 +40,22 @@ function scroll(share) {
     if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollBy(by); return; }
   scrollBy(by);
 }
+// The window's own sound, on or off: an iPhone lets a page say no more than that. What the site itself keeps silent stays so.
+let quiet = false;
+const hushed = new Set();
+function hush(e) { if (quiet && !e.muted) { hushed.add(e); e.muted = true; } }
+function setQuiet(on) {
+  quiet = !!on;
+  if (quiet) for (const e of document.querySelectorAll("video,audio")) hush(e);
+  else { for (const e of hushed) e.muted = false; hushed.clear(); }
+  for (const f of frames()) f.contentWindow?.postMessage({ crDo: ["quiet", on, 0] }, "*");
+}
+for (const name of ["play", "volumechange"]) document.addEventListener(name, e => { if (e.target instanceof HTMLMediaElement) hush(e.target); }, true);
 // Whether a video is what the user came for, rather than one that plays by itself to decorate a page of titles.
 const watching = () => window !== top || /\/watch\//.test(location.pathname);
-const wanted = v => watching() || !v.muted;
+// Netflix's previews have sound too, but only what's opened is watched.
+const onNetflix = /(^|\.)netflix\.com$/.test(location.hostname);
+const wanted = v => watching() || (!v.muted || hushed.has(v)) && !onNetflix;
 // Pages of titles are kept calm, since all they do costs the phone work: nothing plays or moves on its own there, or is blurred. And
 // behind an episode that fills the window nothing is drawn (data-cr-rest).
 const calm = document.createElement("style");
@@ -78,32 +91,43 @@ function fill(on) {
   rest(e);
 }
 // Netflix's player stops with an error if its video is moved from outside, so it's asked to do it itself.
-function skipByNetflix(seconds) {
+function byNetflix(place) {
   try {
     const all = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
     const player = all.getVideoPlayerBySessionId(all.getAllPlayerSessionIds().find(id => id.startsWith("watch")) ?? all.getAllPlayerSessionIds()[0]);
-    player.seek(Math.max(0, player.getCurrentTime() + seconds * 1000));
+    player.seek(Math.max(0, place(player.getCurrentTime(), player.getDuration())));
   } catch (error) { tell({ note: "Netflix's player wouldn't skip: " + error.message }); }
 }
 function act([what, a, b]) {
   if (what === "press") { press(a, b); return; }
   if (what === "scroll") { scroll(a); return; }
   if (what === "fill") { fill(a); return; }
+  if (what === "quiet") { setQuiet(a); return; }
   const v = video();
   if (!v) { for (const f of frames()) f.contentWindow?.postMessage({ crDo: [what, a, b] }, "*"); return; }
   if (what === "stop") { if (!v.paused) v.pause(); return; }
   if (what === "play") { if (v.paused) v.play().catch(error => tell({ note: "It wouldn't play: " + error.message })); else v.pause(); }
-  if (what === "skip" && /(^|\.)netflix\.com$/.test(location.hostname)) { skipByNetflix(a); return; }
-  if (what === "skip" && isFinite(v.duration)) v.currentTime = Math.min(v.duration - 1, Math.max(0, v.currentTime + a));
+  if (what !== "skip" && what !== "seek") return;
+  if (onNetflix) { byNetflix((at, length) => what === "skip" ? at + a * 1000 : a * length); return; }
+  if (isFinite(v.duration)) v.currentTime = Math.min(v.duration - 1, Math.max(0, what === "skip" ? v.currentTime + a : a * v.duration));
 }
 // Shares of the view, from the app; pixels from there on.
 window.crDo = (what, a, b) => act(what === "press" ? [what, a * innerWidth, b * innerHeight] : [what, a, b]);
 addEventListener("message", e => { if (window !== top && e.source === parent && Array.isArray(e.data?.crDo)) act(e.data.crDo); });
 
 // What the video does, and for the log why it doesn't.
-let last = "", asked = false;
+let last = "", asked = false, called = "";
+// What's on, for the menu's line. Spotify's own script says it for songs (music.txt).
+function sayTitle() {
+  if (window !== top || /(^|\.)spotify\.com$/.test(location.hostname)) return;
+  const shown = navigator.mediaSession?.metadata?.title || document.querySelector('[data-uia="video-title"]')?.textContent || document.title;
+  const title = shown.replace(/\s+/g, " ").replace(/^\(\d+\) /, "").replace(/ [-|\u2013] (Watch on )?(Crunchyroll|Netflix|YouTube)$/i, "").trim().slice(0, 120);
+  // Its player's own name for the page is no title.
+  if (title && title !== called && title !== "Netflix") tell({ track: called = title });
+}
 setInterval(() => {
   keepCalm();
+  sayTitle();
   const v = video();
   if (!v || !wanted(v)) { if (last) { last = ""; tell({ status: [0, 0, 0] }); } return; }
   const now = [v.paused ? 0 : 1, Math.floor(v.currentTime), isFinite(v.duration) ? Math.floor(v.duration) : 0];

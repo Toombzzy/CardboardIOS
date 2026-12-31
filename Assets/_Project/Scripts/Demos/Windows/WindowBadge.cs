@@ -8,7 +8,9 @@ namespace CardboardXR.Demos
 {
     // The small gray circles above a window's top right corner, flat with the window: the one at the corner makes an app's
     // window full screen, or puts it back (DemoManager.ToggleFull), and the one to its left closes it. A panel that can't be full
-    // screen only has the second, at the corner. The one farthest left locks the window where it is, and is red while it does (PanelGrab.Lock). They're faint until they're looked at. WorldUi.Panel gives one to every panel, and closing then closes the app the panel belongs to, unless Closing says
+    // screen only has the second, at the corner. The one left of those locks the window where it is, and is red while it does (PanelGrab.Lock). Between those two is the loudspeaker, in a window that has sound: a pinch opens
+    // a slider for that window's own volume (VolumeSlider), or, in one with a web page, turns its sound off or on. Beside the lock may be one of the app's own, as for how a
+    // Nintendo DS game's screens lie (Demo.CircleIcon), and one that puts the window away while its music or video goes on (DemoManager.Minimise). They're faint until they're looked at. WorldUi.Panel gives one to every panel, and closing then closes the app the panel belongs to, unless Closing says
     // otherwise. It also shows whether the window is the one in use: the others are a little faint (DemoManager.Shown).
     public class WindowBadge : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
@@ -34,7 +36,19 @@ namespace CardboardXR.Demos
         // What the one that locks does it to; and that one, on the one that closes.
         PanelGrab m_Locks;
         WindowBadge m_Lock;
+        // The app's own and the one that puts the window away, on the one that closes; and which of the two this is.
+        WindowBadge m_Own;
+        WindowBadge m_Away;
+        Extra m_Extra;
+        string m_OwnIcon;
+
+        WindowBadge m_Sound;
+        VolumeSlider m_Slider;
+        float m_ShownVolume = -1f;
+
+        enum Extra { None, Own, Away, Sound }
         bool m_WasLocked;
+        bool m_IsPlaced;
         M3Fade m_Fade;
         bool m_LookedAt;
         float m_Bright;
@@ -62,6 +76,18 @@ namespace CardboardXR.Demos
                 badge.m_Full = Circle(window, "Full Screen", "fullscreen");
                 badge.m_Full.m_IsFull = true;
                 badge.ShowFull(true);
+            }
+            if (canFill)
+            {
+                badge.m_Own = Circle(window, "Change Layout", "splitscreen");
+                badge.m_Own.m_Extra = Extra.Own;
+                badge.m_Own.gameObject.SetActive(false);
+                badge.m_Away = Circle(window, "Put Away", "remove");
+                badge.m_Away.m_Extra = Extra.Away;
+                badge.m_Away.gameObject.SetActive(false);
+                badge.m_Sound = Circle(window, "Volume", "volume_up");
+                badge.m_Sound.m_Extra = Extra.Sound;
+                badge.m_Sound.gameObject.SetActive(false);
             }
             if (grab != null || window.TryGetComponent(out grab))
             {
@@ -95,22 +121,82 @@ namespace CardboardXR.Demos
         // The one that closes makes room for the other at the corner.
         void ShowFull(bool shown)
         {
-            if (m_Full.gameObject.activeSelf != shown)
-                m_Full.gameObject.SetActive(shown);
+            if (m_Full.gameObject.activeSelf == shown && m_IsPlaced)
+                return;
+            m_IsPlaced = true;
+            m_Full.gameObject.SetActive(shown);
             m_Rect.anchoredPosition = new Vector2(-k_Size / 2f - 4f - (shown ? k_Apart : 0f), k_Above);
             PlaceLock();
         }
 
         void PlaceLock()
         {
-            if (m_Lock != null)
-                m_Lock.m_Rect.anchoredPosition = m_Rect.anchoredPosition + Vector2.left * k_Apart;
+            var at = m_Rect.anchoredPosition;
+            foreach (var next in new[] { m_Sound, m_Lock, m_Own, m_Away })
+            {
+                if (next != null && next.gameObject.activeSelf)
+                    next.m_Rect.anchoredPosition = at += Vector2.left * k_Apart;
+            }
+        }
+
+        // The app's own circles, as it is now.
+        void ShowExtras(DemoManager demos)
+        {
+            var icon = demos.CircleIcon(gameObject.scene);
+            if (icon != null && icon != m_OwnIcon)
+                m_Own.m_Icon.text = M3Icons.Glyph(m_OwnIcon = icon);
+            var away = demos.CanMinimise(gameObject.scene);
+            var loudness = demos.LoudnessOf(gameObject.scene);
+            var heard = loudness != Loudness.None;
+            if (heard)
+                ShowVolume(demos.VolumeOf(gameObject.scene));
+            if (loudness != Loudness.Slider && m_Sound.m_Slider != null && m_Sound.m_Slider.IsShown)
+                m_Sound.m_Slider.Show(false);
+            if (m_Sound.gameObject.activeSelf == heard && m_Own.gameObject.activeSelf == (icon != null) && m_Away.gameObject.activeSelf == away)
+                return;
+            m_Own.gameObject.SetActive(icon != null);
+            m_Away.gameObject.SetActive(away);
+            m_Sound.gameObject.SetActive(heard);
+            PlaceLock();
+        }
+
+        void ShowVolume(float volume)
+        {
+            if (volume == m_ShownVolume)
+                return;
+            m_ShownVolume = volume;
+            m_Sound.m_Icon.text = M3Icons.Glyph(VolumeSlider.IconFor(volume));
+            if (m_Sound.m_Slider != null)
+                m_Sound.m_Slider.SetVolume(volume);
+        }
+
+        // On the circle with the loudspeaker.
+        void PressSound(DemoManager demos)
+        {
+            if (demos.LoudnessOf(gameObject.scene) == Loudness.Switch)
+            {
+                demos.ToggleSound(gameObject.scene);
+                return;
+            }
+            if (m_Slider == null)
+            {
+                m_Slider = VolumeSlider.Add(m_Window);
+                m_Slider.Picked += volume => demos.SetVolume(gameObject.scene, volume);
+            }
+            m_Slider.SetVolume(demos.VolumeOf(gameObject.scene));
+            m_Slider.Show(!m_Slider.IsShown);
         }
 
         void Press()
         {
             if (m_Locks != null)
                 m_Locks.Lock(!m_Locks.IsLocked);
+            else if (m_Extra == Extra.Own && CoreServices.Instance != null)
+                CoreServices.Instance.Demos.PressCircle(gameObject.scene);
+            else if (m_Extra == Extra.Sound && CoreServices.Instance != null)
+                PressSound(CoreServices.Instance.Demos);
+            else if (m_Extra == Extra.Away && CoreServices.Instance != null)
+                CoreServices.Instance.Demos.Minimise(gameObject.scene);
             else if (!m_IsFull)
                 Close();
             else if (CoreServices.Instance != null)
@@ -157,6 +243,8 @@ namespace CardboardXR.Demos
                 return;
             if (m_Full != null)
                 ShowFull(core.Demos.CanFill(gameObject.scene));
+            if (m_Own != null)
+                ShowExtras(core.Demos);
             if (m_IsFull)
             {
                 var icon = M3Icons.Glyph(core.Demos.IsFull(gameObject.scene) ? "fullscreen_exit" : "fullscreen");

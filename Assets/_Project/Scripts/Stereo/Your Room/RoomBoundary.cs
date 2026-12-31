@@ -271,6 +271,9 @@ namespace CardboardXR.Stereo
                 FinishScan();
                 return;
             }
+            // First of all a room that was scanned before lines up with this one.
+            if (TryGetComponent<SavedRoom>(out var room) || (room = GetComponentInParent<SavedRoom>()) != null)
+                room.LineUpNow();
             ScanRoom();
             m_WantsShape = true;
         }

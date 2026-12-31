@@ -1,24 +1,32 @@
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace CardboardXR.Demos
 {
-    // A slim second line under the menu that an open palm brings up, only there while music plays (NowPlaying): the song, and previous, pause and next. The
-    // menu's X moves down for it. Paused from here it stays until the menu closes, to be able to go on. On the menu's own panel.
+    // A slim second line under the menu that an open palm brings up, only there while music or a video plays (NowPlaying), or while the window of one is put away: the app's logo and
+    // the title, which open its window, and previous, pause and next. The menu's X moves down for it. Paused from here it stays until the menu closes, to be able to go on. On the menu's own panel.
     public class MusicLine : MonoBehaviour
     {
-        const float k_Width = 440f;
+        const float k_Width = 560f;
         const float k_Height = 52f;
         const float k_Gap = 8f;
         const float k_Button = 44f;
         const float k_Edge = 8f;
+        const float k_Logo = 34f;
 
         RectTransform m_Line;
         RectTransform m_Close;
         Vector2 m_CloseAt;
         TMP_Text m_Song;
         M3Button m_Play;
+        M3Button m_Previous;
+        M3Button m_Next;
+        RawImage m_Logo;
+        TMP_Text m_NoLogo;
+        string m_App;
+        bool m_ShowsVideo;
         string m_Title;
         string m_Artist;
         bool m_ShowsPause;
@@ -32,7 +40,7 @@ namespace CardboardXR.Demos
 
         void Update()
         {
-            Show(Shows(IsShown && !m_JustOpened, NowPlaying.IsThere, NowPlaying.IsPlaying));
+            Show(Shows(IsShown && !m_JustOpened, NowPlaying.IsThere, NowPlaying.IsPlaying || NowPlaying.IsPutAway));
             m_JustOpened = false;
         }
 
@@ -59,10 +67,33 @@ namespace CardboardXR.Demos
                 m_Artist = NowPlaying.Artist;
                 m_Song.text = m_Artist.Length > 0 ? $"{m_Title}  ·  {m_Artist}" : m_Title;
             }
+            if (m_App != NowPlaying.App)
+            {
+                m_App = NowPlaying.App;
+                var logo = AppLogo.For(m_App);
+                m_Logo.texture = logo;
+                m_Logo.enabled = logo != null;
+                m_NoLogo.enabled = logo == null;
+            }
+            if (m_ShowsVideo != NowPlaying.IsVideo)
+            {
+                m_ShowsVideo = NowPlaying.IsVideo;
+                m_Previous.Icon = m_ShowsVideo ? "replay_10" : "skip_previous";
+                m_Next.Icon = m_ShowsVideo ? "forward_10" : "skip_next";
+            }
             if (m_ShowsPause == NowPlaying.IsPlaying)
                 return;
             m_ShowsPause = NowPlaying.IsPlaying;
             m_Play.Icon = m_ShowsPause ? "pause" : "play_arrow";
+        }
+
+        // Its app's window, wherever it was put.
+        static void Open()
+        {
+            if (CoreServices.Instance == null || CoreServices.Instance.Demos is not { } demos)
+                return;
+            Debug.Log($"[Demos] {NowPlaying.App} opened from the menu's line");
+            demos.Enter(demos.Catalog.IndexOf(NowPlaying.App));
         }
 
         void Build()
@@ -74,18 +105,35 @@ namespace CardboardXR.Demos
             m_Line = M3.Surface("Music", panel, new Vector2(0f, -panel.rect.height / 2f - k_Gap - k_Height / 2f), new Vector2(k_Width, k_Height),
                 M3Theme.SurfaceContainerHigh, k_Height / 2f, raycastTarget: true).rectTransform;
             m_Line.gameObject.AddComponent<M3Backdrop>();
+            M3Glass.On(m_Line, k_Height / 2f);
             m_Line.gameObject.SetActive(false);
-            const float buttons = 3f * k_Button;
-            const float text = k_Width - buttons - 20f - 2f * k_Edge;
-            m_Song = M3.Text("Song", m_Line, "", M3Theme.Type.LabelLarge, new Vector2(-k_Width / 2f + 20f + text / 2f, 0f), new Vector2(text, 24f),
+            // The logo and the title are one button.
+            const float buttons = 4f * k_Button;
+            const float open = k_Width - buttons - 2f * k_Edge;
+            var target = M3.Surface("Open", m_Line, new Vector2(-k_Width / 2f + open / 2f + 4f, 0f), new Vector2(open, k_Button), Color.clear, k_Button / 2f, raycastTarget: true);
+            var state = M3.Surface("State Layer", target.rectTransform, Vector2.zero, new Vector2(open, k_Button), Color.clear, k_Button / 2f);
+            var button = target.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.targetGraphic = target;
+            button.onClick.AddListener(Open);
+            target.gameObject.AddComponent<M3StateLayer>().Initialize(state, button, Color.white);
+            var logoAt = new Vector2(-open / 2f + 10f + k_Logo / 2f, 0f);
+            m_Logo = M3.Group("Logo", target.rectTransform, logoAt, Vector2.one * k_Logo).gameObject.AddComponent<RawImage>();
+            m_Logo.raycastTarget = false;
+            m_Logo.enabled = false;
+            m_NoLogo = M3.Icon("No Logo", target.rectTransform, "music_note", 24f, logoAt, M3Theme.OnSurface);
+            const float words = 10f + k_Logo + 12f;
+            const float text = open - words - 12f;
+            m_Song = M3.Text("Song", target.rectTransform, "", M3Theme.Type.LabelLarge, new Vector2(-open / 2f + words + text / 2f, 0f), new Vector2(text, 24f),
                 alignment: TextAlignmentOptions.Left);
             m_Song.textWrappingMode = TextWrappingModes.NoWrap;
             // What's in a title is no formatting.
             m_Song.richText = false;
             var x = k_Width / 2f - k_Edge - buttons + k_Button / 2f;
-            M3.IconButton("Previous", m_Line, "skip_previous", M3Button.Variant.Text, new Vector2(x, 0f), NowPlaying.Previous, k_Button);
+            m_Previous = M3.IconButton("Previous", m_Line, "skip_previous", M3Button.Variant.Text, new Vector2(x, 0f), NowPlaying.Previous, k_Button);
             m_Play = M3.IconButton("Play", m_Line, "play_arrow", M3Button.Variant.Text, new Vector2(x + k_Button, 0f), NowPlaying.Toggle, k_Button);
-            M3.IconButton("Next", m_Line, "skip_next", M3Button.Variant.Text, new Vector2(x + 2f * k_Button, 0f), NowPlaying.Next, k_Button);
+            m_Next = M3.IconButton("Next", m_Line, "skip_next", M3Button.Variant.Text, new Vector2(x + 2f * k_Button, 0f), NowPlaying.Next, k_Button);
+            M3.IconButton("Window", m_Line, "open_in_full", M3Button.Variant.Text, new Vector2(x + 3f * k_Button, 0f), Open, k_Button);
         }
     }
 }

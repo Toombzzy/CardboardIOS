@@ -84,7 +84,7 @@ namespace CardboardXR.Stereo.Tests
                 Assert.Less(Mathf.Abs(spot.center.y), 1.3f);
             }
             Assert.AreEqual(Vector2.zero, taken[0].center);
-            Assert.AreEqual(1.58f, taken[1].center.x, 1e-3f, "the first beside it goes to the right");
+            Assert.AreEqual(1.5f + WindowRow.k_Gap, taken[1].center.x, 1e-3f, "the first beside it goes to the right");
             Assert.AreEqual(0f, taken[1].center.y);
         }
 
@@ -177,6 +177,7 @@ namespace CardboardXR.Stereo.Tests
             var row = new WindowRow();
             row.Aim(Vector3.zero, 0f);
             var size = new Vector2(1.6f, 1.2f);
+            var wide = WindowRow.OnCircle(size).x;
             var first = row.Place(size, new (Vector3, Vector2)[0], 1.4f);
             var second = row.Place(size, new[] { (first.position, size) }, 1.4f);
             Assert.IsTrue(row.TryInRow(first.position, out var at));
@@ -200,8 +201,8 @@ namespace CardboardXR.Stereo.Tests
         {
             var windows = Windows((-0.6f, 0f, 1f), (0.6f, 0f, 1f), (0f, 1.2f, 1f));
             var to = WindowRow.Arrange(windows, 1.4f, new Rect[0]);
-            Assert.AreEqual(-1.28f, to[0].x, 1e-3f);
-            Assert.AreEqual(1.28f, to[1].x, 1e-3f);
+            Assert.AreEqual(-1.2f - WindowRow.k_Gap, to[0].x, 1e-3f);
+            Assert.AreEqual(1.2f + WindowRow.k_Gap, to[1].x, 1e-3f);
             var menu = new Rect(-0.7f, -5f, 1.4f, 10f);
             for (var i = 0; i < to.Length; i++)
             {
@@ -219,7 +220,7 @@ namespace CardboardXR.Stereo.Tests
             var to = WindowRow.Arrange(windows, 0f, new[] { kept });
             foreach (var at in to)
                 Assert.IsFalse(WindowRow.Around(at, Vector2.one).Overlaps(kept));
-            Assert.AreEqual(2.16f, Mathf.Abs(to[0].x - to[1].x), 1e-3f);
+            Assert.AreEqual(2f + 2f * WindowRow.k_Gap, Mathf.Abs(to[0].x - to[1].x), 1e-3f);
         }
 
         [Test]
@@ -371,6 +372,50 @@ namespace CardboardXR.Stereo.Tests
             var now = PanelGrab.InSession(window, before).GetTransformedBy(after);
             Assert.Less(Vector3.Distance(spot.GetTransformedBy(after).position, now.position), 1e-4f);
             Assert.AreEqual(0f, Quaternion.Angle(spot.GetTransformedBy(after).rotation, now.rotation), 0.1f);
+        }
+
+        [Test]
+        public void AWindowsVolumeGlidesToWhereItsPut()
+        {
+            var data = new float[200];
+            System.Array.Fill(data, 1f);
+            Assert.AreEqual(0.25f, GameSound.Level(data, 2, 1f, 0.25f));
+            Assert.Greater(data[0], 0.95f, "no click");
+            Assert.AreEqual(data[0], data[1], "both ears alike");
+            Assert.AreEqual(0.25f, data[199], 1e-4f);
+            for (var i = 2; i < data.Length; i += 2)
+                Assert.LessOrEqual(data[i], data[i - 2]);
+            GameSound.Level(data, 2, 0f, 0f);
+            Assert.AreEqual(0f, data[100], "off is silent");
+            Assert.AreEqual(1f, Demo.Gain(1f));
+            Assert.AreEqual(0f, Demo.Gain(0f));
+        }
+
+        [Test]
+        public void TheVolumeSliderSaysWhatWasPicked()
+        {
+            var panel = WorldUi.Panel("Test", null, new Vector2(400f, 200f), M3Theme.k_PanelDistance);
+            try
+            {
+                var slider = VolumeSlider.Add(panel);
+                Assert.IsFalse(slider.IsShown);
+                var picked = -1f;
+                slider.Picked += volume => picked = volume;
+                slider.Show(true);
+                slider.SetVolume(0.3f);
+                var bar = slider.GetComponentInChildren<M3Slider>(true);
+                Assert.AreEqual(0.3f, bar.Value, 1e-4f);
+                foreach (var (at, volume) in new[] { (0.5f, 0.5f), (0.02f, 0f), (1f, 1f) })
+                {
+                    typeof(VolumeSlider).GetMethod("Pick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(slider, new object[] { at });
+                    Assert.AreEqual(volume, picked);
+                }
+                Assert.AreEqual("volume_off", VolumeSlider.IconFor(0f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(panel.gameObject);
+            }
         }
 
         [Test]

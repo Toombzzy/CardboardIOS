@@ -283,12 +283,10 @@ namespace ProjectBootstrap
             var demosObject = new GameObject("Demos");
             var demos = demosObject.AddComponent<DemoManager>();
             var (toolbar, panel) = BuildToolbar(fusion, passthrough, demos);
-            var modeToggle = toolbar[2];
             var passthroughToggle = toolbar[3];
             var serializedFusion = new SerializedObject(fusion);
             serializedFusion.FindProperty("m_Tracker").objectReferenceValue = tracker;
             serializedFusion.FindProperty("m_ArPose").objectReferenceValue = poseSource;
-            serializedFusion.FindProperty("m_ModeToggle").objectReferenceValue = modeToggle;
             serializedFusion.ApplyModifiedPropertiesWithoutUndo();
             BuildGaze(head, fusion, reticleShader);
             BuildFade(head, demos);
@@ -992,10 +990,10 @@ namespace ProjectBootstrap
         // Core's controls, as a game console's dock: round buttons over their labels on a pill-shaped surface,
         // in three groups split by dividers: Apps, Open apps and Settings, which show the app library, the open apps to close and the
         // settings menu above it; the actions,
-        // Recenter and Scan Room (6DoF only); and the toggles, 6DoF and Passthrough, shown selected
+        // Recenter, Lobby, which closes every app, and Scan Room (6DoF only); and Passthrough, shown selected
         // while on. (Pinching is always on: see PinchInput.) M3Toolbar lays out only the items
         // showing. Scan Room is added once the room boundary exists, then ArrangeToolbar finishes it.
-        // Returns the items (Apps, Recenter, 6DoF, Passthrough, one empty for Scan Room, Settings, then Open apps) and the panel.
+        // Returns the items (Apps, Recenter, Lobby, Passthrough, one empty for Scan Room, Settings, then Open apps) and the panel.
         static (M3Button[] items, RectTransform panel) BuildToolbar(HeadPoseFusion fusion,
             PassthroughController passthrough, DemoManager demos)
         {
@@ -1004,6 +1002,7 @@ namespace ProjectBootstrap
             var panel = M3.Canvas("Gaze Panel", null, new Vector2(600f, k_ToolbarHeight), M3Theme.k_OverlayDistance,
                 M3Theme.SurfaceContainerHigh, M3Theme.k_ShapeFull);
             panel.gameObject.AddComponent<M3Backdrop>();
+            M3Glass.On(panel, M3Theme.k_ShapeFull);
             panel.gameObject.AddComponent<GazeCanvas>();
             // In front of the origin, where the head starts, tilted to face it.
             var direction = Quaternion.Euler(-pitch, 0f, 0f) * Vector3.forward;
@@ -1017,7 +1016,7 @@ namespace ProjectBootstrap
             var library = demos.gameObject.AddComponent<AppLibrary>();
             items[0] = ToolbarItem(panel, "Apps", "apps", "Apps", new Color(0.82f, 0.74f, 1f), library.Toggle);
             items[1] = ToolbarItem(panel, "Recenter", "my_location", "Recenter", new Color(0.36f, 0.78f, 0.98f), fusion.Recenter);
-            items[2] = ToolbarItem(panel, "Tracking Mode", "view_in_ar", "6DoF", new Color(0.98f, 0.72f, 0.28f), fusion.ToggleMode);
+            items[2] = ToolbarItem(panel, "Lobby", "home", "Lobby", new Color(0.98f, 0.72f, 0.28f), demos.ExitToLobby);
             items[3] = ToolbarItem(panel, "Passthrough", "visibility", "Passthrough", new Color(0.42f, 0.86f, 0.56f), passthrough.Toggle);
             // Settings shows the settings menu in the library's place (BuildVisionMenu).
             var menu = demos.gameObject.AddComponent<VisionPanel>();
@@ -1075,6 +1074,7 @@ namespace ProjectBootstrap
                 M3Theme.k_ShapePanel, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
             root.gameObject.AddComponent<M3Backdrop>();
+            M3Glass.On(root, M3Theme.k_ShapePanel);
             root.gameObject.AddComponent<M3Window>();
             var grid = M3.Group("Grid", root, Vector2.zero, size);
             var tagline = M3.Text("Tagline", root, "", M3Theme.Type.BodyMedium, new Vector2(0f, -size.y / 2f + 16f + 14f),
@@ -1136,6 +1136,7 @@ namespace ProjectBootstrap
                 M3Theme.WithAlpha(M3Theme.SurfaceContainer, k_VisionMenuOpacity), WorldUi.k_Radius, raycastTarget: true).rectTransform;
             root.gameObject.AddComponent<M3Fade>();
             root.gameObject.AddComponent<M3Backdrop>();
+            M3Glass.On(root, WorldUi.k_Radius);
             root.gameObject.AddComponent<M3Window>().SetRadius(WorldUi.k_Radius);
             root.gameObject.SetActive(false);
 
@@ -1159,6 +1160,7 @@ namespace ProjectBootstrap
             root.localScale = Vector3.one * SettingsSummoner.k_NearScale;
             root.gameObject.AddComponent<M3Fade>();
             root.gameObject.AddComponent<M3Backdrop>().SetAtLeast(0.95f);
+            M3Glass.On(root, M3Theme.k_ShapeLarge);
             root.gameObject.AddComponent<M3Window>().SetRadius(M3Theme.k_ShapeLarge);
             root.gameObject.SetActive(false);
 
@@ -1179,7 +1181,7 @@ namespace ProjectBootstrap
         // Orders the items into their groups, with a divider before each group after the first.
         static void ArrangeToolbar(RectTransform panel, M3Button[] items)
         {
-            // Apps, Open apps, Settings | Recenter, Scan Room | 6DoF, Passthrough.
+            // Apps, Open apps, Settings | Recenter, Scan Room | Lobby, Passthrough.
             var order = new[] { items[0], items[6], items[5], items[1], items[4], items[2], items[3] };
             var groups = new[] { 0, 0, 0, 1, 1, 2, 2 };
             var dividers = new Image[3];

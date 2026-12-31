@@ -149,8 +149,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   code; *Phone view* / *Viewer view* switches between the viewer's split-screen view and a single
   full-screen phone view; *Open settings* opens the settings panel; *Reset settings* puts every
   setting in its menu back to normal.
-- **The app library**, above the settings panel, has a big tile for the lobby and each demo: look at
-  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows a row of four apps; arrows on either side turn the page. The round *Games* button below them shows all your own games instead, Mario 64 among them, each a tile that opens straight into the game; press it again for the apps. The time and the phone's battery are at the top. *Apps*
+- **The app library**, above the settings panel, has a big tile for each app, the video and music ones first: look at
+  one to see what it is, and pinch or tap to open it as a window beside the library, which stays open for the next. It shows a row of four apps; arrows on either side turn the page. The first apps, such as Cube Sandbox and Portal, are together in the *Originals* folder. The round *Games* button below them shows all your own games instead, Mario 64 among them, each a tile that opens straight into the game; press it again for the apps. The time and the phone's battery are at the top. *Apps*
   on the settings panel shows and hides it. The lobby is a checkerboard room
   to start from, and opens with the library showing. As the app starts, the lobby is in 6DoF
   passthrough and first scans your room: look around at the floor and any tables until it says it's
@@ -159,10 +159,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Windows**: every app opens in a window as large as the app library, with its buttons in a bar under it. Any number can be open, side by side in a curve around you, level with each other and each facing you. One is in use; the others are
   fainter and only update about once a second (paint and playing videos go on as they are). Look at another for a second and a half, or pinch
   on it, to move on to it. The grey circles above a window's top right corner make it
-  full screen, or put it back, and, to the left of that, close it. While the app library or settings menu shows, windows are to either side of it; close it with its X and
-  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. The padlock farthest to the left keeps a window exactly where it is: red, no pinch moves it, and in 6DoF it stays at its spot in the room when you recenter too. Pinch the padlock again to free it. Large windows and the menu have a soft dark line right under them; *Window shadows* on the Picture page turns it off. Windows and menus are a dark, see-through grey; *Window opacity* there makes them more solid or more see-through. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
+  full screen, or put it back, and, to the left of that, close it. An app that is playing something also has one with a line, which puts its window away while it goes on: the line in the palm menu brings it back. While the app library or settings menu shows, windows are to either side of it; close it with its X and
+  the windows slide together where it was. So do those left when you close one. A window you've moved yourself stays where you put it. The padlock farthest to the left keeps a window exactly where it is: red, no pinch moves it, and in 6DoF it stays at its spot in the room when you recenter too. Pinch the padlock again to free it. The loudspeaker beside it is for that window's sound alone: games and your own videos get a slider, so a game can be quieter than a video beside it, while YouTube, Netflix, Crunchyroll, Spotify and Safari are only turned off or on, since an iPhone doesn't let an app say how loud a web page is. Large windows and the menu have a soft dark line right under them; *Window shadows* on the Picture page turns it off. Windows and menus are a dark, see-through grey; *Window opacity* there makes them more solid or more see-through. An Orb Rush round, a video in *Surround*, *Walk in* in My Room and
   a room scan take the whole view, and hide the windows until they end. So does a YouTube video on the *Big screen* or in *Theatre*, unless the camera's view is behind it.
-  Windows open about 2.2 m away. Once your scanned room is recognized, they go toward the middle of it if that's roughly ahead of you, and never behind a wall.
+  Windows open about 2.6 m away, close together and each turned to you. Once your scanned room is recognized, they go toward the middle of it if that's roughly ahead of you, and never behind a wall.
   Three apps run at once, and go on while you use another. Open a fourth and the one you used longest ago rests: a dulled picture of it stays
   in its place, and looking at that for 1.5 seconds, or pinching it, brings it back where it was. A game goes on after 0.8 seconds, also from behind the settings panel, which then closes. *Open apps* on the settings panel shows a small menu close to
   you with a little square picture of each open app: pinch the red X at its corner to close it, or the picture to go to it.
@@ -185,9 +185,9 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   on iPhone, Finder's Files tab for the phone, then CardboardXR > Videos. Tags in the name set the
   format (`_360`, `_180`, `_sbs`, `_tb`, `_mono`). For Google Drive, put share links in
   `videos.txt` in that folder, one per line; each downloads on first play.
-- **Air Paint** paints strokes in the air with your hand, like Tilt Brush, starting in passthrough
-  so you paint in your own room: pinch to paint, and look at the tool window and pinch
-  to pick a color, brush (Ink, Tube, Glow) and size, or to undo, reset (press twice), or switch
+- **3Dpencil** draws in the air with your hand, like Tilt Brush, starting in passthrough
+  so you draw in your own room: pinch to draw, and look at the tool window and pinch
+  to pick a color, pencil (Pencil, Ink, Paint, Metal, Glow; all but the last take light like real things, and get thinner where your hand is quick) and size, or to undo, reset (press twice), or switch
   between passthrough and VR.
 - **Orb Rush** is a one-handed game: orbs fly toward you and you hit them with your
   hand as they reach their rings. Face the way you want to play and press Start; Pause (on the
@@ -217,7 +217,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Stop a gesture** (6DoF): open your hand with its back to you. While you hold it so, nothing it does counts.
 - **The settings panel**, in every scene: hold a hand up with its palm toward you and a gear button
   appears between your thumb and index finger; pinch to open the panel in front of you. It has
-  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: scans again, or ends a scan; with LiDAR the room's shape shows faintly meanwhile, in waves that run out from you), and the toggles *6DoF* and *Passthrough*. It stays
+  *Apps* (the app library), *Settings* (below), *Recenter* and *Scan Room* (in 6DoF: lines a room you scanned before up with the real one at once, and scans again, or ends a scan; with LiDAR the room's shape shows faintly meanwhile, in waves that run out from you), *Lobby*, which closes the apps, and the toggle *Passthrough*. These menus are liquid glass, which bends what the camera sees at its edges. It stays
   where it opened when you turn, and comes along when you walk. To move it, or any other panel, look at an
   empty part of it, pinch and drag. The *X* below it closes it. Look at a button and tap the screen, or
   pinch. Holding a tap recenters.
@@ -256,7 +256,9 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   the two is open at a time, since each needs much of the phone's memory: opening one closes the other.
 - **Spotify** (iPhone only) is Spotify's own site, signed in once with *By touch*. As a song starts, the window turns into a small player with the cover, and the
   site behind it isn't drawn; *Browse* goes back to it. The music goes on while you use other apps, and while it plays, the menu you open with your palm has
-  a second line with the song and *Previous*, *Pause* and *Next*. Closing its window stops it.
+  a second line with the song and *Previous*, *Pause* and *Next*, and its logo, which opens the window. Videos have the same line. Closing its window stops it.
+- **Safari** (iPhone only) is a window for any website: *Search* takes an address or words to search for, typed or spoken. It isn't Apple's Safari itself, so it doesn't have your bookmarks or passwords.
+- **The same buttons for every video**: YouTube, Netflix, Crunchyroll and videos in Safari have one bar, with *Big screen* and *Theatre*, and *Speak* to search by voice.
 - YouTube, Crunchyroll, Netflix, Spotify and your own videos play **one at a time**: starting one pauses the others, which stay paused. Games aren't part of it.
 - **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
   Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
@@ -277,7 +279,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`). Put them, unzipped, in
   *ROMs* as for Mario 64, in folders if you like, and each is a tile under *Games* in the app library, with its console's name on it. *All games* under the picture goes back there. The buttons are where they are on a Switch, + is Start and a
   tap of - is Select. On a DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; pressing the
-  right stick swaps the big and small screens, and ZL hides the small one full screen. What a game saves by itself is kept in the *Saves*
+  right stick swaps the big and small screens, the circle beside the padlock changes how they lie (one smaller, the same size side by side, or one above the other), and ZL hides the small one full screen. What a game saves by itself is kept in the *Saves*
   folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and are only in an
   app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
   the loader on a computer.

@@ -87,7 +87,7 @@ static NSMutableData* CrunchyrollPixels(CGImageRef image)
 }
 
 // As in SitePage.cs.
-static const int k_Sites = 3;
+static const int k_Sites = 4;
 
 // Shows what's in it twice: as it is, and moved by instanceTransform.
 @interface CardboardXRTwiceView : UIView

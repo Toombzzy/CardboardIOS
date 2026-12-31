@@ -38,8 +38,12 @@ namespace
     const size_t k_StackBytes = 16 * 1024 * 1024;
     // The rate at which Unity asks for pictures.
     const double k_AppRate = 60.0;
-    // How much sound is kept ready, in seconds: a few frames, so that a late one isn't heard.
-    const double k_SoundAhead = 0.06;
+    // How much sound is kept ready, in seconds, on top of twice what Unity takes at a time, so that a late frame isn't heard. With less than
+    // the second of these the game doesn't wait for the next picture to be asked for.
+    const double k_SoundAhead = 0.035;
+    const double k_SoundShort = 0.03;
+    // Without anything new for this long, in seconds, it goes quiet. Until then what was just heard is drawn out.
+    const double k_SoundGone = 0.15;
     const double k_SaveSeconds = 3.0;
     // Pictures no wider than this are doubled, so that their pixels stay crisp when Unity smooths them.
     const unsigned k_Doubled = 400;
@@ -126,18 +130,82 @@ namespace
 
     // Written by the game's thread and read by Unity's sound thread, left and right in turn.
     const uint32_t k_Ring = 1 << 15;
+    // What was heard last stays this long in it, to be drawn out from.
+    const uint32_t k_Past = 1 << 13;
     int16_t s_Ring[k_Ring][2];
+    int16_t s_Fade[1024][2];
     std::atomic<uint32_t> s_Written{0}, s_Read{0};
     std::atomic<double> s_Rate{0};
     // Between two of the game's samples, and what was last heard, to fade from.
     double s_Between;
     bool s_Filling = true;
     float s_Heard[2];
+    // How much Unity takes at a time, in the game's samples, and when it last did.
+    std::atomic<double> s_Block{0}, s_TakenAt{0};
+    // What had been written when it last looked, and how much has been taken since that grew.
+    uint32_t s_LastWritten;
+    double s_SinceNew;
+    // How often it was drawn out, and went quiet, for the test.
+    std::atomic<int> s_Drawn{0}, s_Quiet{0};
+
+    double SoundWanted() { return s_Rate * k_SoundAhead + 2 * s_Block; }
+
+    // Whether the game should go on at once, or its sound would run out.
+    bool IsSoundShort()
+    {
+        if (s_Rate <= 0 || Now() - s_TakenAt > 0.2)
+            return false;
+        uint32_t ready = s_Written.load(std::memory_order_acquire) - s_Read.load(std::memory_order_acquire);
+        return ready < s_Block + s_Rate * k_SoundShort;
+    }
+
+    float Sample(uint32_t at, int side) { return s_Ring[at % k_Ring][side] / 32768.0f; }
+
+    // Makes what's there last longer, by going back to where it sounded the most like now, so that neither its pitch changes nor anything clicks:
+    // the end of what was heard goes over into it. Returns how far back that is, or 0 without enough to go by.
+    uint32_t DrawOut(uint32_t read, uint32_t ready, double from)
+    {
+        const uint32_t least = (uint32_t)(from * 0.005), most = (uint32_t)(from * 0.02), window = (uint32_t)(from * 0.004);
+        if (read < most + window + 1 || window < 8)
+            return 0;
+        uint32_t best = 0;
+        float closest = 0;
+        for (uint32_t back = least; back <= most; back++)
+        {
+            float off = 0, loud = 1e-6f;
+            for (uint32_t i = 0; i < window; i += 2)
+            {
+                float a = Sample(read - window + i, 0) + Sample(read - window + i, 1), b = Sample(read - window + i - back, 0) + Sample(read - window + i - back, 1);
+                off += (a - b) * (a - b);
+                loud += a * a + b * b;
+            }
+            if (best == 0 || off / loud < closest)
+            {
+                best = back;
+                closest = off / loud;
+            }
+        }
+        // What's still ready fades over into what's there. Only this thread reads it, and the game writes past it.
+        const uint32_t over = ready < window ? ready : window;
+        for (uint32_t i = 0; i < over; i++)
+        {
+            float share = (i + 1.0f) / (over + 1);
+            for (int side = 0; side < 2; side++)
+            {
+                int16_t* into = &s_Ring[(read + i) % k_Ring][side];
+                s_Fade[i][side] = (int16_t)(*into * (1 - share) + s_Ring[(read + i - best) % k_Ring][side] * share);
+            }
+        }
+        for (uint32_t i = 0; i < over; i++)
+            for (int side = 0; side < 2; side++)
+                s_Ring[(read + i - best) % k_Ring][side] = s_Fade[i][side];
+        return best;
+    }
 
     size_t OnSoundBatch(const int16_t* data, size_t frames)
     {
         uint32_t written = s_Written.load(std::memory_order_relaxed);
-        uint32_t room = k_Ring - 1 - (written - s_Read.load(std::memory_order_acquire));
+        uint32_t room = k_Ring - 1 - k_Past - (written - s_Read.load(std::memory_order_acquire));
         // Any more would only be heard late.
         uint32_t count = frames < room ? (uint32_t)frames : room;
         for (uint32_t i = 0; i < count; i++)
@@ -493,6 +561,8 @@ namespace
         // Nearly as many a second as the app shows: one each, so that movement is even. Otherwise by the clock.
         bool together = fabs(rate - k_AppRate) < 1.0;
         double next = Now(), saved = next;
+        // The last picture was made early for its sound. The one after that waits its turn, so it's never more than twice as fast.
+        bool early = false;
         while (true)
         {
             pthread_mutex_lock(&s_Lock);
@@ -507,15 +577,21 @@ namespace
             }
             // With the app, it still goes on by itself when a picture isn't asked for in time.
             double due = next + (together ? 0.5 / rate : 0);
+            bool wasEarly = early;
+            early = false;
             while (!s_Stop && !s_Paused && !(together && s_Asked > 0))
             {
+                early = !wasEarly && IsSoundShort();
+                if (early)
+                    break;
                 double left = due - Now();
                 if (left <= 0)
                     break;
                 Wait(left);
             }
             bool stop = s_Stop, paused = s_Paused;
-            s_Asked = 0;
+            if (!early)
+                s_Asked = 0;
             pthread_mutex_unlock(&s_Lock);
             if (stop)
                 return;
@@ -523,7 +599,8 @@ namespace
                 continue;
             double now = Now();
             // Not to catch up after the phone was busy.
-            next = together || now > next + 0.1 ? now + 1 / rate : next + 1 / rate;
+            if (!early)
+                next = together || now > next + 0.1 ? now + 1 / rate : next + 1 / rate;
             s_Core.run();
             if (now - saved > k_SaveSeconds)
             {
@@ -709,10 +786,15 @@ extern "C"
     {
         double from = s_Rate;
         uint32_t read = s_Read.load(std::memory_order_relaxed);
-        uint32_t ready = s_Written.load(std::memory_order_acquire) - read;
-        double wanted = from * k_SoundAhead;
+        uint32_t written = s_Written.load(std::memory_order_acquire);
+        uint32_t ready = written - read;
+        s_Block = frames * from / rate;
+        s_TakenAt = Now();
+        s_SinceNew = written != s_LastWritten ? 0 : s_SinceNew + (double)frames / rate;
+        s_LastWritten = written;
+        double wanted = SoundWanted();
         // Ready for this and some more, before it starts again after running out.
-        if (s_Filling && from > 0 && ready > wanted + frames * from / rate)
+        if (s_Filling && from > 0 && ready > wanted)
             s_Filling = false;
         double off = wanted > 0 ? (ready - wanted) / wanted : 0;
         double step = from / rate * (1 + 0.005 * fmax(-1, fmin(1, off)));
@@ -722,9 +804,22 @@ extern "C"
             read += ready - (uint32_t)(wanted * 2);
             ready = (uint32_t)(wanted * 2);
         }
+        // Not enough for now: the game is late, or slower than it should be.
+        const double needed = s_Between + frames * step + 3;
+        while (!s_Filling && from > 0 && ready < needed && s_SinceNew < k_SoundGone)
+        {
+            uint32_t back = DrawOut(read, ready, from);
+            if (back == 0)
+                break;
+            read -= back;
+            ready += back;
+            s_Drawn++;
+        }
         for (int i = 0; i < frames; i++)
         {
             float both[2];
+            if (!s_Filling && ready < 2 + (uint32_t)step)
+                s_Quiet++;
             if (!s_Filling && ready < 2 + (uint32_t)step)
                 s_Filling = true;
             for (int side = 0; side < 2; side++)

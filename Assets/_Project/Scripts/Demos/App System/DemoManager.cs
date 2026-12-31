@@ -42,6 +42,11 @@ namespace CardboardXR.Demos
             public bool Asleep;
             // Stopped where it is, out of sight, for one that stops the others (Demo.StopsOthers).
             public bool Held;
+            // Its window, while that's put away and the app goes on without (Minimise), or null.
+            public RectTransform Aside;
+            // Its own volume, and what it was before it was turned off.
+            public float Volume = 1f;
+            public float Loud = 1f;
         }
 
         [SerializeField] DemoCatalog m_Catalog;
@@ -183,6 +188,7 @@ namespace CardboardXR.Demos
 
         void OnEnable()
         {
+            NowPlaying.IsAside = owner => owner is Demo demo && IsAside(demo);
             Application.lowMemory += OnLowMemory;
             if (m_Core != null && m_Core.Fusion != null)
                 m_Core.Fusion.Shifted += OnShifted;
@@ -281,7 +287,7 @@ namespace CardboardXR.Demos
         // Opens an app's window, or moves on to it if it's open.
         public void Enter(DemoCatalog.Entry entry, string game = null) => Do(() => Open(entry, game));
 
-        // The app library's Lobby: closes every app.
+        // The menu's Lobby button: closes every app.
         public void ExitToLobby() => Do(CloseAll);
 
         // An app's own way out, and its window's circle.
@@ -295,6 +301,118 @@ namespace CardboardXR.Demos
         {
             if (Find(scene) is { } app)
                 Do(() => Close(app));
+        }
+
+        // ---------- windows put away ----------
+
+        public bool CanMinimise(Scene scene) =>
+            Find(scene) is { Aside: null, Asleep: false } app && app != m_Alone && !m_Scanning && Array.Exists(app.Demos, demo => demo != null && demo.CanMinimise);
+
+        // Puts an app's window away while what it plays goes on. The menu's line and the app library bring it back.
+        public void Minimise(Scene scene)
+        {
+            if (!CanMinimise(scene) || Find(scene) is not { } app)
+                return;
+            if (m_Full == app)
+                LeaveFull();
+            if (WindowOf(app) is not { } window)
+                return;
+            StopSlide(window);
+            app.Aside = window;
+            M3Fade.Hide(window.gameObject);
+            Debug.Log($"[Demos] {app.Entry.Title} is put away, and goes on");
+            if (m_InUse == app)
+                Use(LastUsed());
+            Arrange();
+        }
+
+        public bool IsAside(Demo demo) => Find(demo) is { Aside: not null };
+
+        void Return(App app)
+        {
+            var window = app.Aside;
+            app.Aside = null;
+            if (window == null)
+                return;
+            M3Fade.Show(window.gameObject);
+            PlaceWindow(window);
+            Debug.Log($"[Demos] {app.Entry.Title} is back in its window");
+        }
+
+        // ---------- each window's own sound ----------
+
+        const string k_VolumeKey = "Volume.";
+
+        public Loudness LoudnessOf(Scene scene)
+        {
+            var most = Loudness.None;
+            if (Find(scene) is not { Asleep: false } app)
+                return most;
+            foreach (var demo in app.Demos)
+            {
+                if (demo != null && demo.Loudness > most)
+                    most = demo.Loudness;
+            }
+            return most;
+        }
+
+        public float VolumeOf(Scene scene) => Find(scene)?.Volume ?? 1f;
+
+        public void SetVolume(Scene scene, float volume)
+        {
+            if (Find(scene) is not { } app)
+                return;
+            app.Volume = Mathf.Clamp01(volume);
+            // Kept for the next time it's opened, unless it's off: an app that opens silent looks broken.
+            if (app.Volume > 0f)
+            {
+                app.Loud = app.Volume;
+                PlayerPrefs.SetFloat(k_VolumeKey + app.Entry.Id, app.Volume);
+            }
+            TellVolume(app);
+            Debug.Log($"[Demos] {app.Entry.Title}'s own volume is {app.Volume * 100f:F0}%");
+        }
+
+        // Off, or as loud as it was.
+        public void ToggleSound(Scene scene)
+        {
+            if (Find(scene) is { } app)
+                SetVolume(scene, app.Volume > 0f ? 0f : app.Loud);
+        }
+
+        static void TellVolume(App app)
+        {
+            foreach (var demo in app.Demos)
+            {
+                if (demo != null)
+                    Try(() => demo.SetVolume(app.Volume));
+            }
+        }
+
+        // The icon of an app's own circle over its window, or null.
+        public string CircleIcon(Scene scene)
+        {
+            if (Find(scene) is not { Asleep: false } app)
+                return null;
+            foreach (var demo in app.Demos)
+            {
+                if (demo != null && demo.CircleIcon is { } icon)
+                    return icon;
+            }
+            return null;
+        }
+
+        public void PressCircle(Scene scene)
+        {
+            if (Find(scene) is not { } app)
+                return;
+            foreach (var demo in app.Demos)
+            {
+                if (demo == null || demo.CircleIcon == null)
+                    continue;
+                Try(demo.OnCircle);
+                return;
+            }
         }
 
         public void RemoveObjects(Demo demo)
@@ -334,7 +452,7 @@ namespace CardboardXR.Demos
 
         // A new picture of an app's window, for whoever asks to drop, or null if there's nothing to see of it now.
         public WindowPicture TakePicture(DemoCatalog.Entry entry) =>
-            Find(entry) is { Asleep: false } app && CanPicture(app) ? WindowPicture.Take(WindowOf(app)) : null;
+            Find(entry) is { Asleep: false } app && CanPicture(app) && WindowOf(app) is { } window ? WindowPicture.Take(window) : null;
 
         // Whether it's stopped for one that stops all the others, rather than resting.
         public bool IsHeld(Demo demo) => Find(demo) is { Held: true };
@@ -596,6 +714,8 @@ namespace CardboardXR.Demos
             if (Find(entry) is { } open)
             {
                 CloseSettings();
+                if (open.Aside != null)
+                    Return(open);
                 Use(open);
                 Give(open, game);
                 BringBack(open);
@@ -634,6 +754,8 @@ namespace CardboardXR.Demos
             SceneManager.SetActiveScene(scene);
             foreach (var demo in app.Demos)
                 Try(() => demo.OnDemoEnter(m_Core));
+            app.Volume = app.Loud = Mathf.Clamp(PlayerPrefs.GetFloat(k_VolumeKey + entry.Id, 1f), 0.05f, 1f);
+            TellVolume(app);
             Opening = null;
             SceneManager.SetActiveScene(m_Lobby.isLoaded ? m_Lobby : gameObject.scene);
             Use(app);
@@ -669,7 +791,10 @@ namespace CardboardXR.Demos
                 yield return new WaitForSecondsRealtime(M3Fade.k_OutSeconds);
             }
             if (m_Full == app)
+            {
+                CloseCinema();
                 m_Full = null;
+            }
             m_Apps.Remove(app);
             Changes++;
             if (!app.Entry.Requirements.KeepPlacedObjects)
@@ -693,7 +818,7 @@ namespace CardboardXR.Demos
             App last = null;
             foreach (var app in m_Apps)
             {
-                if (last == null || app.LastUse > last.LastUse)
+                if (app.Aside == null && (last == null || app.LastUse > last.LastUse))
                     last = app;
             }
             return last;
@@ -1038,7 +1163,7 @@ namespace CardboardXR.Demos
                 return 0f;
             // Every menu is in dp, however near it is.
             var widest = Mathf.Max(menu.rect.width, m_Core.Settings.Panel.rect.width);
-            return WindowRow.OnCircle(new Vector2(M3Theme.DpToMeters(widest, M3Theme.k_PanelDistance), 0f)).x;
+            return WindowRow.OnCircle(new Vector2(M3Theme.DpToMeters(widest, M3Theme.k_PanelDistance) / WindowRow.k_Apparent, 0f)).x;
         }
 
         // Recentering starts the world over.
@@ -1180,8 +1305,119 @@ namespace CardboardXR.Demos
             Debug.Log($"[Demos] {app.Entry.Title} is full screen");
         }
 
+        // ---------- the cinema, for any window that's full screen ----------
+
+        const string k_RowsKey = "Cinema.Rows";
+        Cinema m_Cinema;
+        Pose m_Seat;
+        int m_SeatFrame;
+
+        public bool IsTheatre(Scene scene) => m_Cinema != null && IsFull(scene);
+
+        // Full screen in the cinema, or without it in the room again.
+        public void ShowTheatre(RectTransform window, bool on)
+        {
+            if (!IsFull(window.gameObject.scene))
+                ToggleFull(window);
+            if (m_FullWindow != window)
+                return;
+            if (on)
+            {
+                TakeSeat();
+                Debug.Log($"[Demos] {m_Full.Entry.Title} is in the cinema");
+                return;
+            }
+            CloseCinema();
+            CenterFull();
+        }
+
+        // In front of where the head faces now.
+        public void CenterFull()
+        {
+            if (m_Full == null || m_FullWindow == null)
+                return;
+            if (m_Cinema != null)
+            {
+                TakeSeat();
+                return;
+            }
+            var turn = Quaternion.Euler(0f, PanelPlace.HeadYaw(m_Core.Head, m_FullWindow.eulerAngles.y), 0f);
+            m_FullDistance = m_Row.Reach(m_Core.Head.position, turn * Vector3.forward, WindowRow.k_Distance);
+            m_FullWindow.SetPositionAndRotation(m_Core.Head.position + turn * Vector3.forward * m_FullDistance, turn);
+            Fill();
+            if (m_FullWindow.TryGetComponent<PanelGrab>(out var grab))
+                grab.PutInFront(m_Core.Head);
+        }
+
+        // Bigger (1) or smaller (-1): a row nearer or farther in the cinema, or else the size that's in the settings.
+        public void ResizeFull(int step)
+        {
+            if (m_Cinema == null)
+            {
+                VisionSettings.VideoSize.Value += 2f * step * VisionSettings.VideoSize.Step;
+                return;
+            }
+            PlayerPrefs.SetInt(k_RowsKey, Mathf.Clamp(Rows - step, Cinema.k_FewestRows, Cinema.k_MostRows));
+            PlayerPrefs.Save();
+            Seat();
+        }
+
+        static int Rows => PlayerPrefs.GetInt(k_RowsKey, Cinema.k_Rows);
+
+        void TakeSeat()
+        {
+            m_Seat = new Pose(m_Core.Head.position, Quaternion.Euler(0f, PanelPlace.HeadYaw(m_Core.Head, m_FullWindow.eulerAngles.y), 0f));
+            m_SeatFrame = m_Core.Fusion.RecenteredFrame;
+            Seat();
+        }
+
+        // The hall around the seat, with the window as its screen, at that size and distance.
+        void Seat()
+        {
+            CloseCinema(keepGrab: true);
+            m_FullSize = WindowBar.SizeWith(m_FullWindow);
+            m_FullDegrees = FullAcross(m_Full);
+            m_FullShare = FullShare(m_Full);
+            var far = Cinema.Far(Rows);
+            var meters = 2f * Cinema.k_HalfWidth / m_FullWindow.rect.width;
+            SetDistance(m_FullWindow, meters / M3Theme.DpToMeters(1f, 1f));
+            // The bar hangs under it, so it's a little higher than the eyes.
+            var bar = (m_FullSize.y - m_FullWindow.rect.height) / 2f * meters;
+            var up = bar / 2f;
+            m_FullWindow.SetPositionAndRotation(m_Seat.position + m_Seat.rotation * new Vector3(0f, up, far), m_Seat.rotation);
+            var half = m_FullWindow.rect.height / 2f * meters;
+            m_Cinema = Cinema.Open(m_Seat, new Rect(-Cinema.k_HalfWidth, up - half - bar, 2f * Cinema.k_HalfWidth, 2f * half + bar), far, Rows, m_Core.Head);
+            // Its screen stays where it is.
+            if (m_FullWindow.TryGetComponent<PanelGrab>(out var grab))
+                grab.enabled = false;
+        }
+
+        void CloseCinema(bool keepGrab = false)
+        {
+            if (m_Cinema != null)
+            {
+                m_Cinema.gameObject.SetActive(false);
+                Destroy(m_Cinema.gameObject);
+            }
+            m_Cinema = null;
+            if (!keepGrab && m_FullWindow != null && m_FullWindow.TryGetComponent<PanelGrab>(out var grab))
+                grab.enabled = true;
+        }
+
+        // For the light in the hall.
+        public void SayPlaying(bool playing)
+        {
+            if (m_Cinema != null)
+                m_Cinema.IsPlaying = playing;
+        }
+
         void Fill()
         {
+            if (m_Cinema != null)
+            {
+                Seat();
+                return;
+            }
             m_FullSize = WindowBar.SizeWith(m_FullWindow);
             m_FullDegrees = FullAcross(m_Full);
             m_FullShare = FullShare(m_Full);
@@ -1207,6 +1443,8 @@ namespace CardboardXR.Demos
                 return;
             if (m_FullWindow == null || !M3Fade.IsShown(m_FullWindow.gameObject))
                 LeaveFull();
+            else if (m_Cinema != null && m_SeatFrame != m_Core.Fusion.RecenteredFrame)
+                TakeSeat();
             else if (WindowBar.SizeWith(m_FullWindow) != m_FullSize || FullAcross(m_Full) != m_FullDegrees || FullShare(m_Full) != m_FullShare)
                 Fill();
         }
@@ -1221,6 +1459,7 @@ namespace CardboardXR.Demos
             if (m_Full == null)
                 return;
             Debug.Log($"[Demos] {m_Full.Entry.Title} is no longer full screen");
+            CloseCinema();
             m_Full = null;
             var window = m_FullWindow;
             m_FullWindow = null;

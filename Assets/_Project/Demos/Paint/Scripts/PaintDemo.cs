@@ -6,10 +6,10 @@ using UnityEngine;
 
 namespace CardboardXR.Demos.Paint
 {
-    // Paint in the air with your hand, like Tilt Brush. Pinch anywhere to paint: the stroke follows
+    // 3Dpencil: draw in the air with your hand, like Tilt Brush, in lines that take light as things in the room do (Stroke.shader). Pinch anywhere to paint: the stroke follows
     // the point between your thumb and index fingertip for as long as the pinch lasts. A small ball
     // there shows the brush's color and size before you start. The tool panel, a window among the others,
-    // picks the color, brush (Ink, Tube, Glow) and size, and has Undo, Reset (press twice), the room
+    // picks the color, brush (Pencil, Ink, Paint, Metal, Glow) and size, and has Undo, Reset (press twice), the room
     // (VR or passthrough); look at it and pinch. The lobby is on the settings panel. A pinch looking at the
     // panel clicks rather than paints, so Core's own panel is hidden: a stroke drawn in front of it
     // would otherwise press its buttons. Strokes are kept in the room's space (under the XR Origin),
@@ -29,10 +29,15 @@ namespace CardboardXR.Demos.Paint
             new(0.95f, 0.35f, 0.95f),
         };
         static readonly (string label, float width)[] k_Sizes = { ("S", 0.004f), ("M", 0.01f), ("L", 0.022f) };
-        static readonly string[] k_BrushNames = { "Ink", "Tube", "Glow" };
+        // In the panel's order.
+        static readonly (string name, BrushStyle style, float width)[] k_Brushes =
+        {
+            ("Pencil", BrushStyle.Pencil, 0.6f), ("Ink", BrushStyle.Ink, 1f), ("Paint", BrushStyle.Tube, 1f), ("Metal", BrushStyle.Metal, 1f),
+            // A little wider, since its edges fade.
+            ("Glow", BrushStyle.Glow, 1.6f),
+        };
+        static readonly int k_Look = Shader.PropertyToID("_Look");
         static readonly int k_BaseColor = Shader.PropertyToID("_BaseColor");
-        // Glow strokes are drawn a little wider, since their edges fade.
-        const float k_GlowWidthScale = 1.6f;
         const float k_PanelDistance = 1.1f;
         const float k_ResetConfirmSeconds = 3f;
         // The brush tip moving farther than this in one frame is the tracker's estimate jumping (most
@@ -64,7 +69,7 @@ namespace CardboardXR.Demos.Paint
 
         // Blue to start (k_Colors[6]).
         int m_Color = 6;
-        BrushStyle m_Brush = BrushStyle.Ink;
+        int m_Brush;
         int m_Size = 1;
 
         Transform m_Cursor;
@@ -88,7 +93,7 @@ namespace CardboardXR.Demos.Paint
                 m_Hold.Update(m_StrokesRoot, m_Core.Room, Time.deltaTime);
         }
 
-        float Width => k_Sizes[m_Size].width * (m_Brush == BrushStyle.Glow ? k_GlowWidthScale : 1f);
+        float Width => k_Sizes[m_Size].width * k_Brushes[m_Brush].width;
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -156,8 +161,35 @@ namespace CardboardXR.Demos.Paint
                     Debug.Log($"[Paint] Dropped a blip: {length * 100f:F1} cm in {seconds:F2} s");
                 return;
             }
-            Debug.Log($"[Paint] Stroke {m_Strokes.Count}: {k_BrushNames[(int)m_Brush]}, {stroke.PointCount} points, " +
+            Debug.Log($"[Paint] Stroke {m_Strokes.Count}: {k_Brushes[m_Brush].name}, {stroke.PointCount} points, " +
                       $"{length * 100f:F0} cm in {seconds:F1} s{why}");
+        }
+
+        // Lit ones, made as they're first used, or the plain ones of the scene without their shader. Public, for pictures of them taken outside play mode.
+        public Material MaterialFor(BrushStyle style)
+        {
+            if (m_Materials.TryGetValue(style, out var made) && made != null)
+                return made;
+            var shader = Resources.Load<Shader>("Stroke");
+            if (shader == null)
+                return style == BrushStyle.Glow ? m_GlowMaterial : m_SolidMaterial;
+            made = new Material(shader) { name = $"Stroke {style}" };
+            made.SetFloat(k_Look, style switch { BrushStyle.Pencil => 0f, BrushStyle.Ink => 1f, BrushStyle.Tube => 2f, BrushStyle.Metal => 3f, _ => 4f });
+            if (style == BrushStyle.Glow)
+            {
+                made.SetFloat("_To", 1f);
+                made.SetFloat("_ZWrite", 0f);
+                made.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            return m_Materials[style] = made;
+        }
+
+        readonly Dictionary<BrushStyle, Material> m_Materials = new();
+
+        void OnDestroy()
+        {
+            foreach (var made in m_Materials.Values)
+                Destroy(made);
         }
 
         void BeginStroke(Vector3 start, bool log)
@@ -165,7 +197,7 @@ namespace CardboardXR.Demos.Paint
             var strokeObject = new GameObject($"Stroke {m_Strokes.Count + 1}", typeof(MeshFilter), typeof(MeshRenderer));
             strokeObject.transform.SetParent(m_StrokesRoot, false);
             var stroke = strokeObject.AddComponent<PaintStroke>();
-            stroke.Begin(m_Brush, Width, k_Colors[m_Color], m_Brush == BrushStyle.Glow ? m_GlowMaterial : m_SolidMaterial);
+            stroke.Begin(k_Brushes[m_Brush].style, Width, k_Colors[m_Color], MaterialFor(k_Brushes[m_Brush].style));
             stroke.Add(start, TowardPainter(start));
             m_Strokes.Add(stroke);
             m_Current = stroke;
@@ -259,7 +291,7 @@ namespace CardboardXR.Demos.Paint
             Destroy(cursor.GetComponent<Collider>());
             cursor.transform.SetParent(transform, false);
             m_CursorRenderer = cursor.GetComponent<MeshRenderer>();
-            m_CursorRenderer.sharedMaterial = m_SolidMaterial;
+            m_CursorRenderer.sharedMaterial = MaterialFor(BrushStyle.Tube);
             m_CursorRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             m_CursorBlock = new MaterialPropertyBlock();
             m_Cursor = cursor.transform;
@@ -278,7 +310,7 @@ namespace CardboardXR.Demos.Paint
                 var position = new Vector2(-280f + i * 80f, 126f);
                 m_Swatches.Add(M3.Swatch($"Color {i}", m_Panel, k_Colors[i], position, 56f, () => SetColor(index)));
             }
-            m_BrushButtons = M3.Segments("Brush", m_Panel, k_BrushNames, new Vector2(0f, 44f), 204f, index => SetBrush((BrushStyle)index));
+            m_BrushButtons = M3.Segments("Brush", m_Panel, System.Array.ConvertAll(k_Brushes, brush => brush.name), new Vector2(0f, 44f), 120f, SetBrush);
             var sizes = new string[k_Sizes.Length];
             for (var i = 0; i < sizes.Length; i++)
                 sizes[i] = k_Sizes[i].label;
@@ -296,7 +328,7 @@ namespace CardboardXR.Demos.Paint
             UpdatePanel();
         }
 
-        void SetBrush(BrushStyle brush)
+        void SetBrush(int brush)
         {
             m_Brush = brush;
             UpdatePanel();
@@ -314,7 +346,7 @@ namespace CardboardXR.Demos.Paint
             for (var i = 0; i < m_Swatches.Count; i++)
                 m_Swatches[i].Selected = i == m_Color;
             for (var i = 0; i < m_BrushButtons.Length; i++)
-                m_BrushButtons[i].Selected = i == (int)m_Brush;
+                m_BrushButtons[i].Selected = i == m_Brush;
             for (var i = 0; i < m_SizeButtons.Length; i++)
                 m_SizeButtons[i].Selected = i == m_Size;
             // Selected while the room shows (passthrough).

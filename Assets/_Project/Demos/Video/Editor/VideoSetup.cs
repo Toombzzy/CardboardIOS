@@ -19,6 +19,7 @@ namespace ProjectBootstrap
             Tagline = "360 and VR180 videos all around you",
             Icon = "360",
             Tint = new Color(0.7f, 0.25f, 0.29f),
+            Original = true,
             Requirements = new DemoRequirements { SixDof = Need.Any, Passthrough = Need.Off, Hands = Need.Any },
         };
 

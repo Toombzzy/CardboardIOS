@@ -365,7 +365,7 @@ async function startSolo(id) {
   // Until it answers: the player may still be loading its page.
   const send = () => eyes()?.postMessage({ ytvrSet: native }, "*");
   clearInterval(soloCheck); send(); soloCheck = setInterval(send, 300);
-  solo.unMute(); solo.loadVideoById(id);
+  hushPlayer(); solo.loadVideoById(id);
 }
 // Another video, from the lists around the screen: the screen stays where it is.
 let keepPlace = false;
@@ -931,7 +931,11 @@ function setWheel(name) {
   wheelAt = performance.now();
 }
 const wheelNow = now => now - wheelAt < 500 ? wheel : null;
+// The window's own sound, on or off: an iPhone lets a page say no more than that.
+let quiet = false;
+function hushPlayer() { try { if (quiet) left?.mute?.(); else left?.unMute?.(); } catch {} }
 window.nativeButton = name => {
+  if (name === "Quiet" || name === "Loud") { if (quiet !== (name === "Quiet") || quiet && left?.isMuted?.() === false) { quiet = name === "Quiet"; hushPlayer(); } return; }
   if (name.startsWith("Volume")) { setWheel(name); return; }
   if (name.startsWith("Say:")) { show(name.slice(4), 1600); return; }
   if (!current) return;

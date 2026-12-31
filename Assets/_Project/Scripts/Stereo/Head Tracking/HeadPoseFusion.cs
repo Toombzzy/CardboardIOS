@@ -83,8 +83,6 @@ namespace CardboardXR.Stereo
         [SerializeField] Mode m_Mode = Mode.ThreeDof;
         [Tooltip("How long the eyes take to move onto the camera, or back, when EyesAtCamera changes.")]
         [SerializeField] float m_EyeShiftSeconds = 0.5f;
-        [Tooltip("The panel's 6DoF toggle, shown selected in 6DoF.")]
-        [SerializeField] M3Button m_ModeToggle;
         [Tooltip("The virtual floor's height in world space. In 6DoF a detected real floor is lined up with it.")]
         [SerializeField] float m_VirtualFloorHeight = -1.6f;
 
@@ -298,8 +296,6 @@ namespace CardboardXR.Stereo
             Application.onBeforeRender -= UpdatePose;
         }
 
-        public void ToggleMode() => SetMode(m_Mode == Mode.SixDof ? Mode.ThreeDof : Mode.SixDof);
-
         public void SetMode(Mode mode) => SetMode(mode, force: false);
 
         void SetMode(Mode mode, bool force)
@@ -350,8 +346,6 @@ namespace CardboardXR.Stereo
                 RecenteredFrame = Time.frameCount;
             }
 
-            if (m_ModeToggle != null)
-                m_ModeToggle.Selected = sixDof;
             Debug.Log(sixDof
                 ? "[Pose] 6DoF: ARCore on. Android limits the display to 60 Hz while the camera runs."
                 : "[Pose] 3DoF: ARCore off");
@@ -580,6 +574,12 @@ namespace CardboardXR.Stereo
 
         // Moves the view back toward its right place, as fast as the head's own movement hides. The recentering
         // takes it, so ARCore's positions and the filter don't notice.
+        // For so many seconds the view goes to its place in the room as soon as that's known, seen or not: the user asked for it.
+        public void HurryBack(float seconds) => m_HurriesUntil = Time.unscaledTime + seconds;
+
+        float m_HurriesUntil = float.NegativeInfinity;
+        const float k_HurrySettleSeconds = 0.4f;
+
         void ReturnToRoom()
         {
             var now = Time.unscaledTime;
@@ -590,7 +590,8 @@ namespace CardboardXR.Stereo
             if (m_HasFloor)
                 m_Return.AcceptHeight(SessionToWorld);
             var trusted = m_RoomAnchorTracked && m_Tracking && m_Yaw.IsInitialized && m_ConsecutiveRejections == 0 && !m_Hold.IsSliding;
-            m_Return.SettleSeconds = m_IsRoomScan && now - m_FoundAt < k_JustFoundSeconds ? RoomReturn.k_QuickSettleSeconds : RoomReturn.k_SettleSeconds;
+            var hurries = now < m_HurriesUntil;
+            m_Return.SettleSeconds = m_IsRoomScan && hurries ? k_HurrySettleSeconds : m_IsRoomScan && now - m_FoundAt < k_JustFoundSeconds ? RoomReturn.k_QuickSettleSeconds : RoomReturn.k_SettleSeconds;
             m_Return.Update(SessionToWorld, m_RoomAnchor, EyesInSession, trusted, seconds);
             if (m_RoomIsRight)
                 m_Return.Accept(SessionToWorld);
@@ -607,7 +608,7 @@ namespace CardboardXR.Stereo
             var speed = m_Tracking ? m_Filter.Velocity.Length : 0;
             // The camera's picture stays put while the windows go back, but without it all there is to see would move, so then the head's own movement
             // hides it on the iPhone too.
-            var atOnce = IsLocked && EyesAtCamera && (IsCovered || GoesAtOnce(m_Return.Way.magnitude, m_Return.Turn));
+            var atOnce = IsLocked && EyesAtCamera && (IsCovered || hurries || GoesAtOnce(m_Return.Way.magnitude, m_Return.Turn));
             var turn = (atOnce ? k_LockedTurnSpeed : (float)HiddenCorrection.TurnSpeed(speed, m_Turn) * Mathf.Rad2Deg) * seconds;
             TurnRecentering(Quaternion.Euler(0f, Mathf.Clamp(m_Return.Turn, -turn, turn), 0f));
             var way = m_Return.Way;

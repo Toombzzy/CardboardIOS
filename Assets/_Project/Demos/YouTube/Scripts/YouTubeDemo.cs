@@ -74,8 +74,7 @@ namespace CardboardXR.Demos.YouTube
 
         // The site's picture, in dp, keeps its web view's shape, with the buttons to scroll it beside it.
         const float k_SiteWidth = WorldUi.k_InnerHeight * YouTubeNative.k_PictureWidth / YouTubeNative.k_PictureHeight;
-        const float k_ToolbarHeight = 84f;
-        const float k_SeekHeight = 36f;
+        const float k_ToolbarHeight = PlayerBar.k_ToolbarHeight;
         // The video, as high as the window.
         const float k_VideoHeight = WorldUi.k_InnerHeight;
         const float k_VideoWidth = k_VideoHeight * YouTubeNative.k_VideoWidth / YouTubeNative.k_VideoHeight;
@@ -98,14 +97,9 @@ namespace CardboardXR.Demos.YouTube
         Page m_Menu;
         SiteScreen m_SiteScreen;
         RectTransform m_TabBar;
-        RectTransform m_PlayerBar;
+        PlayerBar m_PlayerBar;
         VideoScreen m_Video;
         TMP_Text m_VideoWords;
-        TMP_Text m_Time;
-        M3Slider m_Seek;
-        M3Button m_Play;
-        M3Button m_Big;
-        M3Button m_Theatre;
         readonly float[] m_Status = new float[4];
         SearchKeyboard m_Keyboard;
         VoiceState m_Voice;
@@ -153,6 +147,7 @@ namespace CardboardXR.Demos.YouTube
         public override void OnDemoExit(CoreServices core)
         {
             OnePlayer.Leave(this);
+            NowPlaying.Clear(this);
             YouTubeNative.Shutdown();
             // Core's own state is DemoManager's to put back; this only undoes what it doesn't know of.
             if (Covers(m_State))
@@ -196,6 +191,8 @@ namespace CardboardXR.Demos.YouTube
 
         public override bool CanSleep => !Covers(m_State);
 
+        public override bool CanMinimise => m_State == State.InWindow;
+
         PlaysOn m_PlaysOn;
 
         public override void OnSleep(bool asleep)
@@ -212,10 +209,22 @@ namespace CardboardXR.Demos.YouTube
                 m_PlaysOn.Wake(Time.unscaledTime);
         }
 
+        public override Loudness Loudness => m_State is State.Watching or State.InWindow ? Loudness.Switch : Loudness.None;
+        protected override void OnVolume(float gain) => YouTubeNative.Button(gain > 0f ? "Loud" : "Quiet");
+
+        const float k_QuietSeconds = 1f;
+        float m_NextQuiet;
+
         void Update()
         {
             if (m_Core == null)
                 return;
+            // A player that has only just opened doesn't know yet.
+            if (Volume <= 0f && Time.unscaledTime >= m_NextQuiet)
+            {
+                m_NextQuiet = Time.unscaledTime + k_QuietSeconds;
+                OnVolume(0f);
+            }
             var state = (State)YouTubeNative.State();
             if (state != m_State)
                 Switch(state);
@@ -248,6 +257,9 @@ namespace CardboardXR.Demos.YouTube
         }
 
         Action m_StopForOther;
+        Action m_PlayPressed;
+        Action m_AheadPressed;
+        Action m_BackPressed;
 
         // For the rule that one plays at a time (OnePlayer).
         void ReportPlaying()
@@ -256,6 +268,11 @@ namespace CardboardXR.Demos.YouTube
             if (open)
                 YouTubeNative.Status(m_Status);
             OnePlayer.Report(this, open && m_Status[0] > 0f, m_StopForOther ??= StopForOther, Time.unscaledTime);
+            if (m_State == State.InWindow && m_Recents.Videos.Count > 0)
+                NowPlaying.Set(this, m_Recents.Videos[0].Title, "YouTube", m_Status[0] > 0f, m_PlayPressed ??= Play, m_AheadPressed ??= () => YouTubeNative.Button("Right"),
+                    m_BackPressed ??= () => YouTubeNative.Button("Left"), "youtube", isVideo: true);
+            else
+                NowPlaying.Clear(this);
         }
 
         void StopForOther()
@@ -438,30 +455,13 @@ namespace CardboardXR.Demos.YouTube
             var words = m_Video.HasPicture ? "" : "Loading your video";
             if (m_VideoWords.text != words)
                 m_VideoWords.text = words;
-            Label(m_Play, playing ? "pause" : "play_arrow", playing ? "Pause" : "Play");
             // One that goes all around can only be looked around in there.
             var isRound = IsRound(m_Status[3]);
-            Label(m_Theatre, isRound ? "360" : "movie", isRound ? "Look around" : "Theatre");
-            if (m_Big.gameObject.activeSelf == isRound)
-                m_Big.gameObject.SetActive(!isRound);
-            m_Seek.Value = length > 0f ? time / length : 0f;
-            // Worded once a second, not for every frame.
-            var shown = length > 0f ? new Vector2Int(Mathf.FloorToInt(time), Mathf.FloorToInt(length)) : -Vector2Int.one;
-            if (shown == m_ShownClock)
-                return;
-            m_ShownClock = shown;
-            m_Time.text = length > 0f ? $"{Clock(time)} / {Clock(length)}" : "";
+            PlayerBar.Label(m_PlayerBar.Theatre, isRound ? "360" : "movie", isRound ? "Look around" : "Theatre");
+            if (m_PlayerBar.Big.gameObject.activeSelf == isRound)
+                m_PlayerBar.Big.gameObject.SetActive(!isRound);
+            m_PlayerBar.Show(playing, time, length);
         }
-
-        static void Label(M3Button button, string icon, string label)
-        {
-            if (button.Text == label)
-                return;
-            button.Icon = icon;
-            button.Text = label;
-        }
-
-        Vector2Int m_ShownClock;
 
         // Public, for testing.
         public static string Clock(float seconds)
@@ -904,35 +904,21 @@ namespace CardboardXR.Demos.YouTube
             m_Video = video.GetComponent<VideoScreen>();
             m_VideoWords = M3.Text("Words", page, "", M3Theme.Type.TitleMedium, Vector2.zero, new Vector2(k_VideoWidth - 64f, 48f));
 
-            m_PlayerBar = WorldUi.Bar("Player Bar", m_Panel, k_ToolbarHeight + k_SeekHeight);
-            const float y = k_ToolbarHeight / 2f - 2f;
-            m_Seek = M3.Slider("Seek", m_PlayerBar, new Vector2(-64f, y), 560f);
-            m_Seek.Clicked += YouTubeNative.Seek;
-            m_Time = M3.Text("Time", m_PlayerBar, "", M3Theme.Type.BodyMedium, new Vector2(288f, y), new Vector2(136f, 24f), M3Theme.OnSurfaceVariant);
-
-            var buttons = new (string icon, string label, UnityEngine.Events.UnityAction pressed)[]
+            m_PlayerBar = new PlayerBar(m_Panel, new PlayerBar.Actions
             {
-                ("arrow_back", "Videos", YouTubeNative.Close),
-                ("replay_10", "Back", () => YouTubeNative.Button("Left")),
-                ("play_arrow", "Play", () => YouTubeNative.Button("Play")),
-                ("forward_10", "Ahead", () => YouTubeNative.Button("Right")),
-                ("skip_next", "Next", () => YouTubeNative.Button("Next")),
-                ("fullscreen", "Big screen", BigScreen),
-                ("movie", "Theatre", Theatre),
-            };
-            const float across = WorldUi.k_InnerWidth;
-            var width = across / buttons.Length;
-            var made = new M3Button[buttons.Length];
-            for (var i = 0; i < buttons.Length; i++)
-            {
-                var (icon, label, pressed) = buttons[i];
-                made[i] = M3.ToolbarItem(label, m_PlayerBar, icon, label,
-                    new Vector2(-across / 2f + (i + 0.5f) * width, -k_SeekHeight / 2f), width, pressed);
-            }
-            m_Play = made[2];
-            m_Big = made[5];
-            m_Theatre = made[6];
+                Videos = YouTubeNative.Close,
+                Back = () => YouTubeNative.Button("Left"),
+                Play = Play,
+                Ahead = () => YouTubeNative.Button("Right"),
+                Next = Next,
+                BigScreen = BigScreen,
+                Theatre = Theatre,
+                Seek = YouTubeNative.Seek,
+            });
         }
+
+        static void Play() => YouTubeNative.Button("Play");
+        static void Next() => YouTubeNative.Button("Next");
 
         // YouTube's own site, as Browse shows it, wherever there is one. Public, for testing.
         public static Page FirstPage(bool available) => available ? Page.Site : Page.Recent;
@@ -942,7 +928,7 @@ namespace CardboardXR.Demos.YouTube
             if (page != Page.Player)
                 m_Menu = page;
             m_TabBar.gameObject.SetActive(page != Page.Player);
-            m_PlayerBar.gameObject.SetActive(page == Page.Player);
+            m_PlayerBar.Root.gameObject.SetActive(page == Page.Player);
             if (page != Page.Keyboard)
                 StopVoice();
             m_Shown = page;

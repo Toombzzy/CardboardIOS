@@ -18,6 +18,7 @@ namespace ProjectBootstrap
             Tagline = "Save your room on this phone",
             Icon = "radar",
             Tint = new Color(0.3f, 0.42f, 0.62f),
+            Original = true,
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.On, Hands = Need.On },
         };
 

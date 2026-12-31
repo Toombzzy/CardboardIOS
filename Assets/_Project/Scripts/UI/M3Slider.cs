@@ -27,7 +27,11 @@ namespace CardboardXR.UI
             get => m_Value;
             set
             {
-                m_Value = Mathf.Clamp01(value);
+                value = Mathf.Clamp01(value);
+                // Set every frame by some: what hasn't changed needn't be laid out again.
+                if (value == m_Value)
+                    return;
+                m_Value = value;
                 Layout();
             }
         }

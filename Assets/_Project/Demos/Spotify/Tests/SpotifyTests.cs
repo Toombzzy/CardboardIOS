@@ -1,4 +1,5 @@
 using CardboardXR.Demos.Netflix;
+using CardboardXR.Demos.Safari;
 using CardboardXR.UI;
 using NUnit.Framework;
 using UnityEngine;
@@ -13,6 +14,15 @@ namespace CardboardXR.Demos.Spotify.Tests
             Assert.AreEqual("https://open.spotify.com/search/one%20%26%20two%2Fthree", SpotifyDemo.SearchAddress("one & two/three"));
             Assert.AreEqual("https://www.netflix.com/search?q=one%20two", NetflixDemo.SearchAddress("one two"));
         }
+
+        [TestCase("bbc.co.uk", "https://bbc.co.uk")]
+        [TestCase(" https://example.com/a?b=c ", "https://example.com/a?b=c")]
+        [TestCase("example dot com slash news", "https://example.com/news")]
+        [TestCase("weather in Paris", "https://www.google.com/search?q=weather%20in%20Paris")]
+        [TestCase("3.5", "https://www.google.com/search?q=3.5")]
+        [TestCase("what is example.com", "https://www.google.com/search?q=what%20is%20example.com")]
+        [TestCase("javascript:alert(1)", "https://www.google.com/search?q=javascript%3Aalert%281%29")]
+        public void SafariOpensAddressesAndSearchesForTheRest(string wanted, string address) => Assert.AreEqual(address, SafariDemo.AddressFor(wanted));
 
         [Test]
         public void ASongIsReadAsThePageSaysIt()
@@ -34,6 +44,35 @@ namespace CardboardXR.Demos.Spotify.Tests
             Assert.IsTrue(MusicLine.Shows(false, true, true));
             Assert.IsTrue(MusicLine.Shows(true, true, false), "paused from the line itself");
             Assert.IsFalse(MusicLine.Shows(true, false, false));
+        }
+
+        // The one that plays, then the one shown last, then one whose window has been put away.
+        [Test]
+        public void TheMenusLineIsForWhatPlays()
+        {
+            object song = new(), film = new();
+            var before = NowPlaying.IsAside;
+            try
+            {
+                NowPlaying.IsAside = owner => owner == film;
+                NowPlaying.Set(song, "Song", "", true, null, null, null, "spotify");
+                Assert.AreEqual("spotify", NowPlaying.App);
+                Assert.IsFalse(NowPlaying.IsPutAway);
+                NowPlaying.Set(film, "Film", "", true, null, null, null, "netflix", isVideo: true);
+                Assert.AreEqual("netflix", NowPlaying.App, "the last one to start");
+                NowPlaying.Set(film, "Film", "", false, null, null, null, "netflix", isVideo: true);
+                Assert.AreEqual("spotify", NowPlaying.App);
+                NowPlaying.Set(song, "Song", "", false, null, null, null, "spotify");
+                Assert.AreEqual("spotify", NowPlaying.App, "paused from the line, it stays");
+                NowPlaying.Clear(song);
+                Assert.IsTrue(NowPlaying.IsPutAway && NowPlaying.IsVideo);
+            }
+            finally
+            {
+                NowPlaying.IsAside = before;
+                NowPlaying.Clear(song);
+                NowPlaying.Clear(film);
+            }
         }
 
         [Test]

@@ -14,8 +14,8 @@ void mario_screen_show(void);
 
 // ---- Sound ----
 
-// The game makes 33 ms of sound at a time and Unity takes 21 ms: this much more waiting covers a late frame.
-#define k_Wanted 1600
+// The game makes 33 ms of sound at a time and Unity takes 21 ms, or 43 at half the rate: this much waiting, 75 ms, covers a late frame too.
+#define k_Wanted 2400
 #define k_Most 6000
 
 static bool SoundInit(void) { return true; }

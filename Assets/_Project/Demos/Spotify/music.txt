@@ -7,9 +7,15 @@ window.crMusic = true;
 const named = name => document.querySelector(`[data-testid="${name}"]`);
 const pressed = name => { const button = named(name); if (!button || button.disabled) return false; button.click(); return true; };
 // The player's sound isn't in the page, so it's noticed as it starts.
-let sound = null;
+let sound = null, quiet = false;
+// Those the window's own switch has silenced.
+const hushed = new Set();
 const start = HTMLMediaElement.prototype.play;
-HTMLMediaElement.prototype.play = function (...how) { if (!this.muted) sound = this; return start.apply(this, how); };
+HTMLMediaElement.prototype.play = function (...how) {
+  if (!this.muted || hushed.has(this)) sound = this;
+  if (quiet && !this.muted) { hushed.add(this); this.muted = true; }
+  return start.apply(this, how);
+};
 const isPlaying = () => sound ? !sound.paused && !sound.ended : navigator.mediaSession?.playbackState === "playing";
 const seconds = name => (named(name)?.textContent.match(/\d+/g) ?? []).reduce((sum, part) => sum * 60 + +part, 0);
 const line = text => (text ?? "").replace(/\s+/g, " ").trim();
@@ -40,6 +46,12 @@ const own = {
     if (sound) { if (sound.paused) start.call(sound).catch(() => {}); else sound.pause(); }
   },
   stop: () => { if (isPlaying()) own.music(); },
+  quiet: on => {
+    quiet = !!on;
+    if (quiet) { if (sound && !sound.muted) { hushed.add(sound); sound.muted = true; } }
+    else { for (const e of hushed) e.muted = false; hushed.clear(); }
+    site("quiet", on, 0);
+  },
   next: () => pressed("control-button-skip-forward"),
   previous: () => pressed("control-button-skip-back"),
   hush: on => { document.head.append(hush); document.documentElement.toggleAttribute("data-cr-hush", !!on); },

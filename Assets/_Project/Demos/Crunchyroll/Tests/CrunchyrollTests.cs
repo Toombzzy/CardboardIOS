@@ -53,6 +53,26 @@ namespace CardboardXR.Demos.Crunchyroll.Tests
         public void SearchesAreAnAddress() =>
             Assert.AreEqual("https://www.crunchyroll.com/search?q=one%20piece%20%26%20more", CrunchyrollDemo.SearchAddress("one piece & more"));
 
+        // Over every row of chairs the user sees all of the screen, and the bar under it.
+        [Test]
+        public void NoChairIsInFrontOfTheScreen([Values(2, 4, 10)] int rows)
+        {
+            var far = Cinema.Far(rows);
+            var screen = new Rect(-Cinema.k_HalfWidth, -4.7f, 2f * Cinema.k_HalfWidth, 9.4f);
+            var slope = Cinema.Slope(screen, far);
+            var top = 0f;
+            foreach (var point in Cinema.ChairShape().Points)
+                top = Mathf.Max(top, point.y);
+            var places = Cinema.Rows(rows);
+            Assert.AreEqual(rows, places.FindAll(z => z > 0f).Count);
+            foreach (var z in places)
+            {
+                if (z > 0f)
+                    Assert.Less((Cinema.FloorAt(z, slope) + top) / z, screen.yMin / far + 0.01f, $"the row {z} m ahead");
+                Assert.Less(z, far - 1f, "clear of the screen");
+            }
+        }
+
         // It's asked twice for every frame.
         // The Editor's own garbage is counted now and then; the code's own would be there every time.
         [Test, Retry(3)]

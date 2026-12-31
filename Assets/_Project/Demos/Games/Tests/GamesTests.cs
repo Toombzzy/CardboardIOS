@@ -116,6 +116,38 @@ namespace CardboardXR.Demos.Games.Tests
             Assert.AreEqual(full, big.Overlaps(small), "only over it full screen");
         }
 
+        // The three ways a DS's screens lie, in the window and full screen.
+        [Test]
+        public void TwoScreensLieAsAsked([Values] ScreenOrder order, [Values] bool full)
+        {
+            const float aspect = 4f / 3f;
+            var (area, upper, lower) = ScreenLayout.Two(aspect, full, order);
+            var window = new Rect(-area / 2f - Vector2.one * 0.01f, area + Vector2.one * 0.02f);
+            foreach (var screen in new[] { upper, lower })
+            {
+                Assert.AreEqual(aspect, screen.width / screen.height, 1e-3f);
+                Assert.IsTrue(window.Contains(screen.min) && window.Contains(screen.max), $"{screen} in {window}");
+            }
+            if (order == ScreenOrder.OneSmaller)
+                return;
+            Assert.AreEqual(upper.width, lower.width, 1e-3f, "the same size");
+            Assert.IsFalse(upper.Overlaps(lower));
+            if (order == ScreenOrder.Stacked)
+                Assert.Greater(upper.yMin, lower.yMax);
+            else
+                Assert.Less(upper.xMax, lower.xMin);
+            Assert.AreEqual(ScreenOrder.OneSmaller, ScreenLayout.Next(ScreenLayout.Next(ScreenLayout.Next(ScreenOrder.OneSmaller))));
+        }
+
+        // No black beside the picture.
+        [Test]
+        public void TheWindowIsAsWideAsThePicture()
+        {
+            var area = ScreenLayout.One(10f / 9f, false);
+            Assert.AreEqual(10f / 9f, area.x / area.y, 1e-3f);
+            Assert.AreEqual(ScreenLayout.Window.y, area.y, 1e-3f);
+        }
+
         [Test]
         public void OneScreenKeepsItsShape()
         {

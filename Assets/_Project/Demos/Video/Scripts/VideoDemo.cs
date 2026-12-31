@@ -81,6 +81,22 @@ namespace CardboardXR.Demos.Video
         // A video goes on in its window while another app is in use.
         public override float BackgroundSeconds => m_ControlsShown && m_Player != null && m_Player.isPlaying ? 0f : 1f;
 
+        // Its window can be put away while a video is in it, and the menu's line brings it back.
+        public override bool CanMinimise => !m_IsAround && HasVideo;
+
+        bool HasVideo => m_Player != null && m_Current >= 0 && m_Player.isPrepared;
+
+        System.Action m_TogglePressed, m_AheadPressed, m_BackPressed;
+
+        void SayWhatPlays()
+        {
+            if (HasVideo)
+                NowPlaying.Set(this, m_Library[m_Current].Title, "", m_Player.isPlaying, m_TogglePressed ??= TogglePlay, m_AheadPressed ??= () => Skip(10f),
+                    m_BackPressed ??= () => Skip(-10f), "video", isVideo: true);
+            else
+                NowPlaying.Clear(this);
+        }
+
         bool m_PlaysOn;
 
         public override void OnSleep(bool asleep)
@@ -95,6 +111,17 @@ namespace CardboardXR.Demos.Video
             {
                 m_Player.Play();
             }
+        }
+
+        public override Loudness Loudness => Loudness.Slider;
+
+        // A video's tracks are only there once it's prepared, so then it's told again.
+        protected override void OnVolume(float gain)
+        {
+            if (m_Player == null || !m_Player.canSetDirectAudioVolume)
+                return;
+            for (ushort i = 0; i < m_Player.audioTrackCount; i++)
+                m_Player.SetDirectAudioVolume(i, gain);
         }
 
         public override void OnDemoEnter(CoreServices core)
@@ -130,6 +157,7 @@ namespace CardboardXR.Demos.Video
         public override void OnDemoExit(CoreServices core)
         {
             OnePlayer.Leave(this);
+            NowPlaying.Clear(this);
             if (m_Download != null)
                 StopCoroutine(m_Download);
             m_Player.prepareCompleted -= OnPrepared;
@@ -156,6 +184,7 @@ namespace CardboardXR.Demos.Video
             if (m_Core == null)
                 return;
             OnePlayer.Report(this, m_Player.isPlaying, m_StopForOther ??= StopForOther, Time.unscaledTime);
+            SayWhatPlays();
             if (Time.unscaledTime >= m_NextLabels)
             {
                 m_NextLabels = Time.unscaledTime + k_LabelSeconds;
@@ -241,6 +270,7 @@ namespace CardboardXR.Demos.Video
 
         void OnPrepared(VideoPlayer player)
         {
+            SetVolume(Volume);
             if (m_Current < 0)
                 return;
             var entry = m_Library[m_Current];

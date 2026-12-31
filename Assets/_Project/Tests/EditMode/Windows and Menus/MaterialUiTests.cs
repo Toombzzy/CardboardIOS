@@ -107,6 +107,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AMenuSpringsALittleAndSettles()
+        {
+            var most = 0f;
+            for (var t = 0f; t <= 1f; t += 0.01f)
+                most = Mathf.Max(most, M3Fade.Spring(t));
+            Assert.AreEqual(0f, M3Fade.Spring(0f), 1e-4f);
+            Assert.AreEqual(1f, M3Fade.Spring(1f));
+            Assert.AreEqual(1f, M3Fade.Spring(0.99f), 1e-2f, "without a jump at the end");
+            Assert.That(most, Is.InRange(1.01f, 1.12f));
+        }
+
+        [Test]
         public void TheIconFontHasEveryIcon()
         {
             var assets = M3Assets.Instance;

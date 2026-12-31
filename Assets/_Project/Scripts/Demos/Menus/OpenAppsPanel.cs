@@ -190,7 +190,7 @@ namespace CardboardXR.Demos
             var tile = M3.Surface($"Open {entry.Title}", m_Root, Vector2.zero, size, Color.Lerp(entry.Tint, Color.black, 0.35f), M3Theme.k_ShapeSmall, raycastTarget: true);
             var root = tile.rectTransform;
             var cell = new Cell { Entry = entry, Root = tile.gameObject };
-            cell.Icon = M3.Icon("Icon", root, entry.Icon, 52f, Vector2.zero, Color.white).gameObject;
+            cell.Icon = (AppLogo.Put(root, entry.Id, k_Picture * 0.6f, Vector2.zero) is { } logo ? (Component)logo : M3.Icon("Icon", root, entry.Icon, 52f, Vector2.zero, Color.white)).gameObject;
             cell.Image = M3.Group("Picture", root, Vector2.zero, size - Vector2.one * 4f).gameObject.AddComponent<RawImage>();
             cell.Image.raycastTarget = false;
             cell.Image.enabled = false;

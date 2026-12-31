@@ -54,6 +54,13 @@ namespace CardboardXR.Demos.Mario
 
         public override float FullAcross => VisionSettings.GameSize.Value;
 
+        public override Loudness Loudness => Loudness.Slider;
+        protected override void OnVolume(float gain)
+        {
+            if (m_Sound != null)
+                m_Sound.Gain = gain;
+        }
+
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;
@@ -235,12 +242,15 @@ namespace CardboardXR.Demos.Mario
             LayOut(false);
         }
 
-        // Full screen the window is only the picture.
+        // The window is only as wide as the picture, with the same thin edge all around it as other windows. Full screen it's only the picture.
         void LayOut(bool full)
         {
             m_IsFull = full;
-            m_Panel.sizeDelta = full ? new Vector2(k_Width, k_Height) : WorldUi.WindowSize;
-            m_Picture.rectTransform.sizeDelta = new Vector2(k_Width, k_Height) * (full ? 1f : WorldUi.k_InnerHeight / k_Height);
+            var picture = new Vector2(k_Width, k_Height) * (full ? 1f : WorldUi.k_InnerHeight / k_Height);
+            m_Picture.rectTransform.sizeDelta = picture;
+            m_Panel.sizeDelta = full ? picture : picture + 2f * WorldUi.k_Edge * Vector2.one;
+            m_Words.rectTransform.sizeDelta = picture - new Vector2(48f, 48f);
+            m_Hint.GetComponent<RectTransform>().sizeDelta = new Vector2(picture.x - 48f, 40f);
         }
     }
 }

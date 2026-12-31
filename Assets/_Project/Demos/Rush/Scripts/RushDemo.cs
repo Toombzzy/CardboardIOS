@@ -91,6 +91,13 @@ namespace CardboardXR.Demos.Rush
         AudioClip m_GoodSound;
         AudioClip m_MissSound;
 
+        public override Loudness Loudness => Loudness.Slider;
+        protected override void OnVolume(float gain)
+        {
+            if (m_Audio != null)
+                m_Audio.volume = gain;
+        }
+
         public override void OnDemoEnter(CoreServices core)
         {
             m_Core = core;

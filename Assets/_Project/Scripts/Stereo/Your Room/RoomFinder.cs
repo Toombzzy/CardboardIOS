@@ -29,6 +29,11 @@ namespace CardboardXR.Stereo
         // After several searches without a room it's most likely none of them.
         const float k_LateSearchSeconds = 20f;
         const int k_EarlySearches = 10;
+        // The same while the user waits for it (SavedRoom.LineUpNow).
+        const float k_HurryLookSeconds = 0.1f;
+        const float k_HurryCheckSeconds = 0.15f;
+        const float k_HurrySearchSeconds = 0.5f;
+        float m_Hurried;
         const float k_LogSeconds = 15f;
         // One in this many of the depth image's pixels each way.
         const int k_Skip = 5;
@@ -107,6 +112,19 @@ namespace CardboardXR.Stereo
             }
             KeepDepth();
             NoticeLoss();
+            if (m_Hurried != m_Room.HurriesUntil)
+            {
+                m_Hurried = m_Room.HurriesUntil;
+                m_Searches = 0;
+                m_NextLook = m_NextCheck = m_NextSearch = 0f;
+                // Where it's thought to be may be wrong: a few looks that don't fit are enough to search again.
+                if (m_Room.State == RoomState.Recognized && m_FixedRoom == m_Room.Id)
+                {
+                    m_Fix.Doubt();
+                    m_Quick = k_QuickChecks;
+                    m_LinesUpUntil = Time.unscaledTime + k_LineUpSeconds;
+                }
+            }
             if (!m_Fusion.IsArTracking || !Stability.IsTracking || m_Room.IsScanning || m_Room.State == RoomState.Looking || !m_Room.HasShapes)
                 return;
             var now = Time.unscaledTime;
@@ -125,7 +143,7 @@ namespace CardboardXR.Stereo
                 }
                 if (now >= m_NextCheck && m_Looks.Count >= 3)
                 {
-                    m_NextCheck = now + (m_Quick > 0 || DarkRoom.IsDark ? k_QuickCheckSeconds : k_CheckSeconds);
+                    m_NextCheck = now + (m_Room.Hurries ? k_HurryCheckSeconds : m_Quick > 0 || DarkRoom.IsDark ? k_QuickCheckSeconds : k_CheckSeconds);
                     Check();
                     return;
                 }
@@ -134,7 +152,7 @@ namespace CardboardXR.Stereo
             }
             if (now < m_NextSearch || !m_Glimpses.IsEnough(now))
                 return;
-            m_NextSearch = now + (++m_Searches <= k_EarlySearches ? k_SearchSeconds : k_LateSearchSeconds);
+            m_NextSearch = now + (m_Room.Hurries ? k_HurrySearchSeconds : ++m_Searches <= k_EarlySearches ? k_SearchSeconds : k_LateSearchSeconds);
             Search(m_Glimpses.Points(now));
         }
 
@@ -182,7 +200,7 @@ namespace CardboardXR.Stereo
                 // The pose is of another image; the next frame's will do.
                 if (depth.format != XRCpuImage.Format.DepthFloat32 || Math.Abs((long)Math.Round(depth.timestamp * 1e9) - pose.timestampNs) > k_MatchNs)
                     return;
-                m_NextLook = now + k_LookSeconds;
+                m_NextLook = now + (m_Room.Hurries ? k_HurryLookSeconds : k_LookSeconds);
                 // Only what the sensor is sure of.
                 if (!m_Occlusion.TryAcquireEnvironmentDepthConfidenceCpuImage(out var confidence))
                     return;

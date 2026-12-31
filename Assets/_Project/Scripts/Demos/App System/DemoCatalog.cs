@@ -27,6 +27,8 @@ namespace CardboardXR.Demos
             public DemoRequirements Requirements;
             [Tooltip("It plays games, which the app library shows (GameShelf) instead of the app itself.")]
             public bool PlaysGames;
+            [Tooltip("One of the app's first own demos, which the app library keeps together in a folder, Originals.")]
+            public bool Original;
 
             // What the demo's log lines start with, for the session log to keep them: its scene's
             // name in brackets, such as [Video].

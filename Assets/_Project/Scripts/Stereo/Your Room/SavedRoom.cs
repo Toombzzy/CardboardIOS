@@ -107,6 +107,20 @@ namespace CardboardXR.Stereo
             m_KnownFor = 0f;
         }
 
+        // Until when the user is waiting for the room to line up (LineUpNow), on Time.unscaledTime's clock.
+        public float HurriesUntil { get; private set; } = float.NegativeInfinity;
+        public bool Hurries => Time.unscaledTime < HurriesUntil;
+        const float k_HurrySeconds = 12f;
+
+        // The user asked for it, by Scan Room: the finder looks and compares as fast as it can (RoomFinder), and the view goes to the room's place at once
+        // rather than as the head's movement hides it (HeadPoseFusion).
+        public void LineUpNow()
+        {
+            HurriesUntil = Time.unscaledTime + k_HurrySeconds;
+            m_Fusion.HurryBack(k_HurrySeconds);
+            Debug.Log($"[Room] Lining up now, as asked: {State}");
+        }
+
         // The room's axes in the world. Going back by the room (HeadPoseFusion) the view is what's moved, so this keeps still.
         public Pose InWorld => m_Fusion.TryGetRoomPlace(out var room) ? room : InSession.GetTransformedBy(m_Fusion.SessionToWorld);
 

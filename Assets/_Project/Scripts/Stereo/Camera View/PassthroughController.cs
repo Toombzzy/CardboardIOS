@@ -640,8 +640,26 @@ namespace CardboardXR.Stereo
             return mesh;
         }
 
+        static readonly int k_GlassPictureId = Shader.PropertyToID("_GlassPicture");
+        static readonly int k_GlassToCameraId = Shader.PropertyToID("_GlassToCamera");
+        static readonly int k_GlassFrustumId = Shader.PropertyToID("_GlassFrustum");
+        static readonly int k_GlassOnId = Shader.PropertyToID("_GlassOn");
+
+        // What the menus' glass shows of the room (Glass.shader): the small picture made for the depth, or none.
+        void ShowInGlass(bool on)
+        {
+            on &= m_RealDepth && m_Layers != null;
+            Shader.SetGlobalFloat(k_GlassOnId, on ? 1f : 0f);
+            if (!on)
+                return;
+            Shader.SetGlobalTexture(k_GlassPictureId, m_Layers.Small);
+            Shader.SetGlobalVector(k_GlassFrustumId, Frustum);
+            Shader.SetGlobalMatrix(k_GlassToCameraId, Matrix4x4.Rotate(Quaternion.Inverse(m_ArCamera.transform.rotation)));
+        }
+
         void LateUpdate()
         {
+            ShowInGlass(m_On && m_HasImage);
             // In the single phone view the view takes the camera's own pose, the one the image was taken
             // from, so the image sits still on the screen instead of shaking between the fused head
             // pose and each frame's (HeadPoseFusion.FollowPose). In the viewer it stays fused.

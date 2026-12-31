@@ -19,7 +19,12 @@ namespace CardboardXR.Demos.Paint
 
         readonly List<Vector3> m_Points = new();
         readonly List<Vector3> m_Facing = new();
+        readonly List<float> m_Shares = new();
+        readonly List<Vector3> m_Normals = new();
+        readonly List<Vector2> m_Places = new();
         readonly List<Vector3> m_Vertices = new();
+        float m_Share = 1f;
+        float m_AddedAt = -1f;
         readonly List<int> m_Triangles = new();
         Mesh m_Mesh;
         float m_Width;
@@ -63,11 +68,25 @@ namespace CardboardXR.Demos.Paint
             var local = transform.InverseTransformPoint(world);
             if (m_Points.Count > 0 && (local - m_Points[^1]).sqrMagnitude < k_MinSpacing * k_MinSpacing)
                 return false;
+            // Its width follows the hand's speed, slowly, so it swells and thins rather than jumps.
+            var now = Time.unscaledTime;
+            if (m_Points.Count > 0)
+            {
+                var speed = Vector3.Distance(local, m_Points[^1]) / Mathf.Max(now - m_AddedAt, 1e-3f);
+                m_Share = Mathf.Lerp(m_Share, StrokeMesh.ShareAt(speed, m_Style), 0.12f);
+            }
+            m_AddedAt = now;
+            m_Shares.Add(m_Share);
             m_Points.Add(local);
             m_Facing.Add(transform.InverseTransformDirection(towardPainter));
-            StrokeMesh.Build(m_Points, m_Facing, m_Width, m_Style, m_Vertices, m_Triangles);
+            // The point before is put between its neighbors a little, which takes the hand's tremble out.
+            if (m_Points.Count > 2)
+                m_Points[^2] = Vector3.Lerp(m_Points[^2], (m_Points[^3] + m_Points[^1]) / 2f, 0.4f);
+            StrokeMesh.Build(m_Points, m_Facing, m_Width, m_Style, m_Vertices, m_Triangles, m_Normals, m_Places, m_Shares);
             m_Mesh.Clear();
             m_Mesh.SetVertices(m_Vertices);
+            m_Mesh.SetNormals(m_Normals);
+            m_Mesh.SetUVs(0, m_Places);
             m_Mesh.SetTriangles(m_Triangles, 0);
             m_Mesh.RecalculateBounds();
             return true;

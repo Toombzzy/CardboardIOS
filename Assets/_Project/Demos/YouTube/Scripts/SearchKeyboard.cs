@@ -67,7 +67,8 @@ namespace CardboardXR.Demos.YouTube
                 y -= k_RowPitch;
             }
             M3.Button("Clear", parent, "Clear", M3Button.Variant.Tonal, At(0, 2), () => Text = "", width: 2 * k_Pitch - k_Gap);
-            M3.Button("Space", parent, "Space", M3Button.Variant.Tonal, At(2, 4), () => Type(" "), width: 4 * k_Pitch - k_Gap);
+            M3.Button("Space", parent, "Space", M3Button.Variant.Tonal, At(2, 3), () => Type(" "), width: 3 * k_Pitch - k_Gap);
+            Place(M3.Button("Key .", parent, ".", M3Button.Variant.Tonal, At(5, 1), () => Type("."), width: k_Pitch - k_Gap));
             m_Speak = M3.Button("Speak", parent, "Speak", M3Button.Variant.Tonal, At(6, 2), () => onSpeak?.Invoke(), "mic", 2 * k_Pitch - k_Gap);
             m_Speak.gameObject.SetActive(onSpeak != null);
             M3.Button("Search", parent, "Search", M3Button.Variant.Filled, At(8, 2), Submit, "search", 2 * k_Pitch - k_Gap);

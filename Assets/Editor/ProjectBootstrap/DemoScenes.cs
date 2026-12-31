@@ -164,6 +164,8 @@ namespace ProjectBootstrap
             entry.FindPropertyRelative("Icon").stringValue = string.IsNullOrWhiteSpace(source.Icon) ? "apps" : source.Icon;
             entry.FindPropertyRelative("Tint").colorValue = source.Tint;
             entry.FindPropertyRelative("ScenePath").stringValue = setup.ScenePath;
+            entry.FindPropertyRelative("PlaysGames").boolValue = source.PlaysGames;
+            entry.FindPropertyRelative("Original").boolValue = source.Original;
             var needs = entry.FindPropertyRelative("Requirements");
             var requirements = source.Requirements;
             needs.FindPropertyRelative("SixDof").enumValueIndex = (int)requirements.SixDof;

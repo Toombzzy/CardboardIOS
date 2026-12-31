@@ -81,6 +81,16 @@ namespace CardboardXR.UI
             ["zoom_in"] = 0xe8ff,
             ["zoom_out"] = 0xe900,
             ["layers"] = 0xe53b,
+            ["open_in_full"] = 0xf1ce,
+            ["splitscreen"] = 0xf06d,
+            ["view_column"] = 0xe8ec,
+            ["vertical_split"] = 0xe949,
+            ["public"] = 0xe80b,
+            ["folder"] = 0xe2c7,
+            ["chair"] = 0xefed,
+            ["volume_up"] = 0xe050,
+            ["volume_down"] = 0xe04d,
+            ["volume_off"] = 0xe04f,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.
