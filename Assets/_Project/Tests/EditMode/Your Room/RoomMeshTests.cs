@@ -140,6 +140,30 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void TheTidyShapeIsKeptWithItsRoomOnly()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "RoomMeshTest" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new RoomStore(folder);
+                store.Save("one", new byte[] { 1 }, new byte[] { 7, 8 }, null);
+                Assert.IsNull(store.ReadTidy("one"));
+                store.SaveTidy("one", new byte[] { 9 });
+                Assert.AreEqual(new byte[] { 9 }, new RoomStore(folder).ReadTidy("one"));
+                Assert.AreEqual(new byte[] { 7, 8 }, store.ReadMesh("one"), "the scan is as it was");
+                store.Delete("one");
+                store.SaveTidy("one", new byte[] { 9 });
+                Assert.IsNull(store.ReadTidy("one"));
+                Assert.IsEmpty(Directory.GetFiles(folder, "one.*"), "nothing of a deleted room is left");
+            }
+            finally
+            {
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder, true);
+            }
+        }
+
+        [Test]
         public void HidingBehindFurnitureIsOffUnlessAskedFor() => Assert.AreEqual(0f, VisionSettings.HideBehind.Default);
     }
 }

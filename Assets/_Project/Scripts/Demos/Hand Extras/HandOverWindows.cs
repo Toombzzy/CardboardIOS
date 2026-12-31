@@ -35,12 +35,12 @@ namespace CardboardXR.Demos
         void LogSwitches()
         {
             var on = (VisionSettings.RealDepth.On ? 1 : 0) + (VisionSettings.HandsOverWindows.On ? 2 : 0) + (VisionSettings.RealInFront.On ? 4 : 0) +
-                     (VisionSettings.HandPush.On ? 8 : 0) + (VisionSettings.ThingShadows.On ? 16 : 0) + (VisionSettings.HideBehind.On ? 32 : 0);
+                     (VisionSettings.HandPush.On ? 8 : 0) + (VisionSettings.ThingShadows.On ? 16 : 0) + (VisionSettings.HideBehind.On ? 32 : 0) + (VisionSettings.TidyRoom.On ? 64 : 0);
             if (on == m_Logged)
                 return;
             m_Logged = on;
             Debug.Log($"[Settings] Spatial: real depth {VisionSettings.RealDepth.On}, hands over windows {VisionSettings.HandsOverWindows.On}, real in front {VisionSettings.RealInFront.On}, " +
-                      $"push {VisionSettings.HandPush.On}, shadows {VisionSettings.ThingShadows.On}, hide behind {VisionSettings.HideBehind.On}");
+                      $"push {VisionSettings.HandPush.On}, shadows {VisionSettings.ThingShadows.On}, hide behind {VisionSettings.HideBehind.On}, tidy room {VisionSettings.TidyRoom.On}");
         }
 
         void Update()

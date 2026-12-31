@@ -17,7 +17,7 @@ namespace CardboardXR.Demos
     // tracking running and the floor and tables known. Then, and on every later visit, the settings
     // panel opens with the app library showing. Hand tracking can wait for the scan's first seconds
     // (the Hand wait setting, RoomBoundary.PausesHands), and then the panel's button may need a screen tap at first. The panel stays where it appeared as the user looks
-    // around, and comes along if they walk (PanelPlace). Lives in the Core scene. Logs [Demos].
+    // around, and comes along if they walk (PanelPlace). Before that, once, how to open the menu is said right in front for the first seconds there's anything to see. Lives in the Core scene. Logs [Demos].
     public class LobbyFlow : MonoBehaviour
     {
         const float k_Distance = 1.5f;
@@ -27,6 +27,12 @@ namespace CardboardXR.Demos
 
         [SerializeField] CoreServices m_Core;
         [SerializeField] AppLibrary m_Library;
+
+        // How long the hint is there, in seconds, and how far, in meters.
+        const float k_HintSeconds = 4f;
+        const float k_HintDistance = 1.3f;
+        RectTransform m_Hint;
+        Pose m_HintAt;
 
         bool m_Scanned;
         bool m_Ending;
@@ -47,6 +53,11 @@ namespace CardboardXR.Demos
         {
             if (m_Grab != null)
                 m_Grab.Place.Shift(by);
+            if (m_Hint != null)
+            {
+                m_HintAt = m_HintAt.GetTransformedBy(by);
+                m_Hint.SetPositionAndRotation(m_HintAt.position, m_HintAt.rotation);
+            }
         }
 
         void OnDestroy()
@@ -63,6 +74,7 @@ namespace CardboardXR.Demos
             {
                 // Left mid-scan, from the library: nothing more to show.
                 StopAllCoroutines();
+                EndHint();
                 if (m_Panel != null)
                     M3Fade.Hide(m_Panel.gameObject);
                 return;
@@ -77,9 +89,58 @@ namespace CardboardXR.Demos
         {
             m_Scanned = true;
             m_Core.Boundary.ScanRoom();
+            yield return SayHow();
+            Greet();
+        }
+
+        // Not over a menu the user opened themselves meanwhile: it would jump, and turn to the apps.
+        void Greet()
+        {
+            if (m_Core.Settings == null || !m_Core.Settings.IsOpen)
+                m_Library.Open();
+        }
+
+        // Where the user looks as the view appears, for its first seconds and never again. Opening the menu ends it sooner.
+        IEnumerator SayHow()
+        {
             while (m_Core.Cover != null && m_Core.Cover.IsOn)
                 yield return null;
-            m_Library.Open();
+            if (m_Core.Settings != null && m_Core.Settings.IsOpen)
+                yield break;
+            m_Hint = M3.Canvas("Apps Hint", transform, new Vector2(560f, 72f), k_HintDistance);
+            M3.Surface("Back", m_Hint, Vector2.zero, new Vector2(560f, 72f), M3Theme.SurfaceContainer, 36f);
+            M3.Icon("Icon", m_Hint, "apps", 24f, new Vector2(-240f, 0f), M3Theme.Primary);
+            M3.Text("Text", m_Hint, "Look at your palm, then pinch, for apps and settings", M3Theme.Type.BodyLarge, new Vector2(20f, 0f), new Vector2(480f, 32f));
+            PutHint();
+            M3Fade.Show(m_Hint.gameObject);
+            var recentered = m_Core.Fusion.RecenteredFrame;
+            for (var left = k_HintSeconds; left > 0f && !(m_Core.Settings != null && m_Core.Settings.IsOpen); left -= Mathf.Min(Time.unscaledDeltaTime, 0.1f))
+            {
+                if (m_Core.Fusion.RecenteredFrame != recentered)
+                {
+                    recentered = m_Core.Fusion.RecenteredFrame;
+                    PutHint();
+                }
+                yield return null;
+            }
+            EndHint();
+        }
+
+        // Right where the user looks, up or down too, and upright.
+        void PutHint()
+        {
+            var way = m_Core.Head.forward;
+            m_HintAt = new Pose(m_Core.Head.position + way * k_HintDistance, Quaternion.LookRotation(way, Mathf.Abs(way.y) < 0.95f ? Vector3.up : m_Core.Head.up));
+            m_Hint.SetPositionAndRotation(m_HintAt.position, m_HintAt.rotation);
+        }
+
+        void EndHint()
+        {
+            if (m_Hint == null)
+                return;
+            M3Fade.Hide(m_Hint.gameObject);
+            Destroy(m_Hint.gameObject, 1f);
+            m_Hint = null;
         }
 
         IEnumerator ScanThenOpen()
@@ -128,9 +189,8 @@ namespace CardboardXR.Demos
             Debug.Log($"[Demos] Room scan in the lobby {how} after {Time.unscaledTime - started:F0} s: " +
                       $"{boundary.SurfaceCount} surfaces, {boundary.SurfaceArea:F1} m2, {(boundary.HasFloor ? "floor found" : "no floor")}");
             M3Fade.Hide(m_Panel.gameObject);
-            while (m_Core.Cover != null && m_Core.Cover.IsOn)
-                yield return null;
-            m_Library.Open();
+            yield return SayHow();
+            Greet();
         }
 
         // Done once the floor's found, Skip before.

@@ -8,7 +8,7 @@ namespace CardboardXR.Stereo
     // room is measured to be in the world, all the time, so it meets the real one that the camera shows. Things then collide with the real furniture and walls, and, if
     // the user wants (Hide behind furniture), passthrough hides what's behind them. The My Room app shows it as a place
     // to walk in (ShowRoom), and the lobby as its own walls once it's recognized (StandIn); in My Room it also works unrecognized, standing around the user, but not lined up.
-    //   It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
+    //   Its walls, floors and tables are made flat first (RoomTidy); RoomFinder has the scan as it was measured. It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
     public class RoomMeshView : MonoBehaviour
     {
         // Unity's own Ignore Raycast layer: the gaze goes through to menus and to AR's surfaces, which are what's pressed.
@@ -24,6 +24,9 @@ namespace CardboardXR.Stereo
         [SerializeField] float m_FloorHeight = -1.6f;
 
         string m_Id;
+        // What was last asked for, and what's there.
+        bool m_IsTidy;
+        bool m_HasTidy;
         int m_Loading;
         GameObject m_Object;
         Mesh m_Mesh;
@@ -48,6 +51,13 @@ namespace CardboardXR.Stereo
         public string Viewed { get; set; }
         // With ShowRoom and passthrough, draws it see-through over the real room, to see how well it lines up.
         public bool Compare { get; set; }
+
+        // The tidy copy or the scan as it was measured, whatever the setting says, to look at; null for the setting's. The other is read again, so there's only ever one in memory.
+        public bool? Tidy { get; set; }
+        bool WantsTidy => Tidy ?? VisionSettings.TidyRoom.On;
+        // Whether what's shown is the tidy copy.
+        public bool IsTidy => m_HasTidy;
+        public bool IsChanging { get; private set; }
 
         // Shows it instead of the lobby's own room, wherever the user really is in theirs.
         public bool StandIn { get; set; }
@@ -89,7 +99,7 @@ namespace CardboardXR.Stereo
                 Viewed = null;
             m_WasKnown = known;
             var id = ShowRoom && Viewed != null ? Viewed : m_Room.MeshId;
-            if (id != m_Id && (id == null || m_Room.IsKnown || ShowRoom))
+            if ((id != m_Id || id != null && m_IsTidy != WantsTidy) && (id == null || m_Room.IsKnown || ShowRoom))
                 Load(id);
             if (!known || m_Id != m_Room.Id)
             {
@@ -162,6 +172,8 @@ namespace CardboardXR.Stereo
         {
             var loading = ++m_Loading;
             m_Id = id;
+            var tidy = m_IsTidy = WantsTidy;
+            IsChanging = id != null;
             if (id == null)
             {
                 Unload();
@@ -171,7 +183,16 @@ namespace CardboardXR.Stereo
             {
                 var started = Time.realtimeSinceStartup;
                 await Awaitable.BackgroundThreadAsync();
-                var shape = RoomMesh.FromBytes(m_Room.ReadMesh(id), id);
+                var shape = tidy ? RoomMesh.FromBytes(m_Room.ReadTidy(id), k_TidyMark + id) : null;
+                var how = shape != null ? ", tidied before" : "";
+                if (shape == null)
+                {
+                    var scan = shape = RoomMesh.FromBytes(m_Room.ReadMesh(id), id);
+                    if (tidy && scan != null && !scan.IsEmpty)
+                        shape = Tidied(scan, id);
+                    tidy = shape != scan;
+                    how = tidy ? $" of the scan's {scan.Triangles.Length / 3}, tidied now" : "";
+                }
                 var middle = shape?.Middle() ?? Vector3.zero;
                 var floor = shape?.FloorHeight() ?? 0f;
                 await Awaitable.MainThreadAsync();
@@ -200,13 +221,48 @@ namespace CardboardXR.Stereo
                 m_Mesh = mesh;
                 m_Middle = middle;
                 m_MeshFloor = floor;
+                m_HasTidy = tidy;
                 Make();
-                Debug.Log($"[Room] The room's shape is in, {shape.Triangles.Length / 3} triangles, after {Time.realtimeSinceStartup - started:F1} s");
+                Debug.Log($"[Room] The room's shape is in, {shape.Triangles.Length / 3} triangles{how}, after {Time.realtimeSinceStartup - started:F1} s");
             }
             catch (Exception e)
             {
                 await Awaitable.MainThreadAsync();
                 Debug.LogException(e);
+            }
+            finally
+            {
+                // Always on the main thread by now.
+                if (loading == m_Loading)
+                    IsChanging = false;
+            }
+        }
+
+        // Kept beside the scan, so it's only made once for each: the app's start has enough to do. Another number here has them all made again, for when RoomTidy changes.
+        const string k_TidyMark = "tidy 1 ";
+
+        // The scan itself if anything's wrong with it: a bumpy room is better than none. Not for the main thread.
+        RoomMesh Tidied(RoomMesh scan, string id)
+        {
+            try
+            {
+                var tidy = RoomTidy.Tidied(scan);
+                if (tidy.IsEmpty)
+                    return scan;
+                try
+                {
+                    m_Room.SaveTidy(id, tidy.ToBytes(k_TidyMark + id));
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning($"[Room] The tidy shape couldn't be kept, so it's made again next time: {e.Message}");
+                }
+                return tidy;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Room] The room's shape couldn't be tidied, so it's as it was scanned: {e.Message}");
+                return scan;
             }
         }
 

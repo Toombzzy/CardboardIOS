@@ -23,6 +23,23 @@ namespace CardboardXR.Demos.MyRoom.Tests
         }
 
         [Test]
+        public void OneButtonShowsTheTidyCopyThenTheScanThenNeither()
+        {
+            Assert.AreEqual("Tidy copy", MyRoomDemo.CompareLabel(false, false));
+            Assert.AreEqual("Raw scan", MyRoomDemo.CompareLabel(true, true));
+            Assert.AreEqual("Hide", MyRoomDemo.CompareLabel(true, false));
+        }
+
+        [Test]
+        public void ItSaysHowWellTheRoomFitsOnlyWhenThatWasJustChecked()
+        {
+            StringAssert.Contains("91%", MyRoomDemo.CompareStatus(true, false, 0.91f, 0.012f, 1f));
+            StringAssert.Contains("tidy copy", MyRoomDemo.CompareStatus(true, false, 0.91f, 0.012f, 1f));
+            StringAssert.Contains("Look around", MyRoomDemo.CompareStatus(false, false, 0.91f, 0.012f, 30f));
+            StringAssert.Contains("ready", MyRoomDemo.CompareStatus(false, true, 0.91f, 0.012f, 1f));
+        }
+
+        [Test]
         public void ItSaysWhatsMissing()
         {
             StringAssert.Contains("Scan your room first", MyRoomDemo.Status(true, false, false, RoomState.None, false, false));

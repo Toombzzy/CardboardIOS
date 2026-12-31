@@ -6,7 +6,7 @@ namespace CardboardXR.Demos
 {
     // Black in front of both eyes while the app starts: until then the view has no position, the camera's picture comes up flat and then in depth,
     // and the eyes, the floor and the saved room move to their places, all of which looked broken. It goes as soon as that's over (StartWait), and shows a
-    // winking face if it takes over two seconds. CoreServices makes it. Logs [Start].
+    // winking face from the first moment, as the launch screen before it does (LaunchScreen). CoreServices makes it. Logs [Start].
     [DefaultExecutionOrder(200)]
     public class StartCover : MonoBehaviour
     {
@@ -170,8 +170,6 @@ namespace CardboardXR.Demos
     // When the view can be seen as the app starts, and what covers it till then. Pure, for testing.
     public sealed class StartWait
     {
-        // The face comes after this long, in seconds.
-        public const float k_FaceSeconds = 2f;
         // It's over after this long whatever happens, so nothing that never comes, such as a camera that isn't allowed, leaves it black.
         public const float k_MostSeconds = 16f;
         // How long the view has to be right without moving.
@@ -195,7 +193,7 @@ namespace CardboardXR.Demos
         public bool IsGone => IsOver && m_FadedFor >= k_FadeSeconds;
         // How black it is, and how much of the face shows on it.
         public float Black => 1f - Mathf.Clamp01(m_FadedFor / k_FadeSeconds);
-        public float Face { get; private set; }
+        public float Face { get; private set; } = 1f;
 
         // Each frame: AR knows where the head is, the camera's picture is live, it's in real depth, everything else has its place, and something put the view elsewhere.
         public void Update(bool tracks, bool isLive, bool isDeep, bool isArranged, bool moved, float deltaTime)
@@ -212,8 +210,6 @@ namespace CardboardXR.Demos
             m_FlatFor = ready && !isDeep ? m_FlatFor + step : 0f;
             m_ArrangedFor += ready && !isArranged ? step : 0f;
             m_SettledFor = ready && !moved && (isArranged || m_ArrangedFor >= k_ArrangeSeconds) && (isDeep || m_FlatFor >= k_DepthSeconds) ? m_SettledFor + step : 0f;
-            if (m_Waited > k_FaceSeconds)
-                Face = Mathf.MoveTowards(Face, 1f, step / k_FadeSeconds);
             RanOut = m_Waited >= k_MostSeconds;
             IsOver = RanOut || m_SettledFor >= k_SettledSeconds;
         }

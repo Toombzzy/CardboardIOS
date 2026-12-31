@@ -97,6 +97,7 @@ namespace ProjectBootstrap
             var buildNumber = PlayerSettings.iOS.buildNumber;
             var team = PlayerSettings.iOS.appleDeveloperTeamID;
             AppIcon.Apply(target);
+            LaunchScreen.Apply();
             if (!ApplyRelease(target))
             {
                 EditorApplication.Exit(1);

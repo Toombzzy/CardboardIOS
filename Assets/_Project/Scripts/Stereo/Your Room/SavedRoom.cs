@@ -63,6 +63,8 @@ namespace CardboardXR.Stereo
         public string MeshId => Store.MeshId;
         // Reads a file; not for the main thread.
         public byte[] ReadMesh(string id) => Store.ReadMesh(id);
+        public byte[] ReadTidy(string id) => Store.ReadTidy(id);
+        public void SaveTidy(string id, byte[] mesh) => Store.SaveTidy(id, mesh);
 
         // Every scan there is, for My Room and RoomFinder.
         public IReadOnlyList<RoomStore.Info> Rooms => Store.Rooms;
@@ -98,6 +100,10 @@ namespace CardboardXR.Stereo
         }
 
         public void Moved(Pose inSession) => InSession = inSession;
+
+        // RoomFinder's last comparison with what LiDAR sees: how much of that fits the scan, how far off it was in meters, and when, on Time.unscaledTime's clock.
+        public (float share, float off, float at) LastCheck { get; private set; } = (0f, 0f, float.NegativeInfinity);
+        public void Checked(float share, float off) => LastCheck = (share, off, Time.unscaledTime);
 
         // Looks for the room again, for when it doesn't line up. By its shape, which needs no restart of AR.
         public void LookAgain()

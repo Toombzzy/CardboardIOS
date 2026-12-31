@@ -47,6 +47,8 @@ namespace CardboardXR.Stereo
         const string k_OldName = "room.json";
         const string k_MapEnd = ".map";
         const string k_MeshEnd = ".mesh";
+        // The shape made tidy (RoomTidy), which can be made again.
+        const string k_TidyEnd = ".tidy";
         // There's no typing in the viewer, so a room's name is picked from these.
         static readonly string[] k_Names = { "Bedroom", "Living room", "Kitchen", "Office", "Hallway", "Garage", "Garden", "Bathroom" };
 
@@ -117,6 +119,22 @@ namespace CardboardXR.Stereo
         {
             lock (m_Lock)
                 return m_Index.rooms.Exists(r => r.id == id && r.hasMesh) && File.Exists(PathOf(id, k_MeshEnd)) ? File.ReadAllBytes(PathOf(id, k_MeshEnd)) : null;
+        }
+
+        public byte[] ReadTidy(string id)
+        {
+            lock (m_Lock)
+                return m_Index.rooms.Exists(r => r.id == id) && File.Exists(PathOf(id, k_TidyEnd)) ? File.ReadAllBytes(PathOf(id, k_TidyEnd)) : null;
+        }
+
+        // Not for a room that was deleted meanwhile.
+        public void SaveTidy(string id, byte[] mesh)
+        {
+            lock (m_Lock)
+            {
+                if (m_Index.rooms.Exists(r => r.id == id && r.hasMesh))
+                    File.WriteAllBytes(PathOf(id, k_TidyEnd), mesh);
+            }
         }
 
         // Adds a room, which is the current one then. mesh is null without a shape. With replaces it takes the current room's place
@@ -246,7 +264,7 @@ namespace CardboardXR.Stereo
         // Only the kinds of file this makes, of rooms that are gone.
         void RemoveFiles(Index index)
         {
-            foreach (var end in new[] { k_MapEnd, k_MeshEnd })
+            foreach (var end in new[] { k_MapEnd, k_MeshEnd, k_TidyEnd })
             {
                 foreach (var path in Directory.GetFiles(m_Folder, "*" + end))
                 {

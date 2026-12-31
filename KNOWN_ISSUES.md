@@ -75,6 +75,12 @@ the app from the phone's home screen uses the defaults.
 and the picture's colors together. Drawn and traced side by side (`NearEdgeTests`), the hand is in place in both eyes, with a noisy sensor too. A sleeve or hand of the
 window's surroundings' color, or a dark room, may still give a rough outline: *Spatial* in the settings turns each off. The hand only covers windows while it's tracked, and menus always stay in front.
 
+### Tidying a scanned room has only been tried on made-up rooms
+
+`RoomTidy` makes a scan's flat places flat the first time the room is loaded, off the main thread, and the result is kept beside the scan. On a made-up room with a scan's bumps it's 0.1 mm off instead of 2.7, with a fourteenth of the
+triangles; a real scan has more clutter and gains less. The `[Room] The room's shape is in` line in `session.log` has the triangles before and after and how long it took. Lining up
+(`RoomFinder`) reads the scan as it was measured: don't give it the tidy one.
+
 ## iPhone 15 Pro
 
 ### It runs at 60 fps, as 120 didn't hold with hand tracking or a hot phone

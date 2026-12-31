@@ -16,14 +16,15 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
-        public void AQuickStartShowsNoFace()
+        public void TheFaceIsThereFromTheFirstMoment()
         {
             var wait = new StartWait();
+            Assert.AreEqual(1f, wait.Face);
             Run(wait, false, false, false, 1f);
             Assert.AreEqual(1f, wait.Black);
+            Assert.AreEqual(1f, wait.Face);
             Assert.Less(Run(wait, true, true, true, 2f), 0.4f);
             Assert.IsTrue(wait.IsOver);
-            Assert.AreEqual(0f, wait.Face);
             for (var i = 0; i < 20; i++)
                 wait.Update(true, true, true, true, false, k_Frame);
             Assert.IsTrue(wait.IsGone);
@@ -31,12 +32,10 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
-        public void ASlowOneDoesAndItGoesWithTheBlack()
+        public void TheFaceGoesWithTheBlack()
         {
             var wait = new StartWait();
-            Run(wait, false, true, true, StartWait.k_FaceSeconds - 0.1f);
-            Assert.AreEqual(0f, wait.Face);
-            Run(wait, false, true, true, 0.6f);
+            Run(wait, false, true, true, 3f);
             Assert.AreEqual(1f, wait.Face);
             Run(wait, true, true, true, 1f);
             for (var i = 0; i < 20; i++)

@@ -314,6 +314,7 @@ namespace CardboardXR.Stereo
                 if (jumped)
                     Debug.Log("[Room] AR's space had moved from the scanned room; the room has been found in it again");
                 m_Room.Moved(m_Fix.Room);
+                m_Room.Checked(found.Share, m_Fix.LastOff);
                 if (Time.unscaledTime < m_NextLog)
                     return;
                 m_NextLog = Time.unscaledTime + k_LogSeconds;
