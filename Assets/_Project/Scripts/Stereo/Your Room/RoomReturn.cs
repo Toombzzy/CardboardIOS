@@ -22,13 +22,17 @@ namespace CardboardXR.Stereo
         readonly float m_Near;
         readonly float m_NearDegrees;
 
+        // For an anchor that's measured all the time, just after AR found its place again, it needn't be as long.
+        public const float k_QuickSettleSeconds = 1.2f;
+        public float SettleSeconds { get; set; } = k_SettleSeconds;
+
         bool m_HasReference;
         Pose m_World;
         Pose m_Anchor;
         Pose m_SteadyAnchor;
         float m_SteadyFor;
 
-        public bool IsSettled => m_HasReference && m_SteadyFor >= k_SettleSeconds;
+        public bool IsSettled => m_HasReference && m_SteadyFor >= SettleSeconds;
         public bool IsReturning { get; private set; }
 
         // What's left, in the world: the turn around the vertical, in degrees, and the way.

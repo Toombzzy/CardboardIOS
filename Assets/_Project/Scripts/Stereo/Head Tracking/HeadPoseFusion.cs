@@ -114,6 +114,9 @@ namespace CardboardXR.Stereo
         Vector3 m_SpotInRoom;
         bool m_RoomAnchorTracked;
         bool m_WasReturning;
+        // When AR last found its place again after losing it, and how long after that going back by the scanned room is quicker, in seconds.
+        float m_FoundAt = float.NegativeInfinity;
+        const float k_JustFoundSeconds = 15f;
         bool m_RoomIsRight;
         float m_LastReturnTime;
         float m_HeightWithoutFloor;
@@ -587,6 +590,7 @@ namespace CardboardXR.Stereo
             if (m_HasFloor)
                 m_Return.AcceptHeight(SessionToWorld);
             var trusted = m_RoomAnchorTracked && m_Tracking && m_Yaw.IsInitialized && m_ConsecutiveRejections == 0 && !m_Hold.IsSliding;
+            m_Return.SettleSeconds = m_IsRoomScan && now - m_FoundAt < k_JustFoundSeconds ? RoomReturn.k_QuickSettleSeconds : RoomReturn.k_SettleSeconds;
             m_Return.Update(SessionToWorld, m_RoomAnchor, EyesInSession, trusted, seconds);
             if (m_RoomIsRight)
                 m_Return.Accept(SessionToWorld);
@@ -648,6 +652,7 @@ namespace CardboardXR.Stereo
             {
                 Reanchor(sample, keepBias: true);
                 m_Tracking = true;
+                m_FoundAt = Time.unscaledTime;
                 Debug.Log("[Pose] ARCore tracking");
                 return;
             }

@@ -69,7 +69,6 @@ namespace CardboardXR.Demos
         // How AR is doing, and what has moved lately, under the Room settings.
         TMP_Text m_TrackingNow;
         TMP_Text m_TrackingLately;
-        TMP_Text m_ScreensLately;
         TMP_Text m_SavedRoom;
         float m_NextRoomCheck;
         const float k_RoomCheckSeconds = 0.5f;
@@ -227,8 +226,7 @@ namespace CardboardXR.Demos
                 var y = size.y / 2f - k_RowHeight / 2f - settings.Count * k_RowHeight;
                 m_TrackingNow = BuildCheck(group, "Now", "", y);
                 m_TrackingLately = BuildCheck(group, "Last 5 minutes", "", y - k_RowHeight);
-                m_ScreensLately = BuildCheck(group, "Screens", "", y - 2f * k_RowHeight);
-                m_SavedRoom = BuildCheck(group, "Saved room", "", y - 3f * k_RowHeight);
+                m_SavedRoom = BuildCheck(group, "Saved room", "", y - 2f * k_RowHeight);
                 ShowStability();
             }
             if (page == VisionPage.Controllers)
@@ -253,7 +251,6 @@ namespace CardboardXR.Demos
             m_NextRoomCheck = Time.unscaledTime + k_RoomCheckSeconds;
             m_TrackingNow.text = Stability.Now;
             m_TrackingLately.text = Stability.Tracking;
-            m_ScreensLately.text = Stability.Screens;
             var core = CoreServices.Instance;
             m_SavedRoom.text = core != null && core.Room != null ? core.Room.Summary : "None";
         }

@@ -1,9 +1,10 @@
 // Runs Apple's hand pose model (the Vision framework) on ARKit's camera images, for HandVision.cs.
-// It takes the image straight from the AR session, so nothing is converted or copied, and works on its
+// It takes the image straight from the AR session, so nothing is converted or copied, except in the dark, where it's brightened first. It works on its
 // own thread, so the frame never waits. Only the newest image waits its turn: with one being looked at,
 // a newer one replaces any still waiting, so the answers are never about an old image.
 
 #import <ARKit/ARKit.h>
+#import <CoreImage/CoreImage.h>
 #import <Foundation/Foundation.h>
 #import <Vision/Vision.h>
 #include <math.h>
@@ -37,6 +38,7 @@ static bool s_Busy;
 static CVPixelBufferRef s_Waiting;
 static int64_t s_WaitingNs;
 static int s_WaitingOrientation;
+static float s_WaitingStops;
 static int64_t s_LastNs;
 static int s_Failures;
 
@@ -75,7 +77,7 @@ static NSArray<VNHumanHandPoseObservationJointName>* JointNames()
 }
 
 // Whether the model answered, on its thread. The image is let go of by the caller.
-static bool Look(CVPixelBufferRef image, int orientation, CardboardXRSighting* sighting)
+static bool Look(CVPixelBufferRef image, int orientation, float stops, CardboardXRSighting* sighting)
 {
     static VNDetectHumanHandPoseRequest* request;
     if (request == nil)
@@ -84,8 +86,18 @@ static bool Look(CVPixelBufferRef image, int orientation, CardboardXRSighting* s
         request.maximumHandCount = kHands;
     }
     CFTimeInterval start = [NSProcessInfo processInfo].systemUptime;
-    VNImageRequestHandler* handler = [[VNImageRequestHandler alloc] initWithCVPixelBuffer:image
-        orientation:(CGImagePropertyOrientation)orientation options:@{}];
+    VNImageRequestHandler* handler = nil;
+    if (stops > 0.0f)
+    {
+        CIImage* brighter = [[CIImage imageWithCVPixelBuffer:image] imageByApplyingFilter:@"CIExposureAdjust"
+            withInputParameters:@{ @"inputEV" : @(stops) }];
+        if (brighter != nil)
+            handler = [[VNImageRequestHandler alloc] initWithCIImage:brighter
+                orientation:(CGImagePropertyOrientation)orientation options:@{}];
+    }
+    if (handler == nil)
+        handler = [[VNImageRequestHandler alloc] initWithCVPixelBuffer:image
+            orientation:(CGImagePropertyOrientation)orientation options:@{}];
     NSError* error = nil;
     if (![handler performRequests:@[request] error:&error])
     {
@@ -126,6 +138,7 @@ static void Work()
         CVPixelBufferRef image = s_Waiting;
         int64_t timeNs = s_WaitingNs;
         int orientation = s_WaitingOrientation;
+        float stops = s_WaitingStops;
         s_Waiting = NULL;
         if (image == NULL)
             s_Busy = false;
@@ -139,7 +152,7 @@ static void Work()
         bool answered;
         @autoreleasepool
         {
-            answered = Look(image, orientation, &sighting);
+            answered = Look(image, orientation, stops, &sighting);
         }
         CVPixelBufferRelease(image);
         if (!answered)
@@ -152,7 +165,7 @@ static void Work()
 }
 
 // Has the model look at the AR session's newest image, if it hasn't yet. Returns whether there was one.
-extern "C" int CardboardXR_HandVisionLook(void* nativeSession, int orientation)
+extern "C" int CardboardXR_HandVisionLook(void* nativeSession, int orientation, float stops)
 {
     if (nativeSession == NULL)
         return 0;
@@ -173,6 +186,7 @@ extern "C" int CardboardXR_HandVisionLook(void* nativeSession, int orientation)
         s_Waiting = image;
         s_WaitingNs = timeNs;
         s_WaitingOrientation = orientation;
+        s_WaitingStops = stops;
         bool start = !s_Busy;
         s_Busy = true;
         os_unfair_lock_unlock(&s_Lock);

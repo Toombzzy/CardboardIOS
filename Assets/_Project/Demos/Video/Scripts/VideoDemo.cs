@@ -89,6 +89,7 @@ namespace CardboardXR.Demos.Video
             {
                 m_PlaysOn = m_Player.isPlaying;
                 m_Player.Pause();
+                OnePlayer.Rest(this);
             }
             else if (m_PlaysOn && m_Current >= 0 && m_Player.isPrepared)
             {
@@ -116,8 +117,19 @@ namespace CardboardXR.Demos.Video
             ShowLibrary();
         }
 
+        System.Action m_StopForOther;
+
+        // For the rule that one plays at a time (OnePlayer).
+        void StopForOther()
+        {
+            m_PlaysOn = false;
+            if (m_Player.isPlaying)
+                m_Player.Pause();
+        }
+
         public override void OnDemoExit(CoreServices core)
         {
+            OnePlayer.Leave(this);
             if (m_Download != null)
                 StopCoroutine(m_Download);
             m_Player.prepareCompleted -= OnPrepared;
@@ -143,6 +155,7 @@ namespace CardboardXR.Demos.Video
         {
             if (m_Core == null)
                 return;
+            OnePlayer.Report(this, m_Player.isPlaying, m_StopForOther ??= StopForOther, Time.unscaledTime);
             if (Time.unscaledTime >= m_NextLabels)
             {
                 m_NextLabels = Time.unscaledTime + k_LabelSeconds;

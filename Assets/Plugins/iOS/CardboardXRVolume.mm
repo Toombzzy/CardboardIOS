@@ -34,6 +34,19 @@ static void Move()
     [slider sendActionsForControlEvents:UIControlEventTouchUpInside];
 }
 
+// Unity's own kind of sound goes silent with the phone's silent switch. This kind doesn't, and mixes with the web players' instead of stopping them.
+extern "C" void CardboardXR_PlayAloud()
+{
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    // A voice search has the microphone, and puts things back itself.
+    if ([session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
+        return;
+    NSError* error = nil;
+    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] ||
+        ![session setActive:YES error:&error])
+        NSLog(@"[Sound] The phone won't play aloud: %@", error);
+}
+
 extern "C" float CardboardXR_Volume()
 {
     return AVAudioSession.sharedInstance.outputVolume;

@@ -1,7 +1,7 @@
-// Crunchyroll's own site for the Crunchyroll window (CrunchyrollDemo.cs). While the user browses, the web view sits unseen under
+// The sites that show in a window as they are: Crunchyroll, Netflix and Spotify (SiteDemo.cs), each in a page of its own. While the user browses, the web view sits unseen under
 // Unity's view, and Unity shows pictures of it on the window, as it does YouTube's site. An episode is protected, so it's never
 // copied: the web view itself then lies over Unity's view, shown once per eye and bent as the lens needs to look flat on the window.
-// For signing in it takes the whole screen instead, to use by touch; what's typed there goes to Crunchyroll and nowhere else.
+// For signing in it takes the whole screen instead, to use by touch; what's typed there goes to the site and nowhere else.
 // Everything runs on the main thread, as Unity's scripts do.
 
 #import <UIKit/UIKit.h>
@@ -9,10 +9,10 @@
 
 extern "C" UIViewController* UnityGetGLViewController();
 
-// The page's view, in points, as in CrunchyrollNative.cs.
+// The page's view, in points, as in SitePage.cs.
 static const CGFloat k_PageWidth = 1136;
 static const CGFloat k_PageHeight = 600;
-// Its picture while the user browses, in pixels, as in CrunchyrollNative.cs, and the time between pictures, in seconds: for a
+// Its picture while the user browses, in pixels, as in SitePage.cs, and the time between pictures, in seconds: for a
 // while after something happens there, and otherwise.
 static const int k_PictureWidth = 1424;
 static const int k_PictureHeight = 752;
@@ -86,10 +86,8 @@ static NSMutableData* CrunchyrollPixels(CGImageRef image)
     return pixels;
 }
 
-static NSString* s_CrunchyrollNote = nil;
-static NSString* s_CrunchyrollProblem = nil;
-static BOOL s_CrunchyrollTyping = NO;
-static float s_CrunchyrollStatus[3] = { 0, 0, 0 };
+// As in SitePage.cs.
+static const int k_Sites = 3;
 
 // Shows what's in it twice: as it is, and moved by instanceTransform.
 @interface CardboardXRTwiceView : UIView
@@ -101,6 +99,11 @@ static float s_CrunchyrollStatus[3] = { 0, 0, 0 };
 
 @interface CardboardXRCrunchyroll : UIViewController <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, readonly) BOOL byTouch;
+@property(nonatomic, copy) NSString* note;
+@property(nonatomic, copy) NSString* problem;
+@property(nonatomic, copy) NSString* track;
+@property(nonatomic) BOOL typing;
+- (const float*)status;
 @end
 
 @interface CardboardXRCrunchyrollRelay : NSObject <WKScriptMessageHandler>
@@ -114,7 +117,7 @@ static float s_CrunchyrollStatus[3] = { 0, 0, 0 };
 }
 @end
 
-static CardboardXRCrunchyroll* s_Crunchyroll = nil;
+static CardboardXRCrunchyroll* s_Pages[k_Sites] = {};
 
 @implementation CardboardXRCrunchyroll
 {
@@ -136,7 +139,11 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
     BOOL _asleep;
     NSTimeInterval _pictureAt;
     NSTimeInterval _busyUntil;
+    // Whether its video plays, how far it is and how long, in seconds.
+    float _status[3];
 }
+
+- (const float*)status { return _status; }
 
 - (void)prepare:(NSString*)script
 {
@@ -180,7 +187,7 @@ static CardboardXRCrunchyroll* s_Crunchyroll = nil;
     [unity addSubview:_stage];
     [self putBack];
     if (MeshClass() == nil)
-        s_CrunchyrollNote = @"This iOS can't bend the page: episodes are pinned by the window's corners";
+        _note = @"This iOS can't bend the page: episodes are pinned by the window's corners";
 }
 
 // The web view in its place: over Unity's view for an episode, and unseen under it otherwise, where it costs the phone nothing to show.
@@ -546,15 +553,18 @@ static id MeshFrom(const CardboardXRSheet& sheet, CGSize screen, CGSize size)
     NSArray* status = message.body[@"status"];
     if ([status isKindOfClass:[NSArray class]] && status.count == 3)
         for (int i = 0; i < 3; i++)
-            s_CrunchyrollStatus[i] = [status[i] isKindOfClass:[NSNumber class]] ? [status[i] floatValue] : 0;
+            _status[i] = [status[i] isKindOfClass:[NSNumber class]] ? [status[i] floatValue] : 0;
     NSString* note = message.body[@"note"];
     if ([note isKindOfClass:[NSString class]])
-        s_CrunchyrollNote = note;
+        _note = note;
     // Something new came into view, such as a picture that has loaded.
     if (message.body[@"changed"] != nil)
         _busyUntil = MAX(_busyUntil, NSProcessInfo.processInfo.systemUptime + 0.5);
+    NSString* track = message.body[@"track"];
+    if ([track isKindOfClass:[NSString class]])
+        _track = [track copy];
     if (message.body[@"typing"] != nil)
-        s_CrunchyrollTyping = YES;
+        _typing = YES;
 }
 
 - (WKWebView*)webView:(WKWebView*)webView createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
@@ -564,7 +574,7 @@ static id MeshFrom(const CardboardXRSheet& sheet, CGSize screen, CGSize size)
     return nil;
 }
 
-// Allowed, but in this page: WebKit's own value for not handing a link to an installed app that claims it, as Crunchyroll's does.
+// Allowed, but in this page: WebKit's own value for not handing a link to an installed app that claims it, as these sites' do.
 static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)(WKNavigationActionPolicyAllow + 2);
 
 // Pages only: not the App Store or another app.
@@ -578,7 +588,7 @@ static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)
 
 - (void)webView:(WKWebView*)webView didCommitNavigation:(WKNavigation*)navigation
 {
-    memset(s_CrunchyrollStatus, 0, sizeof(s_CrunchyrollStatus));
+    memset(_status, 0, sizeof(_status));
     [self busy];
 }
 
@@ -587,12 +597,12 @@ static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)
 - (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error
 {
     if (error.code != NSURLErrorCancelled && [error.domain isEqualToString:NSURLErrorDomain])
-        s_CrunchyrollProblem = @"Crunchyroll didn't open. Check your connection, then press Back or Search.";
+        _problem = @"The site didn't open. Check your connection, then press Back or Search.";
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView
 {
-    s_CrunchyrollProblem = @"The phone ran short of memory and closed the page. It's opening again.";
+    _problem = @"The phone ran short of memory and closed the page. It's opening again.";
     [_web reload];
 }
 
@@ -684,67 +694,88 @@ static const WKNavigationActionPolicy k_AllowInPage = (WKNavigationActionPolicy)
 
 @end
 
-// ---------- for CrunchyrollNative.cs ----------
+// ---------- for SitePage.cs ----------
 
-static NSString* CrunchyrollText(const char* text)
+static CardboardXRCrunchyroll* Page(int site) { return site >= 0 && site < k_Sites ? s_Pages[site] : nil; }
+
+static NSString* SiteText(const char* text)
 {
     NSString* string = text == nullptr ? nil : [NSString stringWithUTF8String:text];
     return string == nil ? @"" : string;
 }
 
 // Unity frees what it's given with free().
-static char* CrunchyrollTake(NSString* __strong* text)
-{
-    char* taken = strdup(*text == nil ? "" : (*text).UTF8String);
-    *text = nil;
-    return taken;
-}
+static char* SiteTake(NSString* text) { return strdup(text == nil ? "" : text.UTF8String); }
 
-extern "C" void CardboardXR_CrunchyrollPrepare(const char* script)
+extern "C" void CardboardXR_WebSitePrepare(int site, const char* script)
 {
-    if (s_Crunchyroll != nil)
+    if (site < 0 || site >= k_Sites || s_Pages[site] != nil)
         return;
-    s_CrunchyrollNote = s_CrunchyrollProblem = nil;
-    s_CrunchyrollTyping = NO;
-    memset(s_CrunchyrollStatus, 0, sizeof(s_CrunchyrollStatus));
-    s_Crunchyroll = [[CardboardXRCrunchyroll alloc] init];
-    [s_Crunchyroll prepare:CrunchyrollText(script)];
+    s_Pages[site] = [[CardboardXRCrunchyroll alloc] init];
+    [s_Pages[site] prepare:SiteText(script)];
 }
 
-extern "C" void CardboardXR_CrunchyrollShutdown()
+extern "C" void CardboardXR_WebSiteShutdown(int site)
 {
-    [s_Crunchyroll shutdown];
-    s_Crunchyroll = nil;
+    if (Page(site) == nil)
+        return;
+    [Page(site) shutdown];
+    s_Pages[site] = nil;
 }
 
-extern "C" void CardboardXR_CrunchyrollSleep(int on) { [s_Crunchyroll sleep:on != 0]; }
+extern "C" void CardboardXR_WebSiteSleep(int site, int on) { [Page(site) sleep:on != 0]; }
 
-extern "C" void CardboardXR_CrunchyrollPlace(const float* maps, int eyes, const float* shape, int corners, float dotX, float dotY)
+extern "C" void CardboardXR_WebSitePlace(int site, const float* maps, int eyes, const float* shape, int corners, float dotX, float dotY)
 {
-    [s_Crunchyroll place:maps eyes:eyes shape:shape corners:corners dot:CGPointMake(dotX, dotY)];
+    [Page(site) place:maps eyes:eyes shape:shape corners:corners dot:CGPointMake(dotX, dotY)];
 }
 
-extern "C" int CardboardXR_CrunchyrollCanBend() { return MeshClass() != nil ? 1 : 0; }
-extern "C" void CardboardXR_CrunchyrollBend(const float* points, const int* rows, float dotX, float dotY)
+extern "C" int CardboardXR_WebSiteCanBend() { return MeshClass() != nil ? 1 : 0; }
+extern "C" void CardboardXR_WebSiteBend(int site, const float* points, const int* rows, float dotX, float dotY)
 {
-    [s_Crunchyroll bend:points rows:rows dot:CGPointMake(dotX, dotY)];
+    [Page(site) bend:points rows:rows dot:CGPointMake(dotX, dotY)];
 }
-extern "C" void CardboardXR_CrunchyrollOver(int on) { [s_Crunchyroll setOver:on != 0]; }
-extern "C" int CardboardXR_CrunchyrollPicture(void* into, int capacity) { return [s_Crunchyroll copyPicture:into capacity:capacity] ? 1 : 0; }
+extern "C" void CardboardXR_WebSiteOver(int site, int on) { [Page(site) setOver:on != 0]; }
+extern "C" int CardboardXR_WebSitePicture(int site, void* into, int capacity) { return [Page(site) copyPicture:into capacity:capacity] ? 1 : 0; }
 
-extern "C" void CardboardXR_CrunchyrollDo(const char* what, float a, float b) { [s_Crunchyroll act:CrunchyrollText(what) a:a b:b]; }
-extern "C" void CardboardXR_CrunchyrollOpen(const char* address) { [s_Crunchyroll open:CrunchyrollText(address)]; }
-extern "C" void CardboardXR_CrunchyrollBack() { [s_Crunchyroll back]; }
-extern "C" void CardboardXR_CrunchyrollTouch() { [s_Crunchyroll startTouch]; }
-extern "C" int CardboardXR_CrunchyrollByTouch() { return s_Crunchyroll.byTouch ? 1 : 0; }
-extern "C" void CardboardXR_CrunchyrollStatus(float* into) { memcpy(into, s_CrunchyrollStatus, sizeof(s_CrunchyrollStatus)); }
-
-extern "C" int CardboardXR_CrunchyrollTakeTyping()
+extern "C" void CardboardXR_WebSiteDo(int site, const char* what, float a, float b) { [Page(site) act:SiteText(what) a:a b:b]; }
+extern "C" void CardboardXR_WebSiteOpen(int site, const char* address) { [Page(site) open:SiteText(address)]; }
+extern "C" void CardboardXR_WebSiteBack(int site) { [Page(site) back]; }
+extern "C" void CardboardXR_WebSiteTouch(int site) { [Page(site) startTouch]; }
+extern "C" int CardboardXR_WebSiteByTouch(int site) { return Page(site).byTouch ? 1 : 0; }
+extern "C" void CardboardXR_WebSiteStatus(int site, float* into)
 {
-    BOOL typing = s_CrunchyrollTyping;
-    s_CrunchyrollTyping = NO;
+    CardboardXRCrunchyroll* page = Page(site);
+    if (page == nil)
+        memset(into, 0, 3 * sizeof(float));
+    else
+        memcpy(into, [page status], 3 * sizeof(float));
+}
+
+extern "C" int CardboardXR_WebSiteTakeTyping(int site)
+{
+    BOOL typing = Page(site).typing;
+    Page(site).typing = NO;
     return typing ? 1 : 0;
 }
 
-extern "C" char* CardboardXR_CrunchyrollTakeNote() { return CrunchyrollTake(&s_CrunchyrollNote); }
-extern "C" char* CardboardXR_CrunchyrollTakeProblem() { return CrunchyrollTake(&s_CrunchyrollProblem); }
+extern "C" char* CardboardXR_WebSiteTakeNote(int site)
+{
+    char* taken = SiteTake(Page(site).note);
+    Page(site).note = nil;
+    return taken;
+}
+
+extern "C" char* CardboardXR_WebSiteTakeProblem(int site)
+{
+    char* taken = SiteTake(Page(site).problem);
+    Page(site).problem = nil;
+    return taken;
+}
+
+extern "C" char* CardboardXR_WebSiteTakeTrack(int site)
+{
+    char* taken = SiteTake(Page(site).track);
+    Page(site).track = nil;
+    return taken;
+}

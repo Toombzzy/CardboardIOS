@@ -23,8 +23,14 @@ namespace CardboardXR.Hands
         // How long the model took over the last image taken, in milliseconds.
         public float Milliseconds { get; private set; }
 
-        // Has the model look at the newest camera image, lying this way up (HandSighting.Orientation).
-        public void Look(int orientation)
+        // How many stops brighter to make the image for the model, from how many times ImageSampler had to brighten it, which is in
+        // the picture's own numbers and not in light. 0 where it's light enough: it costs a little.
+        public static float Stops(float brightened) => brightened < k_Dim ? 0f : Mathf.Min(k_MostStops, 2.2f * Mathf.Log(brightened, 2f));
+        const float k_Dim = 2f;
+        const float k_MostStops = 6f;
+
+        // Has the model look at the newest camera image, lying this way up (HandSighting.Orientation), so many stops brighter.
+        public void Look(int orientation, float stops = 0f)
         {
             if (!Supported)
                 return;
@@ -34,7 +40,7 @@ namespace CardboardXR.Hands
             {
                 if (!session.running)
                     continue;
-                Look(session.nativePtr, orientation);
+                Look(session.nativePtr, orientation, stops);
                 return;
             }
         }
@@ -65,19 +71,19 @@ namespace CardboardXR.Hands
         public static bool Supported => true;
         public static int Failures => CardboardXR_HandVisionFailures();
 
-        static void Look(IntPtr session, int orientation) => CardboardXR_HandVisionLook(session, orientation);
+        static void Look(IntPtr session, int orientation, float stops) => CardboardXR_HandVisionLook(session, orientation, stops);
 
         static int Take(ref long next, out long timeNs, out float milliseconds, float[] joints) =>
             CardboardXR_HandVisionTake(ref next, out timeNs, out milliseconds, joints);
 
-        [DllImport("__Internal")] static extern int CardboardXR_HandVisionLook(IntPtr session, int orientation);
+        [DllImport("__Internal")] static extern int CardboardXR_HandVisionLook(IntPtr session, int orientation, float stops);
         [DllImport("__Internal")] static extern int CardboardXR_HandVisionTake(ref long next, out long timeNs, out float milliseconds, [Out] float[] joints);
         [DllImport("__Internal")] static extern int CardboardXR_HandVisionFailures();
 #else
         public static bool Supported => false;
         public static int Failures => 0;
 
-        static void Look(IntPtr session, int orientation) { }
+        static void Look(IntPtr session, int orientation, float stops) { }
 
         static int Take(ref long next, out long timeNs, out float milliseconds, float[] joints)
         {

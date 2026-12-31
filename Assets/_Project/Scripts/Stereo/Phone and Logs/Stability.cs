@@ -51,7 +51,5 @@ namespace CardboardXR.Stereo
         }
 
         public static string Tracking => s_Record.Tracking(Time.unscaledTime);
-
-        public static string Screens => s_Record.Screens(Time.unscaledTime);
     }
 }

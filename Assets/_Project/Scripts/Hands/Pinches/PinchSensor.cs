@@ -95,6 +95,8 @@ namespace CardboardXR.Hands
         readonly HandGrace m_Grace = new();
         HandRegion? m_Region;
         float m_NextSearch;
+        // How many times the last image was brightened for the models.
+        float m_Brightened = 1f;
 
         // Statistics for the status line.
         int m_Reads, m_Frames, m_Detections, m_Landmarks, m_Losses, m_Misses, m_Pinches;
@@ -301,7 +303,7 @@ namespace CardboardXR.Hands
             {
                 stopwatch.Restart();
                 var letterbox = Letterbox.Fit(m_Width, m_Height, PalmDecoder.InputSize);
-                ImageSampler.SampleLetterbox(m_Image, m_Width, m_Height, letterbox, m_DetectorPixels);
+                m_Brightened = ImageSampler.SampleLetterbox(m_Image, m_Width, m_Height, letterbox, m_DetectorPixels);
                 m_DetectorInput.Upload(m_DetectorPixels);
                 m_DetectorWorker.Schedule(m_DetectorInput);
                 using (var scores = await (m_DetectorWorker.PeekOutput(m_ScoresIndex) as Tensor<float>).ReadbackAndCloneAsync())
@@ -322,7 +324,7 @@ namespace CardboardXR.Hands
 
             stopwatch.Restart();
             var region = m_Region.Value;
-            ImageSampler.SampleRegion(m_Image, m_Width, m_Height, region, k_LandmarkerSize, m_LandmarkerPixels);
+            m_Brightened = ImageSampler.SampleRegion(m_Image, m_Width, m_Height, region, k_LandmarkerSize, m_LandmarkerPixels, m_Brightened > ImageSampler.k_Grainy);
             m_LandmarkerInput.Upload(m_LandmarkerPixels);
             m_LandmarkerWorker.Schedule(m_LandmarkerInput);
             using (var landmarks = await (m_LandmarkerWorker.PeekOutput(m_LandmarksIndex) as Tensor<float>).ReadbackAndCloneAsync())

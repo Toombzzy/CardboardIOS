@@ -263,8 +263,8 @@ namespace CardboardXR.Stereo
             "Images a second to look for pinches in, with 6DoF off. Lower keeps the phone cooler", new[] { 15f, 30f }, 30f,
             v => Number(v, "0") + "/s");
 
-        public static readonly VisionSetting FlatVideo = Toggle(VisionPage.Speed, "flatVideo", "Flat Crunchyroll video",
-            "Keeps episodes flat on their window. Turn off if an episode stays black or stutters", true);
+        public static readonly VisionSetting FlatVideo = Toggle(VisionPage.Speed, "flatVideo", "Flat site video",
+            "Keeps Crunchyroll and Netflix videos flat on their window. Turn off if one stays black or stutters", true);
 
         // Controls, with a row below them showing whether the hand and its pinches are seen (VisionPanel).
         public static readonly VisionSetting PinchSensitivity = Choice(VisionPage.Controls, "pinchSensitivity", "Pinch sensitivity",
@@ -298,6 +298,9 @@ namespace CardboardXR.Stereo
 
         public static readonly VisionSetting RoomInLobby = Toggle(VisionPage.Room, "roomInLobby", "My room as lobby",
             "Once your scanned room is recognized, the lobby is your own room, with passthrough off", true);
+
+        public static readonly VisionSetting NightLight = Toggle(VisionPage.Room, "nightLight", "Night light",
+            "With 6DoF on, the phone's own light comes on in a dark room, so your hands and the room are seen", false);
 
         // Controllers, with what's connected below them (VisionPanel).
         public static readonly VisionSetting UseController = Toggle(VisionPage.Controllers, "useController", "Use controller",

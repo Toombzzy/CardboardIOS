@@ -13,11 +13,16 @@ namespace CardboardXR.Stereo
             set => CardboardXR_SetVolume(value);
         }
 
+        // Has Unity's sound heard with the phone's silent switch on too, as videos are, and along with them.
+        public static void PlayAloud() => CardboardXR_PlayAloud();
+
+        [DllImport("__Internal")] static extern void CardboardXR_PlayAloud();
         [DllImport("__Internal")] static extern float CardboardXR_Volume();
         [DllImport("__Internal")] static extern void CardboardXR_SetVolume(float level);
 #else
         public static bool Supported => false;
         public static float Level { get; set; } = 0.5f;
+        public static void PlayAloud() { }
 #endif
     }
 }

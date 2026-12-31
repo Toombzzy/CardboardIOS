@@ -122,6 +122,9 @@ namespace CardboardXR.Stereo
             var subsystem = m_Session.subsystem;
             var state = subsystem?.trackingState ?? TrackingState.None;
             var reason = subsystem?.notTrackingReason ?? NotTrackingReason.None;
+            // ARKit never says it's the light: only that it sees too little.
+            if (reason == NotTrackingReason.InsufficientFeatures && DarkRoom.IsDark)
+                reason = NotTrackingReason.InsufficientLight;
             Stability.IsTracking = state == TrackingState.Tracking;
             Stability.Reason = reason;
             if (state != m_TrackingState || reason != m_Reason)

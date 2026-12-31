@@ -22,6 +22,8 @@ namespace CardboardXR.UI
             ["play_arrow"] = 0xe037,
             ["pause"] = 0xe034,
             ["skip_next"] = 0xe044,
+            ["skip_previous"] = 0xe045,
+            ["music_note"] = 0xe405,
             ["movie"] = 0xe02c,
             ["cloud_download"] = 0xe2c0,
             ["undo"] = 0xe166,

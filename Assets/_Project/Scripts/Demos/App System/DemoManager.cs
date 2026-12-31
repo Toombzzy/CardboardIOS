@@ -257,6 +257,8 @@ namespace CardboardXR.Demos
                 Debug.Log($"[Demos] Starting the lobby in {state}");
                 m_Core.Apply(state);
             }
+            if (m_Core.Settings != null && m_Core.Settings.Panel != null)
+                m_Core.Settings.Panel.gameObject.AddComponent<MusicLine>();
             Do(OpenLobby);
             var index = LaunchOptions.GetInt("demo", -1);
             if (m_Catalog.TryGet(index, out var entry))
@@ -333,6 +335,9 @@ namespace CardboardXR.Demos
         // A new picture of an app's window, for whoever asks to drop, or null if there's nothing to see of it now.
         public WindowPicture TakePicture(DemoCatalog.Entry entry) =>
             Find(entry) is { Asleep: false } app && CanPicture(app) ? WindowPicture.Take(WindowOf(app)) : null;
+
+        // Whether it's stopped for one that stops all the others, rather than resting.
+        public bool IsHeld(Demo demo) => Find(demo) is { Held: true };
 
         public bool IsAsleep(Demo demo) => Find(demo) is { Asleep: true } or { Held: true };
 

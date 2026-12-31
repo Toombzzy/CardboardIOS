@@ -565,7 +565,7 @@ namespace CardboardXR.Hands
             }
             if (now >= m_NextLook)
             {
-                m_Vision.Look(HandSighting.Orientation(m_ImageXOnScreen, m_ImageYOnScreen));
+                m_Vision.Look(HandSighting.Orientation(m_ImageXOnScreen, m_ImageYOnScreen), HandVision.Stops(m_Brightened));
                 var following = m_Grace.Following || IsSighted;
                 m_NextLook = now + (!following ? k_VisionSearchInterval : Mathf.Max(m_TrackInterval, m_Hot ? k_HotVisionInterval : 0f));
             }
@@ -1087,7 +1087,7 @@ namespace CardboardXR.Hands
             var rest = IsSighted && !m_Missed && PinchRatio > k_NearPinch && (m_Hot || !m_CoreMl.IsReady) ? k_SightedTrackInterval : 0f;
             m_NextTrack = Time.unscaledTime + Mathf.Max(m_TrackInterval, rest);
             stopwatch.Restart();
-            m_Brightened = ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels);
+            m_Brightened = ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels, m_Brightened > ImageSampler.k_Grainy);
             m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
             stopwatch.Restart();
             float presence, handedness;

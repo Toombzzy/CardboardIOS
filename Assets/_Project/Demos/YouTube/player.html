@@ -935,6 +935,8 @@ window.nativeButton = name => {
   if (name.startsWith("Volume")) { setWheel(name); return; }
   if (name.startsWith("Say:")) { show(name.slice(4), 1600); return; }
   if (!current) return;
+  // Something else plays now (OnePlayer.cs).
+  if (name === "Hold") { if (playing) left?.pauseVideo?.(); return; }
   if (inWindow) { pressInWindow(name); return; }
   const ready = !!left?.playVideo, say = text => show(text, 700);
   if (name === "Press") pressFocus();

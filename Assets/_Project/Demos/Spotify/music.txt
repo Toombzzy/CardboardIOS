@@ -1,0 +1,49 @@
+// Added to Spotify's site after Crunchyroll's page.txt: says what plays, and presses the site's own buttons for the small player and the menu's
+// line (SpotifyDemo.cs). The buttons are found by the names Spotify gives them for its own tests, which stay the same in every language.
+(() => {
+"use strict";
+if (window !== top || !/(^|\.)spotify\.com$/.test(location.hostname) || window.crMusic) return;
+window.crMusic = true;
+const named = name => document.querySelector(`[data-testid="${name}"]`);
+const pressed = name => { const button = named(name); if (!button || button.disabled) return false; button.click(); return true; };
+// The player's sound isn't in the page, so it's noticed as it starts.
+let sound = null;
+const start = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function (...how) { if (!this.muted) sound = this; return start.apply(this, how); };
+const isPlaying = () => sound ? !sound.paused && !sound.ended : navigator.mediaSession?.playbackState === "playing";
+const seconds = name => (named(name)?.textContent.match(/\d+/g) ?? []).reduce((sum, part) => sum * 60 + +part, 0);
+const line = text => (text ?? "").replace(/\s+/g, " ").trim();
+// About as large as it shows: the largest would only take memory.
+function cover(list) {
+  const across = picture => parseInt(picture.sizes) || 0;
+  const best = [...(list ?? [])].sort((a, b) => Math.abs(across(a) - 300) - Math.abs(across(b) - 300))[0];
+  const address = best?.src ?? named("now-playing-widget")?.querySelector("img")?.src ?? "";
+  return address.startsWith("https://") ? address : "";
+}
+let last = "";
+function say() {
+  const about = navigator.mediaSession?.metadata;
+  const title = line(about?.title || named("context-item-info-title")?.textContent);
+  const track = [title, line(about?.artist || named("context-item-info-subtitles")?.textContent), title ? cover(about?.artwork) : "",
+    title && isPlaying() ? 1 : 0, seconds("playback-position"), seconds("playback-duration")].join("\n");
+  if (track === last) return;
+  last = track;
+  try { webkit.messageHandlers.cr.postMessage({ track }); } catch {}
+}
+setInterval(say, 500);
+// With the small player up nothing of the site is seen, so it isn't drawn either. Its buttons still work.
+const hush = document.createElement("style");
+hush.textContent = "html[data-cr-hush] body{visibility:hidden!important}html[data-cr-hush] *{animation:none!important;transition:none!important}";
+const own = {
+  music: () => {
+    if (pressed("control-button-playpause")) return;
+    if (sound) { if (sound.paused) start.call(sound).catch(() => {}); else sound.pause(); }
+  },
+  stop: () => { if (isPlaying()) own.music(); },
+  next: () => pressed("control-button-skip-forward"),
+  previous: () => pressed("control-button-skip-back"),
+  hush: on => { document.head.append(hush); document.documentElement.toggleAttribute("data-cr-hush", !!on); },
+};
+const site = window.crDo;
+window.crDo = (what, a, b) => { if (own[what]) { own[what](a); setTimeout(say, 60); } else site(what, a, b); };
+})();

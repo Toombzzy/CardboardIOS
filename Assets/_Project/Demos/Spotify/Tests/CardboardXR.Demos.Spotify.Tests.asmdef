@@ -1,0 +1,33 @@
+{
+    "name": "CardboardXR.Demos.Spotify.Tests",
+    "rootNamespace": "CardboardXR.Demos.Spotify.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "CardboardXR.Demos.Spotify",
+        "CardboardXR.Demos",
+        "CardboardXR.Demos.Crunchyroll",
+        "CardboardXR.Demos.Netflix",
+        "CardboardXR.Hands",
+        "CardboardXR.Interaction",
+        "CardboardXR.Stereo",
+        "CardboardXR.UI",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

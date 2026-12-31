@@ -19,6 +19,7 @@ namespace CardboardXR.Stereo
         public const float k_Fits = 0.55f;
         // This many comparisons in a row that don't fit, and it has to be looked for again.
         const int k_ToLose = 12;
+        public const int k_ToLoseInDoubt = 4;
 
         Pose m_Other;
         int m_Agreed;
@@ -35,6 +36,13 @@ namespace CardboardXR.Stereo
             Room = room;
             m_Agreed = m_Unfit = 0;
             LastOff = 0f;
+        }
+
+        // AR may have come back somewhere else: a few comparisons that don't fit are enough now.
+        public void Doubt()
+        {
+            m_Agreed = 0;
+            m_Unfit = Mathf.Max(m_Unfit, k_ToLose - k_ToLoseInDoubt);
         }
 
         // spot is where the user is, in the session: what matters is how far off things are there. True if it jumped.

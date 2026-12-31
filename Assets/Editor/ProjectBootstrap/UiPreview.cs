@@ -88,6 +88,29 @@ namespace ProjectBootstrap
                     Render(camera, Path.Combine(folder, "crunchyroll-search.png"), 0f, 0f, preview);
                     ((RectTransform)Get(crunchyroll, "m_Panel")).gameObject.SetActive(false);
                 }
+                var netflix = Demo("CardboardXR.Demos.Netflix.NetflixDemo, CardboardXR.Demos.Netflix");
+                if (netflix != null)
+                {
+                    Set(netflix, "m_Core", core);
+                    Call(netflix, "Build");
+                    MoveNew();
+                    Show(netflix, "m_Panel", M3Theme.k_PanelDistance, 0f);
+                    Render(camera, Path.Combine(folder, "netflix.png"), 0f, 0f, preview);
+                    ((RectTransform)Get(netflix, "m_Panel")).gameObject.SetActive(false);
+                }
+                var spotify = Demo("CardboardXR.Demos.Spotify.SpotifyDemo, CardboardXR.Demos.Spotify");
+                if (spotify != null)
+                {
+                    Set(spotify, "m_Core", core);
+                    Call(spotify, "Build");
+                    MoveNew();
+                    Show(spotify, "m_Panel", M3Theme.k_PanelDistance, 0f);
+                    ((TMP_Text)Get(spotify, "m_Title")).text = "A Song With Quite a Long Name";
+                    ((TMP_Text)Get(spotify, "m_Artist")).text = "Somebody, Somebody Else";
+                    Call(spotify, "ShowPlayer", true);
+                    Render(camera, Path.Combine(folder, "spotify-player.png"), 0f, 0f, preview);
+                    ((RectTransform)Get(spotify, "m_Panel")).gameObject.SetActive(false);
+                }
                 var maps = Demo("CardboardXR.Demos.Maps.MapsDemo, CardboardXR.Demos.Maps");
                 if (maps != null)
                 {
@@ -128,6 +151,12 @@ namespace ProjectBootstrap
             var above = (RectTransform)panel.Find("App Library");
             CardboardXR.Hands.SettingsSummoner.Place(panel, above, Vector3.zero, 0f);
             Render(camera, Path.Combine(folder, "settings-bar.png"), -12f, 0f, scene);
+            var music = panel.gameObject.AddComponent<MusicLine>();
+            NowPlaying.Set(music, "A Song With Quite a Long Name", "Somebody, Somebody Else", true, null, null, null);
+            Call(music, "Update");
+            Render(camera, Path.Combine(folder, "settings-bar-music.png"), -12f, 0f, scene);
+            NowPlaying.Clear(music);
+            Call(music, "Update");
             library.Show(true);
             for (var page = 0; page < library.PageCount; page++)
             {

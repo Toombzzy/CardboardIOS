@@ -1,4 +1,4 @@
-// Added to every frame of Crunchyroll's site (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
+// Added to every frame of Crunchyroll's, Netflix's and Spotify's sites (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
 // asks for, and says how the video is doing. It only presses, scrolls and plays, as a finger would: the video itself is the phone's
 // to show, and nothing here reads it. Text by name, since Unity only takes text files by a few extensions.
 (() => {
@@ -8,6 +8,14 @@ if (window.crDo) return;
 for (const [name, value] of [["platform", "MacIntel"], ["maxTouchPoints", 0]])
   try { Object.defineProperty(Navigator.prototype, name, { get: () => value, configurable: true }); } catch {}
 for (const at of [window, Window.prototype, Document.prototype, HTMLElement.prototype]) try { delete at.ontouchstart; } catch {}
+// What a Mac's browser plays through has another name on an iPhone, and only works with nothing to cast to. Crunchyroll finds it by itself.
+if (/(^|\.)(netflix|spotify)\.com$/.test(location.hostname) && !window.MediaSource && window.ManagedMediaSource) {
+  window.MediaSource = window.ManagedMediaSource;
+  for (const name of ["src", "srcObject"]) {
+    const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, name);
+    if (own?.set) Object.defineProperty(HTMLMediaElement.prototype, name, { ...own, set(value) { this.disableRemotePlayback = true; own.set.call(this, value); } });
+  }
+}
 const tell = message => { try { webkit.messageHandlers.cr.postMessage(message); } catch {} };
 const frames = () => [...document.querySelectorAll("iframe")];
 const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
@@ -69,13 +77,23 @@ function fill(on) {
   document.documentElement.style.overflow = "hidden";
   rest(e);
 }
+// Netflix's player stops with an error if its video is moved from outside, so it's asked to do it itself.
+function skipByNetflix(seconds) {
+  try {
+    const all = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+    const player = all.getVideoPlayerBySessionId(all.getAllPlayerSessionIds().find(id => id.startsWith("watch")) ?? all.getAllPlayerSessionIds()[0]);
+    player.seek(Math.max(0, player.getCurrentTime() + seconds * 1000));
+  } catch (error) { tell({ note: "Netflix's player wouldn't skip: " + error.message }); }
+}
 function act([what, a, b]) {
   if (what === "press") { press(a, b); return; }
   if (what === "scroll") { scroll(a); return; }
   if (what === "fill") { fill(a); return; }
   const v = video();
   if (!v) { for (const f of frames()) f.contentWindow?.postMessage({ crDo: [what, a, b] }, "*"); return; }
+  if (what === "stop") { if (!v.paused) v.pause(); return; }
   if (what === "play") { if (v.paused) v.play().catch(error => tell({ note: "It wouldn't play: " + error.message })); else v.pause(); }
+  if (what === "skip" && /(^|\.)netflix\.com$/.test(location.hostname)) { skipByNetflix(a); return; }
   if (what === "skip" && isFinite(v.duration)) v.currentTime = Math.min(v.duration - 1, Math.max(0, v.currentTime + a));
 }
 // Shares of the view, from the app; pixels from there on.

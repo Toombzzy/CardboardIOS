@@ -296,12 +296,30 @@ namespace CardboardXR.Stereo
                         : "Your saved room wasn't recognized, so tracking has started normally");
                 }
             }
+            WarnOfDark(sixDof);
             m_KnownFor = State == RoomState.Recognized && m_Fusion.IsArTracking ? m_KnownFor + Time.unscaledDeltaTime : 0f;
             if (m_Notice != null && M3Fade.IsShown(m_Notice) && Time.unscaledTime > m_NoticeUntil)
                 M3Fade.Hide(m_Notice);
             // The user was put somewhere else in the world.
             if (m_Notice != null && m_Notice.activeSelf && m_NoticeRecentered != m_Fusion.RecenteredFrame)
                 PutNotice();
+        }
+
+        // How long AR is lost in the dark before saying so, and before saying it again, in seconds.
+        const float k_DarkSeconds = 2f;
+        const float k_DarkAgainSeconds = 60f;
+        float m_DarkFor;
+        float m_NextDarkWarning;
+
+        void WarnOfDark(bool sixDof)
+        {
+            var lost = sixDof && !IsScanning && !Stability.IsTracking && Stability.Reason == NotTrackingReason.InsufficientLight;
+            m_DarkFor = lost ? m_DarkFor + Time.unscaledDeltaTime : 0f;
+            if (m_DarkFor < k_DarkSeconds || Time.unscaledTime < m_NextDarkWarning)
+                return;
+            m_NextDarkWarning = Time.unscaledTime + k_DarkAgainSeconds;
+            Say(VisionSettings.NightLight.On ? "It's too dark to keep your place. Look around slowly"
+                : "It's too dark to keep your place. Turn on a lamp, or Night light in Settings, Room");
         }
 
         void StartAfresh()

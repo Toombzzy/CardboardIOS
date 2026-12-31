@@ -224,13 +224,13 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **The settings menu** (*Settings* on the panel) has eight pages. *Lenses*: *Zoom* (the viewer's lens distance: lower it if everything looks zoomed in), lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Edges*: how
   far the camera's live picture reaches (*Live picture size*) and each eye sees outward, inward, up and down, an edge fade, *Fill in the room* (what the camera saw earlier around its
-  picture; off by default, so all you see is live, with the picture's own colors fading out around it), and *Full screen size*, 60 to 150%, for videos and windows full screen. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier or darker in a dim room; if lamps flicker, try 60% or 100%; needs iOS 16) the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
+  picture; off by default, so all you see is live, with the picture's own colors fading out around it), and *Full screen size*, 60 to 150%, for videos and windows full screen. *Picture*: brightness, contrast, color, warmth, *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier in a dim room, and in a dark one the app lifts the limit by itself; if lamps flicker, try 60% or 100%; needs iOS 16) the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
   3D depth, *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
   in with what the camera saw there before, or softly from around them if it never did), the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, crispness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
   live hand check that shows when your hand and pinches are seen, your hand's joints and bones drawn over it in 6DoF
   (*Show hand joints*), the hand reminder, *Photo gestures* and how long your hand is ignored as 6DoF starts (*Hand wait*, 0 to 6 s, none unless you raise it). *Controllers*: Bluetooth controllers, below. *Room*: holding the
-  view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), the wall warning, *Hide behind furniture*, and how steady
-  tracking and the screens have been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
+  view steady while your head is still (*Steady when still*; on iPhones in 6DoF the windows are locked to ARKit's own map of the room instead), the wall warning, *Hide behind furniture*, *Night light* (the phone's own light, which then comes on by itself in a dark room), and how steady
+  tracking has been, which `session.log` has in full on its `[Stability]` lines. Changes show at once and are saved on the phone; choosing
   another viewer resets the lens and view numbers. If a change makes the menu unreadable, take the
   phone out and use *Reset settings* in the screen's gear menu. The picture settings, apart from the
   screen's light, and the edge fade apply in the viewer view. YouTube's videos use the same settings,
@@ -251,7 +251,13 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   to press, and pinch and move your hand to scroll. An episode fills the window as it starts; *Site* goes back to its page.
   It's always the site for computers, by touch too, and links in it never open the Crunchyroll app. Its videos are
   protected, so for an episode the phone shows the page itself over the window instead of a copy, and your hand is behind it. It's bent to look
-  flat through the lenses by a part of iOS that Apple doesn't document; if an episode stays black, turn off *Flat Crunchyroll video* on the Speed page.
+  flat through the lenses by a part of iOS that Apple doesn't document; if an episode stays black, turn off *Flat site video* on the Speed page.
+- **Netflix** (iPhone only) is Netflix's own site in a window, the same way as Crunchyroll. Netflix itself only says its site plays on computers and iPads. Only one of
+  the two is open at a time, since each needs much of the phone's memory: opening one closes the other.
+- **Spotify** (iPhone only) is Spotify's own site, signed in once with *By touch*. As a song starts, the window turns into a small player with the cover, and the
+  site behind it isn't drawn; *Browse* goes back to it. The music goes on while you use other apps, and while it plays, the menu you open with your palm has
+  a second line with the song and *Previous*, *Pause* and *Next*. Closing its window stops it.
+- YouTube, Crunchyroll, Netflix, Spotify and your own videos play **one at a time**: starting one pauses the others, which stay paused. Games aren't part of it.
 - **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
   Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
   look down at the ground and pinch to go back to the map. Street View is flat pictures from one spot, so there's no depth in it, and leaning doesn't move you.

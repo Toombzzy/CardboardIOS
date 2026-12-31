@@ -152,6 +152,7 @@ namespace CardboardXR.Demos.YouTube
 
         public override void OnDemoExit(CoreServices core)
         {
+            OnePlayer.Leave(this);
             YouTubeNative.Shutdown();
             // Core's own state is DemoManager's to put back; this only undoes what it doesn't know of.
             if (Covers(m_State))
@@ -204,6 +205,7 @@ namespace CardboardXR.Demos.YouTube
             {
                 StopVoice();
                 m_PlaysOn.Sleep(m_State == State.InWindow && m_Status[0] > 0f);
+                OnePlayer.Rest(this);
             }
             YouTubeNative.Sleep(asleep);
             if (!asleep)
@@ -230,6 +232,7 @@ namespace CardboardXR.Demos.YouTube
                 UpdateMenu();
             if (m_State is State.Watching or State.InWindow)
                 NotePlaying();
+            ReportPlaying();
             if (m_State == State.InWindow)
                 UpdatePlayer();
             if (m_State != State.Watching)
@@ -242,6 +245,23 @@ namespace CardboardXR.Demos.YouTube
             SendWords();
             SendVolume();
             UpdateCamera();
+        }
+
+        Action m_StopForOther;
+
+        // For the rule that one plays at a time (OnePlayer).
+        void ReportPlaying()
+        {
+            var open = m_State is State.Watching or State.InWindow;
+            if (open)
+                YouTubeNative.Status(m_Status);
+            OnePlayer.Report(this, open && m_Status[0] > 0f, m_StopForOther ??= StopForOther, Time.unscaledTime);
+        }
+
+        void StopForOther()
+        {
+            m_PlaysOn.Cancel();
+            YouTubeNative.Button("Hold");
         }
 
         void NotePlaying()

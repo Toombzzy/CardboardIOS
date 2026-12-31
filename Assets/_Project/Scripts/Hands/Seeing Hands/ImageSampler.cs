@@ -20,6 +20,9 @@ namespace CardboardXR.Hands
         const float k_MaxGain = 12f;
         // How many samples across and down are averaged for a pixel, at most.
         const int k_MaxAverage = 3;
+        // Brightened more than this, a picture is so grainy that softening it helps: at 1.5% light the gap between the fingertips, which a pinch goes by, came out
+        // a third closer to what it is in the light.
+        public const float k_Grainy = 7f;
 
         // The whole image, fitted into the square detector input. It's shrunk to a third there, and averaging what's under each pixel
         // takes the noise out: at 15% light the palm finder found every test hand with this and brightening, and none without. Gives how
@@ -27,20 +30,22 @@ namespace CardboardXR.Hands
         public static float SampleLetterbox(NativeArray<byte> rgba, int width, int height, Letterbox letterbox, float[] output)
         {
             var step = 1f / letterbox.scale;
-            return Sample(rgba, width, height, letterbox.inputSize, Mathf.Clamp(Mathf.CeilToInt(step - 0.01f), 1, k_MaxAverage), (new Vector2(0.5f, 0.5f) - letterbox.offset) * step,
+            return Sample(rgba, width, height, letterbox.inputSize, Mathf.Clamp(Mathf.CeilToInt(step - 0.01f), 1, k_MaxAverage), 1f, (new Vector2(0.5f, 0.5f) - letterbox.offset) * step,
                 new Vector2(step, 0f), new Vector2(0f, step), output);
         }
 
-        // The region, upright, into a size x size input. Gives how many times it was brightened.
-        public static float SampleRegion(NativeArray<byte> rgba, int width, int height, HandRegion region, int size, float[] output)
+        // The region, upright, into a size x size input. Gives how many times it was brightened. soften: averages three of the image's pixels each way, against grain.
+        public static float SampleRegion(NativeArray<byte> rgba, int width, int height, HandRegion region, int size, float[] output, bool soften = false)
         {
             var first = region.CropToImage(new Vector2(0.5f / size, 0.5f / size));
             var stepX = region.CropToImage(new Vector2(1.5f / size, 0.5f / size)) - first;
             var stepY = region.CropToImage(new Vector2(0.5f / size, 1.5f / size)) - first;
-            return Sample(rgba, width, height, size, 1, first, stepX, stepY, output);
+            // From a pixel of the input to one of the image: the samples are a third of this apart.
+            var spread = soften ? k_MaxAverage * size / Mathf.Max(1f, region.size) : 1f;
+            return Sample(rgba, width, height, size, soften ? k_MaxAverage : 1, spread, first, stepX, stepY, output);
         }
 
-        static float Sample(NativeArray<byte> rgba, int width, int height, int size, int average, Vector2 first, Vector2 stepX, Vector2 stepY, float[] output)
+        static float Sample(NativeArray<byte> rgba, int width, int height, int size, int average, float spread, Vector2 first, Vector2 stepX, Vector2 stepY, float[] output)
         {
             var pixels = new NativeArray<float>(size * size * 3, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
             new Rows
@@ -50,6 +55,7 @@ namespace CardboardXR.Hands
                 Height = height,
                 Size = size,
                 Average = average,
+                Spread = spread,
                 First = first,
                 StepX = stepX,
                 StepY = stepY,
@@ -100,6 +106,7 @@ namespace CardboardXR.Hands
             public int Height;
             public int Size;
             public int Average;
+            public float Spread;
             public Vector2 First;
             public Vector2 StepX;
             public Vector2 StepY;
@@ -126,7 +133,7 @@ namespace CardboardXR.Hands
             }
 
             // How far from the pixel's middle one of its samples is, in pixels.
-            float Aside(int sample) => (sample + 0.5f) / Average - 0.5f;
+            float Aside(int sample) => ((sample + 0.5f) / Average - 0.5f) * Spread;
 
             // At a point in image pixels, where pixel centers are at +0.5.
             Vector3 Sample(Vector2 point)

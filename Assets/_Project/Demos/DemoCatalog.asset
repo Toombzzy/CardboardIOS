@@ -188,3 +188,31 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+  - Id: netflix
+    Title: Netflix
+    Description: Watch Netflix in a window in your room, with your own account. Sign in once by touch, then look and pinch.
+    Tagline: Films and series in a window
+    Icon: movie
+    Tint: {r: 0.76, g: 0.08, b: 0.12, a: 1}
+    ScenePath: Assets/_Project/Demos/Netflix/Netflix.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+    PlaysGames: 0
+  - Id: spotify
+    Title: Spotify
+    Description: Your own Spotify, in a small player. While a song plays, its controls are also under the menu you open with your palm.
+    Tagline: Music while you do other things
+    Icon: music_note
+    Tint: {r: 0.1, g: 0.62, b: 0.3, a: 1}
+    ScenePath: Assets/_Project/Demos/Spotify/Spotify.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+    PlaysGames: 0

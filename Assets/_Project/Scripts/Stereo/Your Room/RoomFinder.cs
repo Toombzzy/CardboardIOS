@@ -10,6 +10,7 @@ namespace CardboardXR.Stereo
     // Compares what LiDAR sees with the scanned rooms' shapes. While the room isn't known it gathers a look around and
     // searches every scan for it; once it is, it checks where the room is in AR's space, which drifts: several times a second until
     // the two line up, and then every second.
+    // When AR lost its place, as in the dark, it looks again at once, and in a dark room, where AR drifts most, it keeps checking quickly.
     //   Nothing seen moves by it directly: SavedRoom is told, and the view goes back by the room as the head's own movement
     // hides it (RoomAnchor, RoomReturn). It uses the depth that's measured for the hands and passthrough, and keeps that on in
     // every app that runs in 6DoF, hands or not. It does nothing while a room is scanned. The comparing is done off the main thread.
@@ -62,6 +63,9 @@ namespace CardboardXR.Stereo
 
         // Whether the room has only just been found and is still being lined up with what's seen, which says nothing about AR's own space.
         public bool IsLiningUp => m_Quick > 0 && Time.unscaledTime < m_LinesUpUntil;
+        // Since when AR has been without its place, or -1, and how long that has to be to doubt where it says it is after, in seconds.
+        float m_LostSince = -1f;
+        const float k_DoubtSeconds = 0.5f;
         float m_NextLook;
         float m_NextCheck;
         float m_NextSearch;
@@ -102,6 +106,7 @@ namespace CardboardXR.Stereo
                 m_NextSearch = 0f;
             }
             KeepDepth();
+            NoticeLoss();
             if (!m_Fusion.IsArTracking || !Stability.IsTracking || m_Room.IsScanning || m_Room.State == RoomState.Looking || !m_Room.HasShapes)
                 return;
             var now = Time.unscaledTime;
@@ -120,7 +125,7 @@ namespace CardboardXR.Stereo
                 }
                 if (now >= m_NextCheck && m_Looks.Count >= 3)
                 {
-                    m_NextCheck = now + (m_Quick > 0 ? k_QuickCheckSeconds : k_CheckSeconds);
+                    m_NextCheck = now + (m_Quick > 0 || DarkRoom.IsDark ? k_QuickCheckSeconds : k_CheckSeconds);
                     Check();
                     return;
                 }
@@ -131,6 +136,31 @@ namespace CardboardXR.Stereo
                 return;
             m_NextSearch = now + (++m_Searches <= k_EarlySearches ? k_SearchSeconds : k_LateSearchSeconds);
             Search(m_Glimpses.Points(now));
+        }
+
+        // What was seen before AR lost its place is in the way: where that was in AR's space may no longer be true.
+        void NoticeLoss()
+        {
+            var now = Time.unscaledTime;
+            if (!Stability.IsTracking)
+            {
+                if (m_LostSince < 0f)
+                    m_LostSince = now;
+                return;
+            }
+            var lostFor = m_LostSince < 0f ? 0f : now - m_LostSince;
+            m_LostSince = -1f;
+            if (lostFor < k_DoubtSeconds)
+                return;
+            m_Glimpses.Clear();
+            m_Looks.Clear();
+            m_Searches = 0;
+            m_NextLook = m_NextCheck = m_NextSearch = 0f;
+            if (m_Room.State != RoomState.Recognized || m_FixedRoom != m_Room.Id)
+                return;
+            m_Fix.Doubt();
+            m_Quick = k_QuickChecks;
+            Debug.Log($"[Room] AR was lost for {lostFor:F1} s; checking where the room is");
         }
 
         // HandTracker turns it off when it stops. It isn't turned off here: HandTracker may be using it, and without AR it costs nothing.
@@ -246,6 +276,7 @@ namespace CardboardXR.Stereo
             m_Busy = true;
             var space = m_Space;
             var state = m_Room.State;
+            var was = m_Room.Id;
             var ids = new List<string>();
             foreach (var room in m_Room.Rooms)
             {
@@ -276,7 +307,8 @@ namespace CardboardXR.Stereo
                 m_Fix.Set(best.Room);
                 m_FixedRoom = best.Id;
                 m_Quick = k_QuickChecks;
-                m_LinesUpUntil = Time.unscaledTime + k_LineUpSeconds;
+                // The same room again is AR having moved, and the windows go back to their places in it.
+                m_LinesUpUntil = state == RoomState.Recognized && was == best.Id ? 0f : Time.unscaledTime + k_LineUpSeconds;
                 m_Room.Found(best.Id, best.Room);
             }
             catch (Exception e)

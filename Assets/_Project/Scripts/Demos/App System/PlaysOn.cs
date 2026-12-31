@@ -16,6 +16,13 @@ namespace CardboardXR.Demos
             m_CheckAt = 0f;
         }
 
+        // Something else has been started: it stays paused.
+        public void Cancel()
+        {
+            m_WasPlaying = false;
+            m_CheckAt = 0f;
+        }
+
         public void Wake(float now) => m_CheckAt = m_WasPlaying ? now + k_Seconds : 0f;
 
         // Each frame, once awake: whether to press Play now.

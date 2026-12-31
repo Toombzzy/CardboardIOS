@@ -41,7 +41,9 @@ namespace CardboardXR.Hands
         // measured: by the depth sensor, NaN without one. hasWitness: Apple's model is looking; witnessedFor: how long ago it saw this hand.
         public void Add(float tips, float estimated, float measured, bool hasWitness, float witnessedFor)
         {
-            m_Opens = tips >= k_OpenDistance ? m_Opens + 1 : 0;
+            // A shape that doesn't fit says nothing, as often happens in the dark.
+            if (!float.IsNaN(tips))
+                m_Opens = tips >= k_OpenDistance ? m_Opens + 1 : 0;
             m_Fars = IsWithinReach(estimated, measured) ? 0 : m_Fars + 1;
             // Followed from the user's hand to somebody else's: it has to show itself again.
             if (m_Fars >= k_FarResults)
