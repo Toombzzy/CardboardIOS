@@ -39,9 +39,6 @@ namespace CardboardXR.Stereo
         static readonly int k_SpreadId = Shader.PropertyToID("_Spread");
         static readonly int k_RealDepthId = Shader.PropertyToID("_RealDepth");
         static readonly int k_FlatDistanceId = Shader.PropertyToID("_FlatDistance");
-        static readonly int k_ImageFrustumId = Shader.PropertyToID("_ImageFrustum");
-        static readonly int k_ImageSpreadId = Shader.PropertyToID("_ImageSpread");
-        static readonly int k_ImageDistanceId = Shader.PropertyToID("_ImageDistance");
         static readonly int k_ZWriteId = Shader.PropertyToID("_DepthWrite");
         static readonly int k_ZTestId = Shader.PropertyToID("_DepthTest");
         static readonly int k_RoomMapId = Shader.PropertyToID("_RoomMap");

@@ -450,11 +450,12 @@
     // What's been built so far, in its file. On the game's thread, while the game rests.
     void KeepBuilds()
     {
+        int built;
         {
             Locked locked(&s_BuildLock);
             if (s_Store == VK_NULL_HANDLE || s_StorePath.empty() || s_BuiltSinceKept == 0)
                 return;
-            s_BuiltSinceKept = 0;
+            built = s_BuiltSinceKept;
         }
         size_t size = 0;
         if (s_Vk.GetPipelineCacheData(s_Device.device, s_Store, &size, NULL) != VK_SUCCESS || size == 0)
@@ -469,8 +470,16 @@
             return;
         bool written = fwrite(data.data(), 1, size, file) == size;
         written = fclose(file) == 0 && written;
-        if (written)
-            rename(fresh.c_str(), s_StorePath.c_str());
+        // A full phone, say: the next pause tries again.
+        if (!written || rename(fresh.c_str(), s_StorePath.c_str()) != 0)
+        {
+            remove(fresh.c_str());
+            return;
+        }
+        {
+            Locked locked(&s_BuildLock);
+            s_BuiltSinceKept -= built;
+        }
         fprintf(stderr, "[Consoles] Kept %d KB of pipelines: %d built, %d waited for, %d draws left out\n", (int)(size / 1024), s_MadeCount, s_WaitedCount, s_LeftOut);
     }
 

@@ -26,6 +26,18 @@ namespace CardboardXR.Stereo.Tests
             Assert.IsFalse(SessionLog.IsTagged("Ready " + tag));
         }
 
+        // The same error with every image, 4,000 times in a minute, is a few lines.
+        [Test]
+        public void RepeatedErrorsAreCounted()
+        {
+            var written = 0;
+            for (var times = 1; times <= 4000; times++)
+                written += SessionLog.IsWritten(times) ? 1 : 0;
+            Assert.AreEqual(8, written);
+            Assert.IsTrue(SessionLog.IsWritten(1000));
+            Assert.IsFalse(SessionLog.IsWritten(2000));
+        }
+
         [Test]
         public void CoreTagsAreKeptAndEmptyOnesIgnored()
         {

@@ -30,8 +30,6 @@ namespace CardboardXR.UI
         // Material's baseline purple as the accent, on a game console's neutral dark grays.
         public static readonly Color Primary = Hex(0xD0BCFF);
         public static readonly Color OnPrimary = Hex(0x381E72);
-        public static readonly Color PrimaryContainer = Hex(0x4F378B);
-        public static readonly Color OnPrimaryContainer = Hex(0xEADDFF);
         public static readonly Color SecondaryContainer = Hex(0x505050);
         public static readonly Color OnSecondaryContainer = Hex(0xF5F5F5);
         public static readonly Color Surface = Hex(0x181818);
@@ -58,15 +56,8 @@ namespace CardboardXR.UI
         // Corner radii, in dp. Full rounds a shape's shorter side.
         public const float k_ShapeFull = 1000f;
         public const float k_ShapePanel = 32f;
-        public const float k_ShapeDialog = 28f;
         public const float k_ShapeLarge = 16f;
-        public const float k_ShapeCard = 12f;
         public const float k_ShapeSmall = 8f;
-
-        // Spatial elevation, in dp toward the viewer.
-        public const float k_ElevationOrbiter = 16f;
-        public const float k_ElevationPopup = 32f;
-        public const float k_ElevationDialog = 56f;
 
         // Targets: 56 dp, 8 dp apart.
         public const float k_Target = 56f;

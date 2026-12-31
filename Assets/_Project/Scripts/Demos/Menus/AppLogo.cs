@@ -9,8 +9,6 @@ namespace CardboardXR.Demos
     // from afar (LogoImport). An app without one shows its Material icon.
     public static class AppLogo
     {
-        // A corner's radius, by the picture's width.
-        public const float k_Corner = 70f / 512f;
         public const string k_Originals = "originals";
 
         static readonly Dictionary<string, Texture2D> s_Known = new();

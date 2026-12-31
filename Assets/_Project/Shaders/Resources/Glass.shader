@@ -50,7 +50,18 @@ Shader "CardboardXR/Glass"
                 float4 at : TEXCOORD0;
                 float3 world : TEXCOORD1;
                 nointerpolation float2 shape : TEXCOORD2;
+                // The surface's way right and up in the world, and the same as Room takes them.
+                nointerpolation float3 right : TEXCOORD3;
+                nointerpolation float3 up : TEXCOORD4;
+                nointerpolation float4 seenRight : TEXCOORD5;
+                nointerpolation float4 seenUp : TEXCOORD6;
             };
+
+            // A way in the world as Room takes it: as the camera sees it, and how far up it goes in w.
+            float4 Seen(float3 way)
+            {
+                return float4(mul((float3x3)_GlassToCamera, way), way.y);
+            }
 
             Varyings Vert(Attributes i)
             {
@@ -60,6 +71,10 @@ Shader "CardboardXR/Glass"
                 o.color = i.color;
                 o.at = i.at;
                 o.shape = i.shape.xy;
+                o.right = normalize(TransformObjectToWorldDir(float3(1, 0, 0)));
+                o.up = normalize(TransformObjectToWorldDir(float3(0, 1, 0)));
+                o.seenRight = Seen(o.right);
+                o.seenUp = Seen(o.up);
                 return o;
             }
 
@@ -74,11 +89,10 @@ Shader "CardboardXR/Glass"
                 return float3(way * side, far + min(max(q.x, q.y), 0) - radius);
             }
 
-            half3 Room(float3 way)
+            half3 Room(float4 seen)
             {
                 // Without the camera's picture: a dim room, lighter above.
-                half3 dim = lerp(half3(0.012, 0.013, 0.018), half3(0.075, 0.08, 0.095), smoothstep(-0.5, 0.7, way.y));
-                float3 seen = mul((float3x3)_GlassToCamera, way);
+                half3 dim = lerp(half3(0.012, 0.013, 0.018), half3(0.075, 0.08, 0.095), smoothstep(-0.5, 0.7, seen.w));
                 float2 uv = (seen.xy / max(seen.z, 1e-3) - _GlassFrustum.xy) / max(_GlassFrustum.zw, 1e-3) + 0.5;
                 float2 inside = min(uv, 1 - uv);
                 float there = _GlassOn * step(1e-3, seen.z) * smoothstep(0, 0.06, min(inside.x, inside.y));
@@ -91,28 +105,32 @@ Shader "CardboardXR/Glass"
                 float3 away = Outside(i.at.xy, i.at.zw, i.shape.x);
                 float soft = max(fwidth(away.z), 1e-3);
                 float cover = saturate(0.5 - away.z / soft);
+                // Nothing of it shows here: outside the round corners, or faded out.
+                if (cover * shown <= 0)
+                    return 0;
                 // From 0, where it's flat, to 1 at the very edge.
                 float t = saturate(1 + away.z / EDGE);
                 float curve = t * t * t;
 
-                float3 right = normalize(TransformObjectToWorldDir(float3(1, 0, 0))), up = normalize(TransformObjectToWorldDir(float3(0, 1, 0)));
+                float3 right = i.right, up = i.up;
                 float3 out_ = right * away.x + up * away.y, toUser = -normalize(cross(right, up));
                 float3 n = normalize(toUser + out_ * curve * 1.6);
                 float3 look = normalize(i.world - _WorldSpaceCameraPos);
 
                 // The edge gathers what's farther in, as a lens does.
-                float3 bend = -out_ * curve * BEND;
+                float4 seen = Seen(look), seenRight = i.seenRight, seenUp = i.seenUp;
+                float4 bend = -(seenRight * away.x + seenUp * away.y) * curve * BEND;
                 half3 behind;
                 if (t > 0)
-                    behind = half3(Room(look + bend * 0.92).r, Room(look + bend).g, Room(look + bend * 1.09).b);
+                    behind = half3(Room(seen + bend * 0.92).r, Room(seen + bend).g, Room(seen + bend * 1.09).b);
                 else
                     behind = 0;
                 // Soft inside, from two rings around it, and clear in the edge.
                 half frost = 1 - smoothstep(0, 0.5, t);
                 if (frost > 0)
                 {
-                    float3 a1 = right * 0.034 + up * 0.014, a2 = up * 0.034 - right * 0.014, b1 = (right + up) * 0.013, b2 = (up - right) * 0.013;
-                    half3 soft_ = Room(look + a1) + Room(look - a1) + Room(look + a2) + Room(look - a2) + Room(look + b1) + Room(look - b1) + Room(look + b2) + Room(look - b2);
+                    float4 a1 = seenRight * 0.034 + seenUp * 0.014, a2 = seenUp * 0.034 - seenRight * 0.014, b1 = (seenRight + seenUp) * 0.013, b2 = (seenUp - seenRight) * 0.013;
+                    half3 soft_ = Room(seen + a1) + Room(seen - a1) + Room(seen + a2) + Room(seen - a2) + Room(seen + b1) + Room(seen - b1) + Room(seen + b2) + Room(seen - b2);
                     behind = lerp(behind, soft_ * 0.125, frost);
                 }
                 // A bright wall or window behind mustn't drown the words.

@@ -30,6 +30,10 @@ namespace CardboardXR.Stereo
         static int s_Noise;
         static bool s_NoiseSeen;
         static DateTime s_NoiseSince;
+        // How often each error or warning has come. One that came with every image filled the log, which is also work for the phone.
+        static readonly System.Collections.Generic.Dictionary<string, int> s_Times = new();
+        const int k_MostKinds = 300;
+        const int k_AlwaysWritten = 5;
 
         // Before the scene loads, so the components' startup lines are included.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -75,12 +79,37 @@ namespace CardboardXR.Stereo
                 return;
             }
             ReportNoise();
-            var line = $"{DateTime.Now:HH:mm:ss.fff} {type} {message}";
+            var times = type == LogType.Log ? 1 : CountOf(message, stackTrace);
+            if (!IsWritten(times))
+                return;
+            var line = $"{DateTime.Now:HH:mm:ss.fff} {type} {(times >= k_AlwaysWritten ? $"({times} times now) " : "")}{message}";
             // An exception's first frames say where it came from; the whole trace goes to logcat.
             if (type == LogType.Exception && !string.IsNullOrEmpty(stackTrace))
                 line += " | " + FirstLines(stackTrace, 3);
             lock (s_Lock)
                 s_Writer?.WriteLine(line);
+        }
+
+        // The first few, and then the 10th, 100th, 1,000th and so on. Public, for testing.
+        public static bool IsWritten(int times)
+        {
+            if (times <= k_AlwaysWritten)
+                return true;
+            while (times % 10 == 0)
+                times /= 10;
+            return times == 1;
+        }
+
+        // From the same place, with the same words.
+        static int CountOf(string message, string stackTrace)
+        {
+            var kind = string.IsNullOrEmpty(stackTrace) ? message : message + stackTrace;
+            lock (s_Lock)
+            {
+                if (!s_Times.TryGetValue(kind, out var times) && s_Times.Count >= k_MostKinds)
+                    s_Times.Clear();
+                return s_Times[kind] = times + 1;
+            }
         }
 
         // How many of Unity's late-freed job memory warnings there were since the last report, at
