@@ -22,6 +22,8 @@ namespace CardboardXR.Demos
         // It stays for a moment after, with the volume the phone really has.
         const float k_StaySeconds = 1f;
         const float k_SmallestStep = 0.01f;
+        // Turning the thumb swings the wrist about, which isn't the hand leaving, in meters a second.
+        const float k_Leaving = 0.8f;
         // In canvas units.
         const float k_Size = 100f;
         static readonly Color k_Full = new(0.36f, 0.86f, 0.36f);
@@ -31,6 +33,8 @@ namespace CardboardXR.Demos
 
         readonly ThumbVolume m_Thumb = new();
         readonly HandPose m_Pose = new();
+        // How sure of a thumbs up is enough once it's on.
+        const float k_StillSure = 0.4f;
         int m_PoseResult = -1;
         CoreServices m_Core;
         RectTransform m_Wheel;
@@ -54,21 +58,25 @@ namespace CardboardXR.Demos
             var guard = m_Core.HandRig.Guard;
             float? shown = null;
             if (PhoneVolume.Supported && VisionSettings.VolumeByThumb.On && tracker != null && tracker.isActiveAndEnabled && tracker.IsTracking &&
-                m_Core.HandRig.IsUsersHand && !guard.IsOpenBack && !GestureGuard.Framing && (m_Thumb.IsOn || !m_Core.HandRig.IsPinching))
+                !GestureGuard.Framing && (m_Thumb.IsOn || m_Core.HandRig.IsUsersHand && !guard.IsOpenBack && !m_Core.HandRig.IsPinching))
             {
                 ReadPose(tracker);
-                // To begin, nothing the whole hand plainly isn't.
-                if (m_Thumb.IsOn || Mathf.Max(m_Pose.OpenPalm, m_Pose.Pinch) < HandPose.k_Sure)
+                // To begin, nothing the whole hand plainly isn't. Later only an open hand ends it.
+                if (Mathf.Max(m_Pose.OpenPalm, m_Thumb.IsOn ? 0f : m_Pose.Pinch) < HandPose.k_Sure)
                 {
-                    var sure = m_Pose.Thumb > HandPose.k_Sure;
-                    shown = ThumbVolume.Read(tracker.Joints, eyes, m_Thumb.IsOn || sure, sure);
+                    var sure = m_Pose.Thumb > (m_Thumb.IsOn ? k_StillSure : HandPose.k_Sure);
+                    var seen = new ThumbVolume.Seen(tracker.OnScreen(2, HandGeometry.ThumbTip), ThumbVolume.Seen.UpFor(m_Core.Head.rotation),
+                        tracker.PalmOnScreen);
+                    shown = ThumbVolume.Read(tracker.Joints, eyes, m_Thumb.IsOn || sure, sure, seen);
                 }
             }
             var wasOn = m_Thumb.IsOn;
-            var stopped = wasOn && guard.IsOpenBack;
+            // A fist from behind can pass for an open hand by its joints, which are a guess there, but not by its whole pose.
+            var stopped = wasOn && guard.IsOpenBack && m_Pose.Thumb < k_StillSure;
             if (stopped)
                 m_Thumb.Cancel();
-            if (stopped || m_Thumb.Update(shown, wasOn ? 0f : PhoneVolume.Level, Time.unscaledDeltaTime, guard.IsMoving))
+            if (stopped || m_Thumb.Update(shown, wasOn ? 0f : PhoneVolume.Level, Time.unscaledDeltaTime,
+                    wasOn ? guard.Speed > k_Leaving : guard.IsMoving))
             {
                 if (!wasOn)
                     m_Sent = m_Thumb.Level;

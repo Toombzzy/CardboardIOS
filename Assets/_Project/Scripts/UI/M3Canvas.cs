@@ -13,6 +13,21 @@ namespace CardboardXR.UI
 
         public float Distance => m_Distance;
 
+        float m_Larger = 1f;
+
+        // How many times its usual size the user has made it (WindowCorner), whatever distance it's for.
+        public float Larger
+        {
+            get => m_Larger;
+            set
+            {
+                if (value == m_Larger)
+                    return;
+                m_Larger = value;
+                Apply();
+            }
+        }
+
         void Awake() => Apply();
 
         public void SetDistance(float distance)
@@ -23,7 +38,7 @@ namespace CardboardXR.UI
 
         public void Apply()
         {
-            var scale = Vector3.one * M3Theme.DpToMeters(1f, m_Distance);
+            var scale = Vector3.one * Meters(1f);
             // The fade scales it too, from the size it had when shown.
             if (TryGetComponent<M3Fade>(out var fade))
                 fade.SetBaseScale(scale);
@@ -32,6 +47,6 @@ namespace CardboardXR.UI
         }
 
         // A dp on this canvas, in meters: for moving it toward the viewer by a spatial elevation.
-        public float Meters(float dp) => M3Theme.DpToMeters(dp, m_Distance);
+        public float Meters(float dp) => M3Theme.DpToMeters(dp, m_Distance) * m_Larger;
     }
 }

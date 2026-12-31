@@ -28,6 +28,8 @@ namespace CardboardXR.Demos.Maps
         [DllImport("__Internal")] static extern string CardboardXR_MapsTakeNote();
         [DllImport("__Internal")] static extern string CardboardXR_MapsTakeProblem();
         [DllImport("__Internal")] static extern int CardboardXR_MapsTakeBadKey();
+        [DllImport("__Internal")] static extern string CardboardXR_MapsTakeTrouble();
+        [DllImport("__Internal")] static extern string CardboardXR_MapsAddress();
 #else
         public const bool k_Available = false;
         static void CardboardXR_MapsPrepare(string page, string key) { }
@@ -43,6 +45,8 @@ namespace CardboardXR.Demos.Maps
         static string CardboardXR_MapsTakeNote() => "";
         static string CardboardXR_MapsTakeProblem() => "";
         static int CardboardXR_MapsTakeBadKey() => 0;
+        static string CardboardXR_MapsTakeTrouble() => "";
+        static string CardboardXR_MapsAddress() => "";
 #endif
 
         public static void Prepare(string page, string key) => CardboardXR_MapsPrepare(page, key);
@@ -76,6 +80,15 @@ namespace CardboardXR.Demos.Maps
         public static void Status(float[] into) => CardboardXR_MapsStatus(into);
         public static string TakeNote() => CardboardXR_MapsTakeNote() ?? "";
         public static string TakeProblem() => CardboardXR_MapsTakeProblem() ?? "";
-        public static bool TakeBadKey() => CardboardXR_MapsTakeBadKey() != 0;
+        // Whether Google refused the key, and its name for why, or "".
+        public static bool TakeBadKey(out string trouble)
+        {
+            var bad = CardboardXR_MapsTakeBadKey() != 0;
+            trouble = bad ? CardboardXR_MapsTakeTrouble() ?? "" : "";
+            return bad;
+        }
+
+        // Where Google sees the page as coming from.
+        public static string Address => CardboardXR_MapsAddress() ?? "";
     }
 }

@@ -12,7 +12,8 @@ namespace CardboardXR.Demos.Games
         public const float k_Width = 704f;
         // The most a picture is high for that width, as on a television.
         const float k_LeastAspect = 4f / 3f;
-        const float k_Gap = 12f;
+        // Between two screens: only a hint of one.
+        const float k_Gap = 4f;
         const float k_BigShare = 0.64f;
         // The second screen in the big one's corner, full screen.
         const float k_InsetShare = 0.3f;
@@ -29,17 +30,19 @@ namespace CardboardXR.Demos.Games
 
         public static ScreenOrder Next(ScreenOrder order) => (ScreenOrder)(((int)order + 1) % 3);
 
-        // Two screens of the same shape. upper: over or left of the other, or the big one.
-        public static (Vector2 area, Rect upper, Rect lower) Two(float aspect, bool full, ScreenOrder order)
+        // Two screens of the same shape. upper: over or left of the other, or the big one. shares: how much of their widths the left and right one of two
+        // of the same size show (Inside), which then lie against each other, as a 3DS's lower screen is narrower.
+        public static (Vector2 area, Rect upper, Rect lower) Two(float aspect, bool full, ScreenOrder order, float leftShare = 1f, float rightShare = 1f)
         {
             if (order == ScreenOrder.OneSmaller)
                 return Two(aspect, full);
             var whole = full ? new Vector2(k_Width, k_Width / k_LeastAspect) : Window;
             if (order == ScreenOrder.SameSize)
             {
-                var wide = Fit(aspect, new Vector2((whole.x - k_Gap) / 2f, whole.y));
-                return (new Vector2(2f * wide.x + k_Gap, wide.y), new Rect(-wide.x - k_Gap / 2f, -wide.y / 2f, wide.x, wide.y),
-                    new Rect(k_Gap / 2f, -wide.y / 2f, wide.x, wide.y));
+                var wide = Fit(aspect, new Vector2((whole.x - k_Gap) / (leftShare + rightShare), whole.y));
+                float left = wide.x * leftShare, right = wide.x * rightShare, all = left + right + k_Gap;
+                return (new Vector2(all, wide.y), new Rect((left - all - wide.x) / 2f, -wide.y / 2f, wide.x, wide.y),
+                    new Rect((all - right - wide.x) / 2f, -wide.y / 2f, wide.x, wide.y));
             }
             var size = Fit(aspect, new Vector2(whole.x, ((full ? whole.y : k_StackHeight) - k_Gap) / 2f));
             return (new Vector2(size.x, 2f * size.y + k_Gap), new Rect(-size.x / 2f, k_Gap / 2f, size.x, size.y),

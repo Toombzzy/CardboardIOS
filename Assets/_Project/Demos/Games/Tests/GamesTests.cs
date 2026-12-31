@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using CardboardXR.Hands;
+using CardboardXR.Stereo;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -185,6 +186,28 @@ namespace CardboardXR.Demos.Games.Tests
             Assert.AreEqual(400f / 240f, upper.width / upper.height, 1e-3f);
             Assert.AreEqual(320f / 240f, inside.width / inside.height, 1e-3f);
             Assert.AreEqual(lower.center.x, inside.center.x, 1e-3f);
+        }
+
+        // Side by side at the same size there's only a little between them, whichever is left, and they fill the window's width.
+        [Test]
+        public void TwoOfTheSameSizeLieAgainstEachOther([Values(1f, 0.8f)] float share, [Values] bool lowerLeft, [Values] bool full)
+        {
+            var (area, left, right) = ScreenLayout.Two(5f / 3f, full, ScreenOrder.SameSize, lowerLeft ? share : 1f, lowerLeft ? 1f : share);
+            left = ScreenLayout.Inside(left, lowerLeft ? share : 1f);
+            right = ScreenLayout.Inside(right, lowerLeft ? 1f : share);
+            Assert.That(right.xMin - left.xMax, Is.InRange(1f, 5f));
+            Assert.AreEqual(-area.x / 2f, left.xMin, 1e-2f);
+            Assert.AreEqual(area.x / 2f, right.xMax, 1e-2f);
+            Assert.AreEqual(left.height, right.height, 1e-3f);
+            Assert.AreEqual(full ? ScreenLayout.k_Width : ScreenLayout.Window.x, area.x, 1e-2f);
+        }
+
+        [Test]
+        public void A3DSIsDrawnAsSharpAsTheUserLikes()
+        {
+            var options = ConsoleSystem.For("a.3ds").OptionsNow;
+            StringAssert.Contains($"citra_resolution_factor={VisionSettings.GameSharpness.Value:F0}\n", options);
+            StringAssert.DoesNotContain("{", options);
         }
 
         [Test]

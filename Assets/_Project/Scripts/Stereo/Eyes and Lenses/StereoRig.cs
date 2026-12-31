@@ -200,7 +200,7 @@ namespace CardboardXR.Stereo
         // msaa), so a run can be compared against another while the phone is unplugged.
         void ReadQuality()
         {
-            m_RenderScale = Mathf.Clamp(VisionSettings.Sharpness.Value / 100f, 0.25f, 2f);
+            m_RenderScale = Mathf.Clamp(VisionSettings.Sharpness.Value / 100f * CameraQuality.Now.Eyes, 0.25f, 2f);
             var samples = VisionSettings.Smoothing.Value;
             // A render texture takes 1, 2, 4 or 8 samples and throws on anything else.
             m_Msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
@@ -208,10 +208,11 @@ namespace CardboardXR.Stereo
 
         void OnSettingChanged(VisionSetting setting)
         {
-            if (setting == VisionSettings.Sharpness || setting == VisionSettings.Smoothing)
+            if (setting == VisionSettings.Sharpness || setting == VisionSettings.Smoothing || setting == VisionSettings.CameraQuality)
             {
+                var (scale, samples) = (m_RenderScale, m_Msaa);
                 ReadQuality();
-                m_RebuildNeeded = true;
+                m_RebuildNeeded |= scale != m_RenderScale || samples != m_Msaa;
             }
             else if (VisionSettings.IsLens(setting))
             {

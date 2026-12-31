@@ -20,7 +20,7 @@ namespace CardboardXR.Stereo
         // Where the room can be found by its shape as well, which doesn't keep the view waiting for its position.
         public const float k_GiveUpSoonSeconds = 3f;
         // Tracking has to last this long, in seconds.
-        const float k_SureSeconds = 0.5f;
+        const float k_SureSeconds = 0.3f;
         // The most one frame counts, so time in the background doesn't.
         const float k_MaxStep = 0.25f;
 

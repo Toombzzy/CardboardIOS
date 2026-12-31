@@ -28,6 +28,12 @@ namespace CardboardXR.Demos
         bool m_Moved;
         float m_Began;
         RoomFinder m_Finder;
+        // How long only the floor has been missing: it isn't waited for as long as the rest, since nobody may be looking at it.
+        float m_FloorFor;
+        const float k_FloorSeconds = 2.5f;
+        // What came when, for the log.
+        string m_Came = "";
+        int m_CameCount;
 
         // Whether the view can't be seen yet.
         public bool IsOn => !m_Wait.IsOver;
@@ -37,6 +43,10 @@ namespace CardboardXR.Demos
             m_Core = core;
             m_Began = Time.realtimeSinceStartup;
             core.Fusion.Shifted += OnShifted;
+            if (core.Room != null)
+                core.Room.HurryWhileCovered(true, StartWait.k_MostSeconds);
+            // Before anything is placed, so that all of it goes straight there.
+            core.Fusion.IsCovered = true;
             m_WasFlat = core.Rig.MonoEyes;
             var shader = Resources.Load<Shader>("StartCover");
             if (shader == null)
@@ -78,13 +88,26 @@ namespace CardboardXR.Demos
             m_Moved = false;
             var sixDof = fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             var camera = m_Core.Passthrough.IsOn;
-            m_Wait.Update(!sixDof || fusion.IsArTracking, !camera || m_Core.Passthrough.IsLive, !(camera && sixDof && flat && VisionSettings.RealDepth.On),
-                IsArranged(sixDof, camera), moved, Time.unscaledDeltaTime);
-            fusion.IsCovered = IsOn;
+            var tracks = !sixDof || fusion.IsArTracking;
+            var isLive = !camera || m_Core.Passthrough.IsLive;
+            var isDeep = !(camera && sixDof && flat && VisionSettings.RealDepth.On);
+            var isArranged = IsArranged(sixDof, camera);
+            Note(tracks, "tracking", 1);
+            Note(isLive, "picture", 2);
+            Note(tracks && isLive && isDeep, "depth", 4);
+            Note(fusion.HasFloor, "floor", 8);
+            Note(tracks && isLive && isArranged, "everything in place", 16);
+            m_Wait.Update(tracks, isLive, isDeep, isArranged, moved, Time.unscaledDeltaTime);
+            if (fusion.IsCovered != IsOn)
+            {
+                fusion.IsCovered = IsOn;
+                if (!IsOn && m_Core.Room != null)
+                    m_Core.Room.HurryWhileCovered(false, 0f);
+            }
             Show();
             if (!m_Wait.IsGone)
                 return;
-            Debug.Log($"[Start] The view was ready after {Time.realtimeSinceStartup - m_Began:F1} s, {Time.realtimeSinceStartup:F1} s since launch{(m_Wait.RanOut ? ": it waited no longer" : "")}");
+            Debug.Log($"[Start] The view was ready after {Time.realtimeSinceStartup - m_Began:F1} s, {Time.realtimeSinceStartup:F1} s since launch{(m_Wait.RanOut ? ", waiting no longer" : "")}: {m_Came}");
             Destroy(this);
         }
 
@@ -93,7 +116,9 @@ namespace CardboardXR.Demos
         {
             if (!sixDof)
                 return true;
-            if (!m_Core.Fusion.IsArranged || camera && !m_Core.Passthrough.HasSettledFormat)
+            var fusion = m_Core.Fusion;
+            m_FloorFor = fusion.IsArTracking && !fusion.IsArranged ? m_FloorFor + Mathf.Min(Time.unscaledDeltaTime, 0.1f) : 0f;
+            if (!fusion.IsArrangedButFloor || !fusion.IsArranged && m_FloorFor < k_FloorSeconds || camera && !m_Core.Passthrough.HasSettledFormat)
                 return false;
             var room = m_Core.Room;
             if (room == null || !room.IsSupported || !room.HasRoom)
@@ -101,6 +126,14 @@ namespace CardboardXR.Demos
             if (m_Finder == null)
                 room.TryGetComponent(out m_Finder);
             return room.State != RoomState.Looking && (!room.HasShapes || room.IsKnown && (m_Finder == null || !m_Finder.IsLiningUp));
+        }
+
+        void Note(bool came, string what, int bit)
+        {
+            if (!came || (m_CameCount & bit) != 0)
+                return;
+            m_CameCount |= bit;
+            m_Came += $"{(m_Came.Length > 0 ? ", " : "")}{what} at {Time.realtimeSinceStartup - m_Began:F1} s";
         }
 
         void Show()
@@ -118,6 +151,8 @@ namespace CardboardXR.Demos
                 m_Core.Fusion.Shifted -= OnShifted;
                 m_Core.Fusion.IsCovered = false;
             }
+            if (IsOn && m_Core != null && m_Core.Room != null)
+                m_Core.Room.HurryWhileCovered(false, 0f);
             if (m_Quad != null)
                 Destroy(m_Quad);
             if (m_Material != null)
@@ -135,7 +170,7 @@ namespace CardboardXR.Demos
         // It's over after this long whatever happens, so nothing that never comes, such as a camera that isn't allowed, leaves it black.
         public const float k_MostSeconds = 16f;
         // How long the view has to be right without moving.
-        const float k_SettledSeconds = 0.6f;
+        public const float k_SettledSeconds = 0.35f;
         // How much longer for the room's real depth, which a phone may not have.
         const float k_DepthSeconds = 2.5f;
         // How much longer for the rest: the floor, which may not be in view, and the saved room, which this may not be.

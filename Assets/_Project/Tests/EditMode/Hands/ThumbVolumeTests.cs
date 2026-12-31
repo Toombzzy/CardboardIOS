@@ -79,7 +79,7 @@ namespace CardboardXR.Stereo.Tests
         {
             var thumb = new ThumbVolume();
             Run(thumb, 1f, 0.3f, ThumbVolume.k_HoldSeconds * 0.7f);
-            Run(thumb, null, 0.3f, 0.1f);
+            Run(thumb, null, 0.3f, ThumbVolume.k_HoldSeconds);
             Run(thumb, 1f, 0.3f, ThumbVolume.k_HoldSeconds * 0.7f);
             Assert.IsFalse(thumb.IsOn);
         }
@@ -109,7 +109,7 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(0.6f, thumb.Level, 0.01f);
             // The thumb swings aside as the hand opens, and then it's no thumbs up.
             Run(thumb, 0.1f, 0f, 0.1f);
-            Run(thumb, null, 0f, 0.5f);
+            Run(thumb, null, 0f, ThumbVolume.k_LostSeconds + 0.1f);
             Assert.IsFalse(thumb.IsOn);
             Assert.AreEqual(0.6f, thumb.Level, 0.03f);
         }
@@ -120,12 +120,94 @@ namespace CardboardXR.Stereo.Tests
             var thumb = new ThumbVolume();
             Run(thumb, 0.6f, 0.5f, ThumbVolume.k_HoldSeconds + ThumbVolume.k_ChosenSeconds + 0.5f);
             Assert.IsTrue(thumb.IsChosen);
-            Run(thumb, 0f, 0f, 1f);
+            Run(thumb, 0f, 0f, 0.3f);
             Assert.AreEqual(0.6f, thumb.Level, 0.01f);
             // A new thumbs up changes it again.
-            Run(thumb, null, 0f, 0.5f);
-            Run(thumb, 0.2f, 0.6f, 1.2f);
-            Assert.AreEqual(0.2f, thumb.Level, 0.02f);
+            Run(thumb, null, 0f, ThumbVolume.k_LostSeconds + 0.1f);
+            Assert.IsFalse(thumb.IsOn);
+            Assert.AreEqual(0.6f, thumb.Level, 0.01f);
+            Run(thumb, 0.2f, 0.6f, 1.5f);
+            Assert.AreEqual(0.2f, thumb.Level, 0.03f);
+        }
+
+        // The first volume held for a moment used to be final.
+        [Test]
+        public void ASettledVolumeFollowsATurnThatsMeant()
+        {
+            var thumb = new ThumbVolume();
+            Run(thumb, 0.6f, 0.5f, 2.5f);
+            Assert.IsTrue(thumb.IsChosen);
+            Run(thumb, 0.6f + ThumbVolume.k_Leave * 0.7f, 0f, 2f);
+            Assert.AreEqual(0.6f, thumb.Level, 0.01f, "a tremble");
+            foreach (var wanted in new[] { 0.75f, 0.85f, 0.65f, 0.3f })
+            {
+                Run(thumb, wanted, 0f, 2f);
+                Assert.AreEqual(wanted, thumb.Level, 0.03f);
+            }
+        }
+
+        // As a phone sees it: the angle is off by several degrees every time, one in ten readings is quite wrong, one in five is none at all, and the wrist swings.
+        [TestCase(0.95f)]
+        [TestCase(0.8f)]
+        [TestCase(0.7f)]
+        [TestCase(0.6f)]
+        [TestCase(0.35f)]
+        [TestCase(0.1f)]
+        public void PoorTrackingStillGivesASteadyVolume(float wanted)
+        {
+            var random = new System.Random(7);
+            var thumb = new ThumbVolume();
+            float? reading = null;
+            float least = 1f, most = 0f;
+            for (var frame = 0; frame < 360; frame++)
+            {
+                if (frame % 2 == 0)
+                {
+                    var chance = random.NextDouble();
+                    var noise = (float)(random.NextDouble() + random.NextDouble() - 1.0) * 0.12f;
+                    reading = chance < 0.2 ? null : Mathf.Clamp01(chance < 0.3 ? (float)random.NextDouble() : wanted + noise);
+                }
+                thumb.Update(reading, 0.5f, k_Frame, frame > 60 && frame % 50 < 4);
+                if (frame > 50)
+                    Assert.IsTrue(thumb.IsOn, $"frame {frame}");
+                if (frame < 180)
+                    continue;
+                least = Mathf.Min(least, thumb.Level);
+                most = Mathf.Max(most, thumb.Level);
+            }
+            Debug.Log($"{wanted}: from {least:F2} to {most:F2}");
+            Assert.AreEqual(wanted, (least + most) / 2f, 0.05f);
+            Assert.Less(most - least, 0.07f);
+        }
+
+        // Toward its fist, as it goes a little left of upright without the hand turning.
+        [Test]
+        public void ALeaningThumbStaysAThumbsUp()
+        {
+            foreach (var lean in new[] { 0f, 15f, 30f, 45f, 60f })
+            {
+                var joints = Hand(0f);
+                for (var i = 3; i <= 4; i++)
+                    joints[i] = joints[2] + Quaternion.AngleAxis(lean, Vector3.forward) * (joints[i] - joints[2]);
+                var shown = ThumbVolume.Read(joints, Vector3.zero, true);
+                Assert.IsTrue(shown.HasValue, $"{lean} degrees");
+                Assert.AreEqual(1f - Mathf.InverseLerp(10f, 80f, lean), shown.Value, 0.1f, $"{lean} degrees");
+            }
+        }
+
+        [Test]
+        public void TheImageSaysTheAngleWhateverTheShapeAndTheHead()
+        {
+            foreach (var roll in new[] { 0f, 20f, -35f })
+            foreach (var pitch in new[] { 0f, 40f, 65f })
+            {
+                var up = ThumbVolume.Seen.UpFor(Quaternion.Euler(pitch, 30f, roll));
+                Assert.AreEqual(1f, up.magnitude, 1e-3f);
+                Vector2 thumb = Quaternion.Euler(0f, 0f, 45f) * up * 60f;
+                var shown = ThumbVolume.Read(Hand(0f), Vector3.zero, true, false, new ThumbVolume.Seen(thumb, up, 80f));
+                Assert.AreEqual(0.5f, shown.Value, 0.02f, $"pitch {pitch}, roll {roll}");
+            }
+            Assert.AreEqual(Vector2.up, ThumbVolume.Seen.UpFor(Quaternion.Euler(90f, 0f, 0f)));
         }
 
         [Test]

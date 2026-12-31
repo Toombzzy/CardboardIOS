@@ -64,11 +64,14 @@ Shader "CardboardXR/Passthrough"
 
             // How much to sharpen the camera's image, from 0 to 1, for all of them (StereoRig).
             half _CameraCrisp;
+            // How the image is read, by the Camera quality setting (CameraQuality): -2 once, -1 once and sharpened, 0 four times, 1 by the finer filter.
+            half _CameraFilter;
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
+                float4 _BaseMap_TexelSize;
                 float4 _DepthFrustum;
                 float _Spread;
                 float _RealDepth;
@@ -194,18 +197,48 @@ Shader "CardboardXR/Passthrough"
                 return output;
             }
 
+            // The image between its own pixels by a cubic curve (Catmull-Rom) rather than straight lines, which soften it. In five looks: the corners hardly count.
+            half3 Finest(float2 uv)
+            {
+                float2 size = _BaseMap_TexelSize.zw, at = uv * size, middle = floor(at - 0.5) + 0.5, f = at - middle;
+                float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (1.5 * f - 2.5);
+                float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5);
+                float2 inner = w1 + w2, before = (middle - 1.0) / size, after = (middle + 2.0) / size, between = (middle + w2 / inner) / size;
+                float3 sum = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, between, 0).rgb * (inner.x * inner.y);
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, float2(between.x, before.y), 0).rgb * (inner.x * w0.y);
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, float2(between.x, after.y), 0).rgb * (inner.x * w3.y);
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, float2(before.x, between.y), 0).rgb * (w0.x * inner.y);
+                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, float2(after.x, between.y), 0).rgb * (w3.x * inner.y);
+                return max(0.0, sum / (inner.x * inner.y + inner.x * (w0.y + w3.y) + inner.y * (w0.x + w3.x)));
+            }
+
             // The camera's image, averaged over what a pixel of the screen covers. It has about twice the screen's detail, and one
             // sample a pixel skipped half of it: fine detail shimmered as the head moved, and a dark room's grain showed in full.
             half3 CameraImage(float2 uv)
             {
                 float2 x = ddx(uv), y = ddy(uv);
-                half3 sum = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.125 * x + 0.375 * y, 0).rgb;
-                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.125 * x - 0.375 * y, 0).rgb;
-                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.375 * x - 0.125 * y, 0).rgb;
-                sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.375 * x + 0.125 * y, 0).rgb;
-                half3 image = sum * 0.25;
+                half3 image;
+                // How many of the image's pixels one of the screen's covers: the finer filter only sees the nearest few.
+                bool isFine = _CameraFilter > 0.5 && max(length(x * _BaseMap_TexelSize.zw), length(y * _BaseMap_TexelSize.zw)) < 1.6;
                 UNITY_BRANCH
-                if (_CameraCrisp <= 0.0)
+                if (_CameraFilter < -0.5)
+                {
+                    image = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv, 0).rgb;
+                }
+                else if (isFine)
+                {
+                    image = Finest(uv);
+                }
+                else
+                {
+                    half3 sum = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.125 * x + 0.375 * y, 0).rgb;
+                    sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.125 * x - 0.375 * y, 0).rgb;
+                    sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv + 0.375 * x - 0.125 * y, 0).rgb;
+                    sum += SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, uv - 0.375 * x + 0.125 * y, 0).rgb;
+                    image = sum * 0.25;
+                }
+                UNITY_BRANCH
+                if (_CameraCrisp <= 0.0 || _CameraFilter < -1.5)
                     return image;
                 // What stands out from a little way around it is made to stand out more. Not the least of it, which is the sensor's grain, and
                 // not by more than a little, which would draw lines along edges.

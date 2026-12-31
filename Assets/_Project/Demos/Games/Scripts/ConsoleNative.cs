@@ -28,7 +28,7 @@ namespace CardboardXR.Demos.Games
         public static void Pad(int buttons, float leftX, float leftY, float rightX, float rightY) =>
             CardboardXR_ConsolePad(buttons, leftX, leftY, rightX, rightY);
         public static void Touch(float x, float y, bool touching) => CardboardXR_ConsoleTouch(x, y, touching ? 1 : 0);
-        public static bool Frame(byte[] pixels, int[] size, out float aspect) => CardboardXR_ConsoleFrame(pixels, pixels.Length, size, out aspect) != 0;
+        public static bool Frame(IntPtr pixels, int[] size, out float aspect) => CardboardXR_ConsoleFrame(pixels, size, out aspect) != 0;
         public static void Sound(float[] samples, int frames, int channels, int rate) => CardboardXR_ConsoleSound(samples, frames, channels, rate);
 
         [DllImport("__Internal")] static extern int CardboardXR_ConsoleState();
@@ -38,7 +38,7 @@ namespace CardboardXR.Demos.Games
         [DllImport("__Internal")] static extern void CardboardXR_ConsolePause(int paused);
         [DllImport("__Internal")] static extern void CardboardXR_ConsolePad(int buttons, float leftX, float leftY, float rightX, float rightY);
         [DllImport("__Internal")] static extern void CardboardXR_ConsoleTouch(float x, float y, int touching);
-        [DllImport("__Internal")] static extern int CardboardXR_ConsoleFrame([In, Out] byte[] pixels, int capacity, [In, Out] int[] size, out float aspect);
+        [DllImport("__Internal")] static extern int CardboardXR_ConsoleFrame(IntPtr pixels, [In, Out] int[] size, out float aspect);
         [DllImport("__Internal")] static extern void CardboardXR_ConsoleSound([In, Out] float[] samples, int frames, int channels, int rate);
 #else
         public const bool k_Available = false;
@@ -50,7 +50,7 @@ namespace CardboardXR.Demos.Games
         public static void Pause(bool paused) { }
         public static void Pad(int buttons, float leftX, float leftY, float rightX, float rightY) { }
         public static void Touch(float x, float y, bool touching) { }
-        public static bool Frame(byte[] pixels, int[] size, out float aspect)
+        public static bool Frame(IntPtr pixels, int[] size, out float aspect)
         {
             aspect = 0f;
             return false;

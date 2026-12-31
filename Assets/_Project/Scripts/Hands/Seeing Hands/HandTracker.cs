@@ -243,6 +243,17 @@ namespace CardboardXR.Hands
         // tests such as which way the palm faces (PalmGesture).
         public System.Collections.Generic.IReadOnlyList<Vector2> ImageLandmarks => m_ImageLandmarks;
 
+        // From one landmark to another as the user sees them, x right and y up, in the image's pixels. Straight from the image, so it holds where the
+        // hand's 3D shape doesn't.
+        public Vector2 OnScreen(int from, int to)
+        {
+            var way = m_ImageLandmarks[to] - m_ImageLandmarks[from];
+            return m_ImageXOnScreen * way.x + m_ImageYOnScreen * way.y;
+        }
+
+        // How large the palm is in the image, in its pixels.
+        public float PalmOnScreen => HandGeometry.PalmSpan(m_ImageLandmarks);
+
         // How near the hand comes to the camera image's edge, as the smallest of its landmarks' distances
         // to an edge over the image's size there: 0 touching it, 0.5 in the middle.
         public float EdgeDistance

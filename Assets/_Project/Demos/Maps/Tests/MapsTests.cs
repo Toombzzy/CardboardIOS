@@ -22,6 +22,16 @@ namespace CardboardXR.Demos.Maps.Tests
         }
 
         [Test]
+        public void EveryRefusalSaysWhatToDo()
+        {
+            const string address = "https://com.example.app";
+            StringAssert.Contains(address + "/*", MapsTrouble.Explain("RefererNotAllowedMapError", address));
+            StringAssert.Contains("Billing", MapsTrouble.Explain("BillingNotEnabledMapError", address));
+            StringAssert.Contains("NewMapError", MapsTrouble.Explain("NewMapError", address), "one nobody thought of");
+            Assert.AreEqual(MapsTrouble.Explain("", address), MapsTrouble.Explain(null, address));
+        }
+
+        [Test]
         public void OnlyAKeyIsTakenForOne()
         {
             var key = "AIza" + new string('x', 33) + "-_";

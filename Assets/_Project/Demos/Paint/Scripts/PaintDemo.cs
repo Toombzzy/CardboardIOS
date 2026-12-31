@@ -10,9 +10,9 @@ namespace CardboardXR.Demos.Paint
     // the point between your thumb and index fingertip for as long as the pinch lasts. A small ball
     // there shows the brush's color and size before you start. The tool panel, a window among the others,
     // picks the color, brush (Pencil, Ink, Paint, Metal, Glow) and size, and has Undo, Reset (press twice), the room
-    // (VR or passthrough); look at it and pinch. The lobby is on the settings panel. A pinch looking at the
-    // panel clicks rather than paints, so Core's own panel is hidden: a stroke drawn in front of it
-    // would otherwise press its buttons. Strokes are kept in the room's space (under the XR Origin),
+    // (VR or passthrough); look at it and pinch. Only its buttons and the bar under it are
+    // pressed: anywhere else on it a pinch draws, since the window is what's behind most of what's drawn in front of the user, and lines weren't
+    // begun at all there once. The bar moves it. Strokes are kept in the room's space (under the XR Origin),
     // so they stay put as tracking corrects itself, and are removed on leaving. Runs in 6DoF, starting
     // in passthrough (painting in your own room); Room switches to VR, on a dark floor grid. Logs [Paint].
     public class PaintDemo : Demo, IPinchHandler
@@ -39,6 +39,9 @@ namespace CardboardXR.Demos.Paint
         static readonly int k_Look = Shader.PropertyToID("_Look");
         static readonly int k_BaseColor = Shader.PropertyToID("_BaseColor");
         const float k_PanelDistance = 1.1f;
+        // Lower than the other windows: it's only for its tools.
+        const float k_PanelHeight = 232f;
+        const float k_BarHeight = 84f;
         const float k_ResetConfirmSeconds = 3f;
         // The brush tip moving farther than this in one frame is the tracker's estimate jumping (most
         // often in depth), not the hand: the stroke ends there and a new one starts where the tip is,
@@ -132,12 +135,19 @@ namespace CardboardXR.Demos.Paint
                 m_StrokesRoot.gameObject.SetActive(!hidden);
         }
 
-        // A pinch looking at a panel clicks; any other pinch paints.
+        // Whether a pinch with the gaze there draws: not on a bar, which moves its window, nor on another app's window. Buttons have had it before this
+        // (PinchRouter). Public, for testing.
+        public static bool IsAir(GameObject target, Transform own) => target == null || target.GetComponentInParent<Canvas>() == null ||
+            own != null && target.transform.IsChildOf(own) && target.GetComponentInParent<WindowBar>() == null;
+
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source)
         {
             // Painting needs the hand's position, which only hand tracking has.
-            if (source != PinchSource.Hand || (gazeTarget != null && gazeTarget.GetComponentInParent<Canvas>() != null))
+            if (source != PinchSource.Hand || !IsAir(gazeTarget, m_Panel))
+            {
+                Debug.Log($"[Paint] A {source} pinch on {(gazeTarget != null ? gazeTarget.name : "nothing")} doesn't draw");
                 return false;
+            }
             BeginStroke(TipPosition(), log: true);
             return true;
         }
@@ -299,27 +309,29 @@ namespace CardboardXR.Demos.Paint
         }
 
         // A Material panel, laid out in dp: the colors as swatches, the brush and size as segmented
-        // buttons, then Undo, Reset (which asks "Sure?" itself) and the room toggle.
+        // buttons, and under it a bar with Undo, Reset (which asks "Sure?" itself) and the room toggle.
         void BuildPanel()
         {
-            m_Panel = WorldUi.Panel("Paint Tools", transform, WorldUi.WindowSize, k_PanelDistance);
+            m_Panel = WorldUi.Panel("Paint Tools", transform, new Vector2(WorldUi.k_WindowWidth, k_PanelHeight), k_PanelDistance);
+            m_Panel.GetComponent<PanelGrab>().OnlyByBar = true;
 
             for (var i = 0; i < k_Colors.Length; i++)
             {
                 var index = i;
-                var position = new Vector2(-280f + i * 80f, 126f);
+                var position = new Vector2(-280f + i * 80f, 74f);
                 m_Swatches.Add(M3.Swatch($"Color {i}", m_Panel, k_Colors[i], position, 56f, () => SetColor(index)));
             }
-            m_BrushButtons = M3.Segments("Brush", m_Panel, System.Array.ConvertAll(k_Brushes, brush => brush.name), new Vector2(0f, 44f), 120f, SetBrush);
+            m_BrushButtons = M3.Segments("Brush", m_Panel, System.Array.ConvertAll(k_Brushes, brush => brush.name), new Vector2(0f, 2f), 120f, SetBrush);
             var sizes = new string[k_Sizes.Length];
             for (var i = 0; i < sizes.Length; i++)
                 sizes[i] = k_Sizes[i].label;
-            m_SizeButtons = M3.Segments("Size", m_Panel, sizes, new Vector2(0f, -28f), 204f, SetSize);
+            m_SizeButtons = M3.Segments("Size", m_Panel, sizes, new Vector2(0f, -66f), 204f, SetSize);
 
-            const float width = 204f;
-            M3.Button("Undo", m_Panel, "Undo", M3Button.Variant.Tonal, new Vector2(-208f, -126f), Undo, "undo", width);
-            m_Reset = M3.Button("Reset", m_Panel, "Reset", M3Button.Variant.Tonal, new Vector2(0f, -126f), ClearAll, "delete", width);
-            m_Room = M3.Button("Room", m_Panel, "Room", M3Button.Variant.Tonal, new Vector2(208f, -126f), ToggleRoom, "visibility", width);
+            var bar = WorldUi.Bar("Buttons", m_Panel, k_BarHeight);
+            const float width = WorldUi.k_InnerWidth / 3f;
+            M3.ToolbarItem("Undo", bar, "undo", "Undo", new Vector2(-width, 0f), width, Undo);
+            m_Reset = M3.ToolbarItem("Reset", bar, "delete", "Reset", Vector2.zero, width, ClearAll);
+            m_Room = M3.ToolbarItem("Room", bar, "visibility", "Room", new Vector2(width, 0f), width, ToggleRoom);
         }
 
         void SetColor(int index)

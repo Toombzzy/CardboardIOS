@@ -49,6 +49,7 @@ namespace CardboardXR.Stereo
         static readonly int k_MemoryId = Shader.PropertyToID("_Memory");
         static readonly int k_MemoryNearId = Shader.PropertyToID("_MemoryNear");
         static readonly int k_HasMemoryId = Shader.PropertyToID("_HasMemory");
+        static readonly int k_CameraFilterId = Shader.PropertyToID("_CameraFilter");
         static readonly int k_CameraToSessionId = Shader.PropertyToID("_CameraToSession");
         // How much nearer than the room behind it something within reach has to be to count as a hand and not be
         // remembered, in one over the depth: with a hand tracked, and without, when it may be furniture.
@@ -172,6 +173,7 @@ namespace CardboardXR.Stereo
             m_Format = m_ArCamera.GetComponent<CameraFormat>();
             m_ScreenFilter = m_Screen.GetComponent<MeshFilter>();
             m_ShownDistance = Distance;
+            Shader.SetGlobalFloat(k_CameraFilterId, CameraQuality.Now.Filter);
             VisionSettings.Changed += OnSettingChanged;
         }
 
@@ -179,6 +181,9 @@ namespace CardboardXR.Stereo
         {
             if (setting == VisionSettings.FillEdges && m_Memory != null)
                 m_Memory.Show(m_On, setting.On);
+            // The picture's own size goes with the next image.
+            if (setting == VisionSettings.CameraQuality)
+                Shader.SetGlobalFloat(k_CameraFilterId, CameraQuality.Now.Filter);
         }
 
         // After the other components' OnEnable, so the mode set here sticks.
@@ -216,7 +221,59 @@ namespace CardboardXR.Stereo
             m_RoomDepth?.Dispose();
         }
 
-        public void Toggle() => Choose(!m_On);
+        public void Toggle()
+        {
+            Choose(!m_On);
+            if (!m_On)
+                ToggledOff?.Invoke();
+        }
+
+        // By its button, which may have been pressed by mistake.
+        public event System.Action ToggledOff;
+
+        // Looks after the picture while it's on: a new beginning takes a moment off and then on again.
+        readonly PictureWatch m_Watch = new();
+        PictureWatch.Step m_Stopped;
+        float m_StartsAt;
+        const float k_OffSeconds = 0.4f;
+
+        void WatchPicture()
+        {
+            if (Application.platform != RuntimePlatform.IPhonePlayer)
+                return;
+            if (m_Stopped != PictureWatch.Step.None)
+            {
+                if (Time.unscaledTime >= m_StartsAt)
+                    StartAgain();
+                return;
+            }
+            var step = m_Watch.Update(m_NewImage, m_CameraManager.permissionGranted && Application.isFocused, Time.unscaledDeltaTime);
+            if (step == PictureWatch.Step.None)
+                return;
+            Debug.LogWarning($"[Passthrough] No camera picture, starting {(step == PictureWatch.Step.Session ? "AR" : "it")} again: {CameraState}");
+            m_Stopped = step;
+            m_StartsAt = Time.unscaledTime + k_OffSeconds;
+            if (step == PictureWatch.Step.Session)
+                m_Fusion.RunAr(false);
+            else
+                m_CameraManager.enabled = false;
+            // Made anew from the next image.
+            if (m_CameraMaterial != null)
+                Destroy(m_CameraMaterial);
+            m_CameraMaterial = null;
+        }
+
+        void StartAgain()
+        {
+            var stopped = m_Stopped;
+            m_Stopped = PictureWatch.Step.None;
+            if (m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
+                return;
+            if (stopped == PictureWatch.Step.Session)
+                m_Fusion.RunAr(true);
+            else if (stopped == PictureWatch.Step.Picture)
+                m_CameraManager.enabled = true;
+        }
 
         // Turns it on or off as the user's own choice, so 3DoF turning it off doesn't bring it back
         // with 6DoF later.
@@ -293,7 +350,7 @@ namespace CardboardXR.Stereo
             m_CameraMaterial.SetMatrix(k_DisplayTransformId, widened);
 
             var size = max - min;
-            EnsureTexture(Screen.width * size.x / (Screen.height * size.y));
+            EnsureTexture(Screen.width * size.x / (Screen.height * size.y), args.textures[0]);
             DrawCameraImage();
 
             // Screen UV maps to NDC as 2uv - 1, which ARCore's projection maps to camera space at unit
@@ -343,7 +400,13 @@ namespace CardboardXR.Stereo
             var camera = m_ArCamera.transform;
             m_RoomDepth.Add(depth, Matrix4x4.identity, Frustum, Matrix4x4.TRS(camera.localPosition, camera.localRotation, Vector3.one),
                 1f / Distance, Time.unscaledTime);
-            m_Layers ??= new PictureLayers(m_FillMaterial);
+            var outline = CameraQuality.Now.Outline;
+            if (m_Layers != null && m_Layers.OutlineWidth != outline)
+            {
+                m_Layers.Dispose();
+                m_Layers = null;
+            }
+            m_Layers ??= new PictureLayers(m_FillMaterial, outline);
             m_Layers.Add(m_Texture != null ? m_Texture : m_Screen.material.mainTexture, depth, 1f / Distance);
         }
 
@@ -525,9 +588,10 @@ namespace CardboardXR.Stereo
             return true;
         }
 
-        void EnsureTexture(float aspect)
+        void EnsureTexture(float aspect, Texture camera)
         {
-            var height = Mathf.Max(16, m_TextureHeight);
+            // Held sideways, the camera's image is as high as the phone's short side.
+            var height = Mathf.Max(16, CameraQuality.Now.Height(m_TextureHeight, camera != null ? Mathf.Min(camera.width, camera.height) : 0));
             var width = Mathf.Max(16, Mathf.RoundToInt(height * aspect));
             if (m_Texture != null && m_Texture.width == width && m_Texture.height == height)
                 return;
@@ -673,6 +737,8 @@ namespace CardboardXR.Stereo
             var sixDof = m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
             if (!m_On)
             {
+                if (m_Stopped != PictureWatch.Step.None)
+                    StartAgain();
                 if (m_ResumeWithSixDof && sixDof)
                 {
                     m_ResumeWithSixDof = false;
@@ -683,10 +749,12 @@ namespace CardboardXR.Stereo
             // Switching to 3DoF turns ARCore, and so the camera, off.
             if (!sixDof)
             {
+                m_Stopped = PictureWatch.Step.None;
                 SetPassthrough(false);
                 m_ResumeWithSixDof = true;
                 return;
             }
+            WatchPicture();
             if (!m_HasImage)
                 return;
 

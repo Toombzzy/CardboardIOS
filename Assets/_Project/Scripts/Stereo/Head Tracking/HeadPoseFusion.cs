@@ -213,8 +213,10 @@ namespace CardboardXR.Stereo
         public bool IsCovered { get; set; }
 
         // Whether the view is where it's going to stay: the eyes at their place, on the floor, and in the room.
-        public bool IsArranged => m_Mode != Mode.SixDof || !m_RecenterPending && m_EyesAtCameraAmount == (EyesAtCamera ? 1f : 0f) &&
-            m_ViewFrom == ViewFrom && m_HasMetFloor && !m_Return.IsReturning;
+        public bool IsArranged => IsArrangedButFloor && (m_Mode != Mode.SixDof || m_HasMetFloor);
+        // The same whether or not a floor has been seen, which may take a look down.
+        public bool IsArrangedButFloor => m_Mode != Mode.SixDof || !m_RecenterPending && m_EyesAtCameraAmount == (EyesAtCamera ? 1f : 0f) &&
+            m_ViewFrom == ViewFrom && !m_Return.IsReturning;
 
         // Whether something that's off by this much, in meters and degrees, goes back where the user can see it. Public, for testing.
         public static bool GoesAtOnce(float way, float turn) => way > k_FarOff || Mathf.Abs(turn) > k_FarOffDegrees;
@@ -297,6 +299,9 @@ namespace CardboardXR.Stereo
         }
 
         public void SetMode(Mode mode) => SetMode(mode, force: false);
+
+        // Stops AR for a moment or starts it again, in the same place if it still knows it, for when its camera stopped by itself (PassthroughController).
+        public void RunAr(bool run) => m_ArPose.enabled = run && m_Mode == Mode.SixDof;
 
         void SetMode(Mode mode, bool force)
         {
@@ -391,8 +396,8 @@ namespace CardboardXR.Stereo
                 m_Ease = Vector3.ClampMagnitude(m_Ease + expected - ToVector3(m_Filter.PredictPosition(predictNs)), k_MaxEase);
 
             m_EyesAtCameraAmount = Mathf.MoveTowards(m_EyesAtCameraAmount, EyesAtCamera ? 1f : 0f,
-                Time.unscaledDeltaTime / Mathf.Max(0.01f, m_EyeShiftSeconds));
-            m_ViewFrom = Vector3.MoveTowards(m_ViewFrom, ViewFrom, k_ViewShiftSpeed * Time.unscaledDeltaTime);
+                IsCovered ? 1f : Time.unscaledDeltaTime / Mathf.Max(0.01f, m_EyeShiftSeconds));
+            m_ViewFrom = IsCovered ? ViewFrom : Vector3.MoveTowards(m_ViewFrom, ViewFrom, k_ViewShiftSpeed * Time.unscaledDeltaTime);
             HoldHeading(nowNs);
             var rotation = Correction * trackerRotation;
             var eyes = m_LastEyes;
@@ -522,7 +527,7 @@ namespace CardboardXR.Stereo
             var speed = k_FloorEaseMetersPerSecond;
             if (m_HasMetFloor || !m_HasFloor)
                 speed = (float)HiddenCorrection.Speed(m_Tracking ? m_Filter.Velocity.Length : 0, m_Turn);
-            m_HeightOffset = Mathf.MoveTowards(m_HeightOffset, target, speed * seconds);
+            m_HeightOffset = IsCovered && m_HasFloor ? target : Mathf.MoveTowards(m_HeightOffset, target, speed * seconds);
             if (m_HasFloor && Mathf.Abs(m_HeightOffset - target) < k_FloorMet)
                 m_HasMetFloor = true;
             if (m_HasFloor)
@@ -591,7 +596,7 @@ namespace CardboardXR.Stereo
                 m_Return.AcceptHeight(SessionToWorld);
             var trusted = m_RoomAnchorTracked && m_Tracking && m_Yaw.IsInitialized && m_ConsecutiveRejections == 0 && !m_Hold.IsSliding;
             var hurries = now < m_HurriesUntil;
-            m_Return.SettleSeconds = m_IsRoomScan && hurries ? k_HurrySettleSeconds : m_IsRoomScan && now - m_FoundAt < k_JustFoundSeconds ? RoomReturn.k_QuickSettleSeconds : RoomReturn.k_SettleSeconds;
+            m_Return.SettleSeconds = m_IsRoomScan && (hurries || IsCovered) ? k_HurrySettleSeconds : m_IsRoomScan && now - m_FoundAt < k_JustFoundSeconds ? RoomReturn.k_QuickSettleSeconds : RoomReturn.k_SettleSeconds;
             m_Return.Update(SessionToWorld, m_RoomAnchor, EyesInSession, trusted, seconds);
             if (m_RoomIsRight)
                 m_Return.Accept(SessionToWorld);

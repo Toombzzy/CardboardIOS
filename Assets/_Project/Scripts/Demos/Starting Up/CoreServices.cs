@@ -69,6 +69,8 @@ namespace CardboardXR.Demos
             }
             if (m_Rig != null && m_Fusion != null && m_Passthrough != null)
                 (Cover = gameObject.AddComponent<StartCover>()).Initialize(this);
+            if (m_Passthrough != null && m_Room != null)
+                m_Passthrough.ToggledOff += () => m_Room.Say("The camera's view is off. Passthrough or Scan Room brings it back");
             VisionSettings.Changed += OnSettingChanged;
             OnSettingChanged(VisionSettings.WindowOpacity);
         }

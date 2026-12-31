@@ -475,6 +475,13 @@ namespace ProjectBootstrap
             foreach (var material in materials)
                 material.SetTexture("_RoomMap", smooth);
             Render(camera, Path.Combine(folder, "camera-room.png"), -22f, 0f, scene);
+            // The same by the lowest and the highest camera quality.
+            foreach (var level in new[] { 0, CardboardXR.Stereo.CameraQuality.Names.Length - 1 })
+            {
+                Shader.SetGlobalFloat("_CameraFilter", CardboardXR.Stereo.CameraQuality.At(level).Filter);
+                Render(camera, Path.Combine(folder, $"camera-room-{CardboardXR.Stereo.CameraQuality.Names[level].ToLowerInvariant()}.png"), -22f, 0f, scene);
+            }
+            Shader.SetGlobalFloat("_CameraFilter", 0f);
 
             var ripple = new Material(Resources.Load<Shader>("RoomRipple"));
             ripple.SetVector("_Origin", Vector3.zero);

@@ -4,6 +4,9 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
+        "CardboardXR.Demos",
+        "CardboardXR.UI",
+        "UnityEngine.UI",
         "CardboardXR.Demos.Paint"
     ],
     "includePlatforms": [

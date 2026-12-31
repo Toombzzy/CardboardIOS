@@ -103,6 +103,7 @@ namespace CardboardXR.Demos
         float m_FullShare;
         float m_FullDistance;
         float m_DistanceBeforeFull;
+        float m_LargerBeforeFull;
         Pose m_BeforeFull;
         // The same in AR's session space, and which one, and the recentering it's good for.
         Pose m_BeforeFullInSession;
@@ -894,7 +895,8 @@ namespace CardboardXR.Demos
                 if (on != null)
                     Use(on);
             }
-            if (m_Alone != null || m_Scanning || SettingsSummoner.IsPanelOpen)
+            // Nor does looking past what a pinch is busy with, such as a line being drawn in front of another window.
+            if (m_Alone != null || m_Scanning || SettingsSummoner.IsPanelOpen || m_Claimed != null)
                 m_Focus.Reset();
             else if (m_Focus.Update(on, m_InUse, Time.unscaledDeltaTime, DwellOf(on)) is App next)
                 Use(next);
@@ -1068,6 +1070,9 @@ namespace CardboardXR.Demos
             if (AppLookedAt() is { } on)
             {
                 Use(on);
+                // For the window's size, and nothing in it (PanelGrab).
+                if (WindowCorner.IsOn(gazeTarget))
+                    return true;
                 return Take(on, gazeTarget, source);
             }
             return Take(m_InUse, gazeTarget, source) || OnTop(hasGaze: false) is { } top && top != m_InUse && Take(top, gazeTarget, source);
@@ -1204,6 +1209,15 @@ namespace CardboardXR.Demos
 
         static float DistanceOf(RectTransform window) => window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Distance : M3Theme.k_PanelDistance;
 
+        // How many times its usual size the user has made it (WindowCorner).
+        static float LargerOf(RectTransform window) => window.TryGetComponent<M3Canvas>(out var canvas) ? canvas.Larger : 1f;
+
+        static void SetLarger(RectTransform window, float larger)
+        {
+            if (window.TryGetComponent<M3Canvas>(out var canvas))
+                canvas.Larger = larger;
+        }
+
         static void SetDistance(RectTransform window, float distance)
         {
             if (window.TryGetComponent<M3Canvas>(out var canvas) && canvas.Distance != distance)
@@ -1287,6 +1301,8 @@ namespace CardboardXR.Demos
             var slide = SlideOf(window);
             m_BeforeFull = slide?.To ?? new Pose(window.position, window.rotation);
             m_DistanceBeforeFull = slide?.ToDistance ?? DistanceOf(window);
+            m_LargerBeforeFull = LargerOf(window);
+            SetLarger(window, 1f);
             m_BeforeFullInSession = PanelGrab.InSession(m_BeforeFull, m_Core.Fusion.SessionToWorld);
             m_FullSpace = m_Core.Fusion.Spaces;
             m_FullRecenteredFrame = m_Core.Fusion.RecenteredFrame;
@@ -1466,6 +1482,7 @@ namespace CardboardXR.Demos
             if (window == null)
                 return;
             SetDistance(window, m_DistanceBeforeFull);
+            SetLarger(window, m_LargerBeforeFull);
             window.TryGetComponent<PanelGrab>(out var grab);
             var fusion = m_Core.Fusion;
             var isSameSpace = m_FullSpace == fusion.Spaces && fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
@@ -1524,14 +1541,14 @@ namespace CardboardXR.Demos
         }
 
         // As the row has it (WindowRow.OnCircle), for a window that's as far away as its canvas is made for.
-        static Vector2 Size(RectTransform window) => WindowRow.OnCircle(WindowBar.SizeWith(window) * M3Theme.DpToMeters(1f, M3Theme.k_PanelDistance));
+        static Vector2 Size(RectTransform window) => WindowRow.OnCircle(WindowBar.SizeWith(window) * M3Theme.DpToMeters(LargerOf(window), M3Theme.k_PanelDistance));
 
         // The same for one that may be nearer or farther than that, as the user can put it anywhere.
         Vector2 SizeThere(RectTransform window)
         {
             if (!window.TryGetComponent<PanelGrab>(out var grab) || !grab.IsKept && !grab.IsHeld)
                 return Size(window);
-            var larger = Mathf.Clamp(DistanceOf(window) / Mathf.Max(0.1f, m_Row.DistanceOf(window.position)), 0.25f, 4f);
+            var larger = LargerOf(window) * Mathf.Clamp(DistanceOf(window) / Mathf.Max(0.1f, m_Row.DistanceOf(window.position)), 0.25f, 4f);
             return WindowRow.OnCircle(WindowBar.SizeWith(window) * M3Theme.DpToMeters(larger, M3Theme.k_PanelDistance));
         }
 

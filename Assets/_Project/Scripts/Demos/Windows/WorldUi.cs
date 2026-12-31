@@ -7,7 +7,7 @@ namespace CardboardXR.Demos
 {
     // Helpers for demos that build their panels at runtime with the Material kit (CardboardXR.UI.M3):
     // a panel the gaze pointer works (look, then pinch or tap the screen), laid out in dp, that a pinch
-    // can carry (PanelGrab) and its corner's circles close or make full screen (WindowBadge), and where to put it.
+    // can carry (PanelGrab) or make larger (WindowCorner) and its corner's circles close or make full screen (WindowBadge), and where to put it.
     public static class WorldUi
     {
         const int k_SortingOrder = -1;
@@ -33,8 +33,9 @@ namespace CardboardXR.Demos
             panel.gameObject.AddComponent<GazeCanvas>();
             // Drawn before the settings panel, the pointer and the hand, which would otherwise show through it.
             panel.GetComponent<Canvas>().sortingOrder = k_SortingOrder;
-            panel.gameObject.AddComponent<PanelGrab>();
+            var grab = panel.gameObject.AddComponent<PanelGrab>();
             panel.gameObject.AddComponent<WindowShadow>();
+            grab.Corner = WindowCorner.Add(panel, grab);
             WindowBadge.Add(panel, canFill: true);
             return panel;
         }
@@ -48,6 +49,9 @@ namespace CardboardXR.Demos
             bar.gameObject.AddComponent<WindowBar>();
             bar.anchorMin = bar.anchorMax = new Vector2(0.5f, 0f);
             bar.anchoredPosition = new Vector2(0f, -k_BarGap - height / 2f);
+            // The menus over the palm's toolbar are moved by that together, and have no line of their own.
+            if (window.TryGetComponent<PanelGrab>(out var grab))
+                BarGrip.Add(bar, grab);
             return bar;
         }
 

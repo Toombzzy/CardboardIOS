@@ -25,6 +25,7 @@ namespace CardboardXR.Stereo
         const int k_QuickChecks = 12;
         const int k_MoreChecks = 4;
         const float k_Off = 0.025f;
+        const float k_Near = 0.015f;
         const float k_SearchSeconds = 1.5f;
         // After several searches without a room it's most likely none of them.
         const float k_LateSearchSeconds = 20f;
@@ -112,9 +113,10 @@ namespace CardboardXR.Stereo
             }
             KeepDepth();
             NoticeLoss();
-            if (m_Hurried != m_Room.HurriesUntil)
+            var hurried = m_Hurried != m_Room.HurriesUntil;
+            m_Hurried = m_Room.HurriesUntil;
+            if (hurried && m_Room.Hurries)
             {
-                m_Hurried = m_Room.HurriesUntil;
                 m_Searches = 0;
                 m_NextLook = m_NextCheck = m_NextSearch = 0f;
                 // Where it's thought to be may be wrong: a few looks that don't fit are enough to search again.
@@ -268,6 +270,9 @@ namespace CardboardXR.Stereo
                     return;
                 var jumped = m_Fix.Add(found.Room, found.Share, eyes, m_Quick > 0);
                 m_Quick = jumped ? k_QuickChecks : m_Fix.LastOff > k_Off ? Mathf.Max(m_Quick - 1, k_MoreChecks) : Mathf.Max(0, m_Quick - 1);
+                // Somebody waits, and it's as near as a comparison can tell.
+                if (m_Room.Hurries && !jumped && found.Share >= RoomFix.k_Fits && m_Fix.LastOff < k_Near)
+                    m_Quick = Mathf.Max(0, m_Quick - 3);
                 if (jumped || m_Quick == 0)
                     m_LinesUpUntil = 0f;
                 if (jumped)

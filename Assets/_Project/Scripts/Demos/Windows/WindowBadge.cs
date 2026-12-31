@@ -9,7 +9,7 @@ namespace CardboardXR.Demos
     // The small gray circles above a window's top right corner, flat with the window: the one at the corner makes an app's
     // window full screen, or puts it back (DemoManager.ToggleFull), and the one to its left closes it. A panel that can't be full
     // screen only has the second, at the corner. The one left of those locks the window where it is, and is red while it does (PanelGrab.Lock). Between those two is the loudspeaker, in a window that has sound: a pinch opens
-    // a slider for that window's own volume (VolumeSlider), or, in one with a web page, turns its sound off or on. Beside the lock may be one of the app's own, as for how a
+    // a slider for that window's own volume (VolumeSlider), or, in one with a web page, turns its sound off or on. Next to the lock is one that puts the window's usual size back, after its corner was pulled (WindowCorner), and then there may be one of the app's own, as for how a
     // Nintendo DS game's screens lie (Demo.CircleIcon), and one that puts the window away while its music or video goes on (DemoManager.Minimise). They're faint until they're looked at. WorldUi.Panel gives one to every panel, and closing then closes the app the panel belongs to, unless Closing says
     // otherwise. It also shows whether the window is the one in use: the others are a little faint (DemoManager.Shown).
     public class WindowBadge : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
@@ -46,7 +46,10 @@ namespace CardboardXR.Demos
         VolumeSlider m_Slider;
         float m_ShownVolume = -1f;
 
-        enum Extra { None, Own, Away, Sound }
+        // Puts the window's usual size back (WindowCorner).
+        WindowBadge m_Usual;
+
+        enum Extra { None, Own, Away, Sound, Usual }
         bool m_WasLocked;
         bool m_IsPlaced;
         M3Fade m_Fade;
@@ -93,6 +96,11 @@ namespace CardboardXR.Demos
             {
                 badge.m_Lock = Circle(window, "Lock Window", "lock_open");
                 badge.m_Lock.m_Locks = grab;
+                if (grab.Corner != null)
+                {
+                    badge.m_Usual = Circle(window, "Usual Size", "restart_alt");
+                    badge.m_Usual.m_Extra = Extra.Usual;
+                }
                 badge.PlaceLock();
             }
             return badge;
@@ -132,7 +140,7 @@ namespace CardboardXR.Demos
         void PlaceLock()
         {
             var at = m_Rect.anchoredPosition;
-            foreach (var next in new[] { m_Sound, m_Lock, m_Own, m_Away })
+            foreach (var next in new[] { m_Sound, m_Lock, m_Usual, m_Own, m_Away })
             {
                 if (next != null && next.gameObject.activeSelf)
                     next.m_Rect.anchoredPosition = at += Vector2.left * k_Apart;
@@ -152,11 +160,15 @@ namespace CardboardXR.Demos
                 ShowVolume(demos.VolumeOf(gameObject.scene));
             if (loudness != Loudness.Slider && m_Sound.m_Slider != null && m_Sound.m_Slider.IsShown)
                 m_Sound.m_Slider.Show(false);
-            if (m_Sound.gameObject.activeSelf == heard && m_Own.gameObject.activeSelf == (icon != null) && m_Away.gameObject.activeSelf == away)
+            // Full screen it has another size.
+            var usual = m_Usual != null && !demos.IsFull(gameObject.scene);
+            if ((m_Usual == null || m_Usual.gameObject.activeSelf == usual) && m_Sound.gameObject.activeSelf == heard && m_Own.gameObject.activeSelf == (icon != null) && m_Away.gameObject.activeSelf == away)
                 return;
             m_Own.gameObject.SetActive(icon != null);
             m_Away.gameObject.SetActive(away);
             m_Sound.gameObject.SetActive(heard);
+            if (m_Usual != null)
+                m_Usual.gameObject.SetActive(usual);
             PlaceLock();
         }
 
@@ -191,6 +203,8 @@ namespace CardboardXR.Demos
         {
             if (m_Locks != null)
                 m_Locks.Lock(!m_Locks.IsLocked);
+            else if (m_Extra == Extra.Usual)
+                m_Window.GetComponent<PanelGrab>().Corner.Reset();
             else if (m_Extra == Extra.Own && CoreServices.Instance != null)
                 CoreServices.Instance.Demos.PressCircle(gameObject.scene);
             else if (m_Extra == Extra.Sound && CoreServices.Instance != null)

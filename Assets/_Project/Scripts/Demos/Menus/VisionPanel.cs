@@ -24,12 +24,14 @@ namespace CardboardXR.Demos
         const float k_Padding = 10f;
         // Under it, as an app's buttons are.
         const float k_FooterHeight = 60f;
-        // The most settings a page has room for, and the most pages there are.
+        // The most settings a page has room for.
         public const int k_MaxRows = 8;
         // The buttons in the rows are made this much smaller, which keeps them clear of each other; what's written beside them isn't.
         const float k_ButtonScale = 0.78f;
         const float k_RowButton = M3Theme.k_Target * k_ButtonScale;
         const float k_RowHeight = WorldUi.k_InnerHeight / k_MaxRows;
+        public const int k_MaxPages = 9;
+        const float k_TabHeight = WorldUi.k_InnerHeight / k_MaxPages;
         const float k_RailWidth = 152f;
         const float k_RowsWidth = k_Width - 2f * k_Padding - k_RailWidth - k_Padding;
         const float k_TitleWidth = 148f;
@@ -172,7 +174,7 @@ namespace CardboardXR.Demos
             var index = 0;
             foreach (VisionPage page in Enum.GetValues(typeof(VisionPage)))
             {
-                var y = top - k_RowHeight / 2f - index++ * k_RowHeight;
+                var y = top - k_TabHeight / 2f - index++ * k_TabHeight;
                 m_Tabs[page] = M3.Button($"Page {page}", m_Root, VisionSettings.PageTitle(page), M3Button.Variant.Segment, new Vector2(railX, y),
                     () => Press(() => ShowPage(page)), VisionSettings.PageIcon(page), k_RailWidth / k_ButtonScale);
                 Shrink(m_Tabs[page]);

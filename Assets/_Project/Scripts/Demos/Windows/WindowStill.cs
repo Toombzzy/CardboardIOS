@@ -35,6 +35,8 @@ namespace CardboardXR.Demos
                 picture != null ? Color.black : Color.Lerp(entry.Tint, Color.black, 0.65f), WorldUi.k_Radius);
             root.gameObject.AddComponent<GazeCanvas>();
             root.GetComponent<Canvas>().sortingOrder = window.TryGetComponent<Canvas>(out var over) ? over.sortingOrder : 0;
+            if (canvas != null)
+                root.GetComponent<M3Canvas>().Larger = canvas.Larger;
             var still = root.gameObject.AddComponent<WindowStill>();
             still.m_Window = window;
             still.m_WindowCanvas = canvas;
@@ -90,6 +92,8 @@ namespace CardboardXR.Demos
             transform.SetPositionAndRotation(m_Window.position, m_Window.rotation);
             if (m_WindowCanvas != null && m_Canvas.Distance != m_WindowCanvas.Distance)
                 m_Canvas.SetDistance(m_WindowCanvas.Distance);
+            if (m_WindowCanvas != null)
+                m_Canvas.Larger = m_WindowCanvas.Larger;
         }
 
         void LateUpdate()

@@ -22,11 +22,30 @@ const tell = message => { try { webkit.messageHandlers.maps.postMessage(message)
 const by = id => document.getElementById(id);
 const rad = Math.PI / 180;
 let map, pano, service, inStreet = false, hinting = 0;
-window.gm_authFailure = () => tell({ problem: "Google didn't accept the key. Check that it's right and that the Maps JavaScript API is on for it.", badKey: 1 });
+// Google says why it won't show the map only in the console: "Google Maps JavaScript API error: RefererNotAllowedMapError", and a link.
+let trouble = "";
+const say = console.error;
+console.error = (...words) => {
+  const name = /\b([A-Za-z]+MapError)\b/.exec(words.join(" "))?.[1];
+  // Some are only a warning over a map that works.
+  if (name) { trouble = name; if (map && !isRefused) tell({ note: "Google says: " + name }); }
+  say.apply(console, words);
+};
+// The name comes a moment before or after this does, in no fixed order.
+let isRefused = false;
+function refused() {
+  isRefused = true;
+  setTimeout(() => tell({ badKey: trouble }), 300);
+}
+window.gm_authFailure = refused;
+addEventListener("error", event => { if (!map) tell({ problem: "Google Maps didn't start: " + event.message }); });
+addEventListener("unhandledrejection", event => { if (!map) tell({ problem: "Google Maps didn't start: " + (event.reason?.message ?? event.reason) }); });
 
 function start() {
   map = new google.maps.Map(by("map"), { center: { lat: 25, lng: 5 }, zoom: 3, disableDefaultUI: true, gestureHandling: "none", keyboardShortcuts: false,
     clickableIcons: false, isFractionalZoomEnabled: false, tilt: 0 });
+  // The map is there: whatever goes wrong with the rest, it shows.
+  tell({ ready: 1 });
   // Blue lines wherever there's a Street View to go to.
   new google.maps.StreetViewCoverageLayer().setMap(map);
   // Nothing of its own to press: the app turns it with the head.
@@ -35,7 +54,6 @@ function start() {
   service = new google.maps.StreetViewService();
   // The app makes the page another size as Street View opens, which Street View has to be told: it went on drawing at the old one, in a small box.
   addEventListener("resize", fit);
-  tell({ ready: 1 });
 }
 
 const WIDE = 0.7;
@@ -66,7 +84,7 @@ function placeAt(x, y) {
 }
 
 async function enter(x, y) {
-  if (inStreet || !map.getProjection()) return;
+  if (inStreet || !service || !map.getProjection()) return;
   const location = placeAt(x, y);
   // About a fingertip on the map, however far out it's zoomed.
   const radius = Math.min(10000, Math.max(50, 40 * 156543 * Math.cos(location.lat() * rad) / 2 ** map.getZoom()));
@@ -145,10 +163,18 @@ window.mapsSearch = async address => {
   }
 };
 
-const script = document.createElement("script");
-script.src = "https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=start&key=" + encodeURIComponent(window.mapsKey ?? "");
-script.onerror = () => tell({ problem: "Google Maps didn't load. Check your connection, then open Maps again." });
-document.head.append(script);
+// Tried a few times: the phone may only just have got its connection back.
+function load(tries) {
+  const script = document.createElement("script");
+  script.src = "https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=start&key=" + encodeURIComponent(window.mapsKey ?? "");
+  script.onerror = () => {
+    script.remove();
+    if (tries > 1) setTimeout(load, 1500, tries - 1);
+    else tell({ problem: "Google Maps didn't load. Check the phone's internet, then press Try again." });
+  };
+  document.head.append(script);
+}
+load(4);
 </script>
 </body>
 </html>

@@ -293,6 +293,15 @@ namespace CardboardXR.Stereo.Tests
             {
                 Assert.AreEqual(WorldUi.WindowSize, WindowBar.SizeWith(panel));
                 var bar = WorldUi.Bar("Bar", panel, 80f);
+                // Between its buttons, and around it, it moves the window.
+                var button = M3.ToolbarItem("Button", bar, "close", "Button", Vector2.zero, 120f, null);
+                Assert.LessOrEqual(((RectTransform)button.transform).rect.width, 100f, "room between two");
+                Assert.IsFalse(PanelGrab.IsEmptyPart(button.gameObject, panel));
+                foreach (var part in new[] { bar.gameObject, bar.GetComponentInChildren<BarGrip>().gameObject })
+                {
+                    Assert.IsTrue(BarGrip.IsOn(part) && PanelGrab.IsEmptyPart(part, panel), part.name);
+                }
+                Assert.IsFalse(BarGrip.IsOn(panel.gameObject));
                 foreach (var height in new[] { WorldUi.k_WindowHeight, 200f })
                 {
                     panel.sizeDelta = new Vector2(WorldUi.k_WindowWidth, height);
@@ -425,7 +434,8 @@ namespace CardboardXR.Stereo.Tests
             try
             {
                 var badges = panel.GetComponentsInChildren<WindowBadge>();
-                Assert.AreEqual(3, badges.Length);
+                Assert.AreEqual(4, badges.Length);
+                Assert.AreEqual(48f, ((RectTransform)badges[2].transform).anchoredPosition.x - ((RectTransform)badges[3].transform).anchoredPosition.x, 1e-3f, "the usual size next to the lock");
                 Assert.IsTrue(badges[2].IsLock);
                 Assert.AreEqual(48f, ((RectTransform)badges[0].transform).anchoredPosition.x - ((RectTransform)badges[2].transform).anchoredPosition.x, 1e-3f, "the lock left of the others");
                 Assert.IsFalse(badges[0].IsFullScreen, "the one that closes is found first");
@@ -443,6 +453,46 @@ namespace CardboardXR.Stereo.Tests
                     Assert.AreEqual(0f, Quaternion.Angle(panel.rotation, badge.rotation), 1e-3f);
                 }
                 Assert.IsFalse(PanelGrab.IsEmptyPart(badge.gameObject, panel));
+            }
+            finally
+            {
+                Object.DestroyImmediate(panel.gameObject);
+            }
+        }
+
+        // Pulled by its top left corner, the opposite one stays, and the usual size puts it back exactly.
+        [Test]
+        public void ACornerMakesAWindowLarger()
+        {
+            var panel = WorldUi.Panel("Test", null, WorldUi.WindowSize, M3Theme.k_PanelDistance);
+            try
+            {
+                panel.SetPositionAndRotation(new Vector3(0.3f, 0.1f, 2f), Quaternion.Euler(0f, 9f, 0f));
+                var before = panel.position;
+                var corner = panel.GetComponent<PanelGrab>().Corner;
+                Assert.IsTrue(WindowCorner.IsOn(corner.gameObject));
+                var corners = new Vector3[4];
+                panel.GetWorldCorners(corners);
+                var (topLeft, bottomRight) = (corners[1], corners[3]);
+                var outward = topLeft - bottomRight;
+                // The hand is half a meter away, toward the corner.
+                Vector3 Hand(float by) => (topLeft + by * outward).normalized * 0.5f;
+                corner.Begin(Vector3.zero, Hand(0f));
+                corner.Pull(Vector3.zero, Hand(0.01f), 1f);
+                Assert.AreEqual(1f, panel.GetComponent<M3Canvas>().Larger, "a shaky pinch does nothing");
+                foreach (var (by, larger) in new[] { (0.5f, 1.5f), (5f, WindowCorner.k_Largest), (-0.9f, WindowCorner.k_Smallest) })
+                {
+                    corner.Pull(Vector3.zero, Hand(by), 10f);
+                    Assert.AreEqual(larger, panel.GetComponent<M3Canvas>().Larger, 1e-3f);
+                    panel.GetWorldCorners(corners);
+                    Assert.Less((corners[3] - bottomRight).magnitude, 1e-4f, "the other corner stays");
+                    if (by == 0.5f)
+                        Assert.Less((corners[1] - topLeft - by * outward).magnitude, 1e-3f, "and this one is where the hand is");
+                }
+                Assert.IsTrue(corner.LetGo());
+                corner.Reset();
+                Assert.Less((panel.position - before).magnitude, 1e-4f);
+                Assert.AreEqual(1f, panel.GetComponent<M3Canvas>().Larger);
             }
             finally
             {

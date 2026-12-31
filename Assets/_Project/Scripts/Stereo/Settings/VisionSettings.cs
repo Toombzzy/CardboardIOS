@@ -8,6 +8,7 @@ namespace CardboardXR.Stereo
     public enum VisionPage
     {
         Lenses,
+        Camera,
         Edges,
         Picture,
         Comfort,
@@ -174,17 +175,22 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting Distortion = Percent(VisionPage.Lenses, "distortion", "Lens correction",
             "How much bending is undone. Change it if straight lines look curved", 0f, 200f, 5f, 100f);
 
+        // Camera: how it shows the room around the user. High is what it was before there was a choice.
+        public static readonly VisionSetting CameraQuality = Choice(VisionPage.Camera, "cameraQuality", "Camera quality",
+            "How sharp the room looks. Ultra is the finest and makes the phone hotter; lower keeps it cooler", new[] { 0f, 1f, 2f, 3f, 4f },
+            Stereo.CameraQuality.k_High, v => Stereo.CameraQuality.Names[Mathf.Clamp(Mathf.RoundToInt(v), 0, 4)]);
+
         // Where the camera is from the eyes, which is as much the viewer's doing as the phone's. The defaults suit a phone
         // with its camera at the left end, in a Cardboard viewer.
-        public static readonly VisionSetting SideView = Percent(VisionPage.Lenses, "sideView", "Real viewpoint",
+        public static readonly VisionSetting SideView = Percent(VisionPage.Camera, "sideView", "Real viewpoint",
             "Higher puts your hands exactly where they are, but blurs more beside near things", 0f, 100f, 10f, 0f);
-        public static readonly VisionSetting CameraAside = Range(VisionPage.Lenses, "cameraAside", "Camera to the left",
+        public static readonly VisionSetting CameraAside = Range(VisionPage.Camera, "cameraAside", "Camera to the left",
             "How far left of your nose the camera is. Change it if your hands look off to one side", -100f, 100f, 2f,
             () => 62f, v => Signed(v, "0", " mm"));
-        public static readonly VisionSetting CameraAbove = Range(VisionPage.Lenses, "cameraAbove", "Camera above",
+        public static readonly VisionSetting CameraAbove = Range(VisionPage.Camera, "cameraAbove", "Camera above",
             "How far above your eyes the camera is. Change it if your hands look too high or low", -60f, 60f, 2f,
             () => 20f, v => Signed(v, "0", " mm"));
-        public static readonly VisionSetting CameraAhead = Range(VisionPage.Lenses, "cameraAhead", "Camera in front",
+        public static readonly VisionSetting CameraAhead = Range(VisionPage.Camera, "cameraAhead", "Camera in front",
             "How far in front of your eyes the camera is. Raise it if your hands look too close", 0f, 150f, 2f,
             () => 66f, v => Number(v, "0") + " mm");
 
@@ -192,7 +198,7 @@ namespace CardboardXR.Stereo
         public static Vector3 CameraToEyes => new Vector3(CameraAside.Value, -CameraAbove.Value, -CameraAhead.Value) / 1000f;
 
         // Edges: how much there is to see around the middle.
-        public static readonly VisionSetting LiveView = Percent(VisionPage.Edges, "liveView", "Live picture size",
+        public static readonly VisionSetting LiveView = Percent(VisionPage.Camera, "liveView", "Live picture size",
             "How far the camera's live picture reaches. 100% is true to life; more stretches its edges", 100f, 150f, 5f, 100f);
         public static readonly VisionSetting OuterEdge = Edge("outerEdge", "Outer view", "How far each eye sees out to the side", 0);
         public static readonly VisionSetting InnerEdge = Edge("innerEdge", "Inner view", "How far each eye sees toward the nose", 1);
@@ -215,7 +221,7 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting Warmth = Range(VisionPage.Picture, "warmth", "Warmth",
             "Warmer is more orange, cooler more blue. Viewer view only", -100f, 100f, 10f, () => 0f, v => Signed(v, "0", ""));
         // 60% is 10 ms, in which lamps on 50 Hz mains, which flicker at 100, give each image as much light as the last.
-        public static readonly VisionSetting MotionBlur = Percent(VisionPage.Picture, "motionBlur", "Motion blur",
+        public static readonly VisionSetting MotionBlur = Percent(VisionPage.Camera, "motionBlur", "Motion blur",
             "How much the camera's view smears as you move. Lower is sharper, but grainier in a dim room", 10f, 100f, 10f, 60f);
         public static readonly VisionSetting ScreenLight = Percent(VisionPage.Picture, "screenLight", "Screen light",
             "The phone's own brightness while the app is open. Lower keeps it cooler", 10f, 100f, 10f, 90f, "brightness");
@@ -223,7 +229,7 @@ namespace CardboardXR.Stereo
         // Comfort.
         public static readonly VisionSetting Depth = Percent(VisionPage.Comfort, "depth", "3D depth",
             "How deep 3D looks, in VR and the camera's view", 0f, 150f, 10f, 100f);
-        public static readonly VisionSetting RealDepth = Toggle(VisionPage.Comfort, "realDepth", "Real room depth",
+        public static readonly VisionSetting RealDepth = Toggle(VisionPage.Camera, "realDepth", "Real room depth",
             "The camera's view in true 3D, on iPhones with LiDAR. Turn off if edges ripple", true);
         public static readonly VisionSetting MenuSize = Percent(VisionPage.Comfort, "menuSize", "Menu size",
             "The size of menus and their text", 100f, 220f, 10f, 160f, "uiScale");
@@ -236,6 +242,10 @@ namespace CardboardXR.Stereo
 
         public static readonly VisionSetting GameSize = Range(VisionPage.Comfort, "gameSize", "Game screen",
             "How far around you games reach full screen. Lower it to see their corners more easily", 70f, 120f, 5f, () => 110f, Degrees);
+
+        public static readonly VisionSetting GameSharpness = Choice(VisionPage.Comfort, "gameSharpness", "3DS sharpness",
+            "How much finer 3DS games are drawn than on the console. Lower it if one stutters. From the next time a game opens", new[] { 2f, 3f, 4f },
+            3f, v => Mathf.RoundToInt(v) + "x");
 
         public static readonly VisionSetting WindowShadows = Toggle(VisionPage.Picture, "windowShadows", "Window shadows",
             "A soft dark line right under each large window", true);
@@ -314,6 +324,7 @@ namespace CardboardXR.Stereo
         public static string PageIcon(VisionPage page) => page switch
         {
             VisionPage.Lenses => "lens",
+            VisionPage.Camera => "photo_camera",
             VisionPage.Controllers => "sports_esports",
             VisionPage.Room => "view_in_ar",
             VisionPage.Edges => "vrpano",
@@ -327,9 +338,8 @@ namespace CardboardXR.Stereo
 
         // Whether a setting changes how the picture meets the lenses, so the eyes have to be made again.
         public static bool IsLens(VisionSetting setting) =>
-            setting.Page == VisionPage.Lenses && setting != SideView && setting != CameraAside && setting != CameraAbove &&
-            setting != CameraAhead || setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges && setting != VideoSize &&
-            setting != LiveView;
+            setting.Page == VisionPage.Lenses ||
+            setting.Page == VisionPage.Edges && setting != EdgeFade && setting != FillEdges && setting != VideoSize;
 
         public static void ResetPage(VisionPage page)
         {

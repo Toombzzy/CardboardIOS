@@ -63,7 +63,38 @@ namespace CardboardXR.Stereo.Tests
                 Assert.That(VisionSettings.OnPage(page).Count, Is.InRange(1, VisionPanel.k_MaxRows), page.ToString());
                 Assert.IsNotEmpty(M3Icons.Glyph(VisionSettings.PageIcon(page)), page.ToString());
             }
-            Assert.LessOrEqual(Enum.GetValues(typeof(VisionPage)).Length, VisionPanel.k_MaxRows, "the pages share the rows' height");
+            Assert.LessOrEqual(Enum.GetValues(typeof(VisionPage)).Length, VisionPanel.k_MaxPages);
+        }
+
+        [Test]
+        public void EveryCameraQualityIsFinerThanTheLast()
+        {
+            Assert.AreEqual("High", VisionSettings.CameraQuality.Text, "unless it was changed on this computer");
+            Assert.AreEqual(CameraQuality.Names.Length, VisionSettings.CameraQuality.Choices.Length);
+            for (var i = 1; i < CameraQuality.Names.Length; i++)
+            {
+                var (less, more) = (CameraQuality.At(i - 1), CameraQuality.At(i));
+                Assert.GreaterOrEqual(more.Height(1440, 1440), less.Height(1440, 1440));
+                Assert.GreaterOrEqual(more.Filter, less.Filter);
+                Assert.GreaterOrEqual(more.Eyes, less.Eyes);
+                Assert.GreaterOrEqual(more.Outline, less.Outline);
+                Assert.Greater(more.Height(1440, 1440) + more.Filter + more.Eyes, less.Height(1440, 1440) + less.Filter + less.Eyes);
+            }
+            Assert.AreEqual(1440, CameraQuality.At(3f).Height(1440, 3024), "High is as it was");
+            Assert.AreEqual(3024, CameraQuality.At(4f).Height(1440, 3024));
+        }
+
+        // Only a picture as tall and as quick is worth being larger.
+        [Test]
+        public void UltraNeverGivesUpTheRateOrTheShapeForSize()
+        {
+            var usual = new Vector2Int(1920, 1440);
+            const int ultra = 4096;
+            Assert.IsTrue(CameraFormat.IsBetter(new Vector2Int(4032, 3024), 60, usual, 60, ultra));
+            Assert.IsFalse(CameraFormat.IsBetter(new Vector2Int(4032, 3024), 60, usual, 60));
+            Assert.IsFalse(CameraFormat.IsBetter(new Vector2Int(4032, 3024), 30, usual, 60, ultra));
+            Assert.IsFalse(CameraFormat.IsBetter(new Vector2Int(3840, 2160), 60, usual, 60, ultra));
+            Assert.IsTrue(CameraFormat.IsBetter(usual, 60, new Vector2Int(4032, 3024), 60), "and back again");
         }
 
         [Test]

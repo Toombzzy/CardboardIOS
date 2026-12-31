@@ -45,7 +45,6 @@ namespace CardboardXR.Demos.Games
         // Why it couldn't even be started, or null.
         string m_Problem;
         Texture2D m_Texture;
-        byte[] m_Pixels = new byte[1024 * 1024 * 4];
         readonly int[] m_Size = new int[2];
         float m_Aspect;
         bool m_Paused;
@@ -270,11 +269,9 @@ namespace CardboardXR.Demos.Games
 
         void ShowPicture()
         {
-            var isNew = ConsoleNative.Frame(m_Pixels, m_Size, out var aspect);
-            var bytes = m_Size[0] * m_Size[1] * 4;
-            if (bytes > m_Pixels.Length)
-                m_Pixels = new byte[bytes];
-            if (!isNew)
+            // Straight into what the chip gets, since a 3DS's picture is large.
+            var isNew = ConsoleNative.Frame(m_Texture != null ? PixelsOf(m_Texture) : IntPtr.Zero, m_Size, out var aspect);
+            if (m_Size[0] <= 0 || m_Size[1] <= 0)
                 return;
             if (m_Texture == null || m_Texture.width != m_Size[0] || m_Texture.height != m_Size[1])
             {
@@ -287,8 +284,10 @@ namespace CardboardXR.Demos.Games
                     filterMode = FilterMode.Bilinear,
                 };
                 m_Upper.texture = m_Lower.texture = m_Texture;
+                isNew = ConsoleNative.Frame(PixelsOf(m_Texture), m_Size, out aspect);
             }
-            Unity.Collections.NativeArray<byte>.Copy(m_Pixels, m_Texture.GetRawTextureData<byte>(), bytes);
+            if (!isNew)
+                return;
             m_Texture.Apply(false);
             if (Mathf.Abs(aspect - m_Aspect) > 0.001f)
             {
@@ -298,6 +297,9 @@ namespace CardboardXR.Demos.Games
             if (m_Words.text.Length > 0)
                 Say("");
         }
+
+        static unsafe IntPtr PixelsOf(Texture2D texture) =>
+            (IntPtr)Unity.Collections.LowLevel.Unsafe.NativeArrayUnsafeUtility.GetUnsafePtr(texture.GetRawTextureData<byte>());
 
         void Say(string words)
         {
@@ -326,9 +328,9 @@ namespace CardboardXR.Demos.Games
             {
                 // Each is half of the picture.
                 Rect big, small;
-                (area, big, small) = ScreenLayout.Two(m_Aspect > 0.1f ? m_Aspect * 2f : aspect, m_IsFull, m_Order);
                 // A 3DS's lower screen is as high as the upper, and not as wide.
                 var share = m_Game.System.LowerShare;
+                (area, big, small) = ScreenLayout.Two(m_Aspect > 0.1f ? m_Aspect * 2f : aspect, m_IsFull, m_Order, m_LowerIsBig ? share : 1f, m_LowerIsBig ? 1f : share);
                 Put(m_Upper, m_LowerIsBig ? small : big);
                 Put(m_Lower, ScreenLayout.Inside(m_LowerIsBig ? big : small, share));
                 (m_LowerIsBig ? m_Upper : m_Lower).transform.SetAsLastSibling();
@@ -420,7 +422,7 @@ namespace CardboardXR.Demos.Games
                 Debug.LogWarning($"[Games] {e.Message}");
             }
             Debug.Log($"[Games] Starting a {game.System.Name} game with {game.System.Core}");
-            if (!ConsoleNative.Start(game.System.CorePath, game.Path, saves, system, game.System.Options))
+            if (!ConsoleNative.Start(game.System.CorePath, game.Path, saves, system, game.System.OptionsNow))
                 m_Problem = "The game couldn't be started.";
         }
 

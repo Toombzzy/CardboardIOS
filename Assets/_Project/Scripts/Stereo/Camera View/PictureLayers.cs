@@ -22,8 +22,7 @@ namespace CardboardXR.Stereo
         const int k_FillWidth = 192;
         const int k_FillHeight = 144;
         // The outlines, about as fine as an eye's picture has them.
-        const int k_OutlineWidth = 1024;
-        const int k_OutlineHeight = 768;
+        public const int k_OutlineWidth = 1024;
         static readonly int k_CameraImageId = Shader.PropertyToID("_CameraImage");
         static readonly int k_DepthMapId = Shader.PropertyToID("_DepthMap");
         static readonly int k_DepthTransformId = Shader.PropertyToID("_DepthTransform");
@@ -46,14 +45,15 @@ namespace CardboardXR.Stereo
         // The image, small, with one over its depth in alpha; and the room behind near things, alike.
         public RenderTexture Small { get; }
         public RenderTexture Fill { get; }
+        public int OutlineWidth => m_Outline.width;
 
         // material: of the shader CardboardXR/PassthroughFill.
-        public PictureLayers(Material material)
+        public PictureLayers(Material material, int outline = k_OutlineWidth)
         {
             m_Material = new Material(material) { hideFlags = HideFlags.HideAndDontSave };
             Small = Make("Picture Small", k_FillWidth, k_FillHeight);
             Fill = Make("Picture Behind", k_FillWidth, k_FillHeight);
-            m_Outline = Make("Picture Outline", k_OutlineWidth, k_OutlineHeight);
+            m_Outline = Make("Picture Outline", outline, outline * 3 / 4);
         }
 
         // Takes an image and its depth, by the image's own coordinates. unknown: one over the depth where there's none.

@@ -28,7 +28,8 @@ struct CardboardXRMapsSheet
 
 static NSString* s_MapsNote = nil;
 static NSString* s_MapsProblem = nil;
-static BOOL s_MapsBadKey = NO;
+// Google's name for what's wrong with the key, or @"" if it gave none; nil if nothing is.
+static NSString* s_MapsBadKey = nil;
 static float s_MapsStatus[k_MapsStatus] = {};
 static NSMutableData* s_MapsPicture = nil;
 
@@ -55,6 +56,13 @@ static NSMutableData* s_MapsPicture = nil;
 @end
 
 static CardboardXRMaps* s_Maps = nil;
+
+// Signing the app again may change its name, and with it this.
+static NSString* MapsAddress()
+{
+    NSString* app = [NSBundle.mainBundle.bundleIdentifier lowercaseString];
+    return [@"https://" stringByAppendingString:app.length > 0 ? app : @"extrudedreality.app"];
+}
 
 @implementation CardboardXRMaps
 {
@@ -113,8 +121,7 @@ static CardboardXRMaps* s_Maps = nil;
 {
     memset(s_MapsStatus, 0, sizeof(s_MapsStatus));
     // An address of its own, which a key can be limited to.
-    NSString* app = [NSBundle.mainBundle.bundleIdentifier lowercaseString];
-    [_web loadHTMLString:_page baseURL:[NSURL URLWithString:[@"https://" stringByAppendingString:app]]];
+    [_web loadHTMLString:_page baseURL:[NSURL URLWithString:MapsAddress()]];
 }
 
 - (void)shutdown
@@ -302,7 +309,7 @@ static float MapsNumber(id value)
     if ([body[@"problem"] isKindOfClass:[NSString class]])
         s_MapsProblem = body[@"problem"];
     if (body[@"badKey"] != nil)
-        s_MapsBadKey = YES;
+        s_MapsBadKey = [body[@"badKey"] isKindOfClass:[NSString class]] ? body[@"badKey"] : @"";
 }
 
 // The page goes nowhere else.
@@ -310,6 +317,15 @@ static float MapsNumber(id value)
     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
 {
     decisionHandler(action.navigationType == WKNavigationTypeOther ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+- (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error { [self failed:error]; }
+- (void)webView:(WKWebView*)webView didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error { [self failed:error]; }
+
+- (void)failed:(NSError*)error
+{
+    if (error.code != NSURLErrorCancelled)
+        s_MapsProblem = [@"Google Maps didn't open: " stringByAppendingString:error.localizedDescription ?: @""];
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView
@@ -341,7 +357,7 @@ extern "C" void CardboardXR_MapsPrepare(const char* page, const char* key)
     if (s_Maps != nil)
         return;
     s_MapsNote = s_MapsProblem = nil;
-    s_MapsBadKey = NO;
+    s_MapsBadKey = nil;
     s_Maps = [[CardboardXRMaps alloc] init];
     [s_Maps prepare:MapsText(page) key:MapsText(key)];
 }
@@ -379,7 +395,10 @@ extern "C" char* CardboardXR_MapsTakeProblem() { return MapsTake(&s_MapsProblem)
 
 extern "C" int CardboardXR_MapsTakeBadKey()
 {
-    BOOL bad = s_MapsBadKey;
-    s_MapsBadKey = NO;
-    return bad ? 1 : 0;
+    return s_MapsBadKey != nil ? 1 : 0;
 }
+
+extern "C" char* CardboardXR_MapsTakeTrouble() { return MapsTake(&s_MapsBadKey); }
+
+// Where the page says it's from, which a key may be limited to.
+extern "C" char* CardboardXR_MapsAddress() { return strdup(MapsAddress().UTF8String); }

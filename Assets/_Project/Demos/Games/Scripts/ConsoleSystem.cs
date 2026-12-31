@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using CardboardXR.Hands;
+using CardboardXR.Stereo;
 using UnityEngine;
 
 namespace CardboardXR.Demos.Games
@@ -39,6 +40,9 @@ namespace CardboardXR.Demos.Games
             HasStick = hasStick;
         }
 
+        // Its settings, with the user's own in them.
+        public string OptionsNow => Options.Replace("{sharpness}", Mathf.RoundToInt(VisionSettings.GameSharpness.Value).ToString());
+
         // The buttons that the emulator gets: without those kept, and with the stick's directions.
         public PadButtons Pressed(PadButtons buttons, Vector2 stick)
         {
@@ -75,9 +79,9 @@ namespace CardboardXR.Demos.Games
                 // An iPhone doesn't let apps make code as they run.
                 "pcsx_rearmed_drc=disabled"),
             new ConsoleSystem("PC Engine", "mednafen.pce.fast", new[] { ".pce" }),
-            // Drawn with the graphics chip, at twice the console's own sharpness each way. .cci and .3ds are the same kind of file.
+            // Drawn with the graphics chip, as many times sharper than the console each way as the user likes. .cci and .3ds are the same kind of file.
             new ConsoleSystem("Nintendo 3DS", "azahar", new[] { ".cci", ".3ds", ".cxi", ".3dsx", ".zcci", ".zcxi" },
-                "citra_graphics_api=Vulkan\ncitra_resolution_factor=2\ncitra_layout_option=default\ncitra_analog_function=c_stick\n" +
+                "citra_graphics_api=Vulkan\ncitra_resolution_factor={sharpness}\ncitra_layout_option=default\ncitra_analog_function=c_stick\n" +
                 "citra_enable_mouse_touchscreen=disabled\ncitra_enable_motion=disabled\ncitra_input_type=none",
                 hasTouch: true, kept: PadButtons.ZL | PadButtons.ZR | PadButtons.LeftStick | PadButtons.RightStick, lowerShare: 0.8f, hasStick: true),
         };

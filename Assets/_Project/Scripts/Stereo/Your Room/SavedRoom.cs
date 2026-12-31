@@ -31,6 +31,7 @@ namespace CardboardXR.Stereo
         // The view's height and heading settle on the room for a moment after it's recognized. Nothing is put back
         // until then, or for longer than this, in seconds.
         const float k_SettleSeconds = 0.7f;
+        const float k_HurrySettleSeconds = 0.3f;
         const float k_NoticeSeconds = 5f;
         const float k_MapRequestSeconds = 15f;
 
@@ -121,11 +122,14 @@ namespace CardboardXR.Stereo
             Debug.Log($"[Room] Lining up now, as asked: {State}");
         }
 
+        // The same while the app starts and nothing of the view shows yet (StartCover): the sooner the room is found, the sooner it does.
+        public void HurryWhileCovered(bool covered, float most) => HurriesUntil = covered ? Time.unscaledTime + most : float.NegativeInfinity;
+
         // The room's axes in the world. Going back by the room (HeadPoseFusion) the view is what's moved, so this keeps still.
         public Pose InWorld => m_Fusion.TryGetRoomPlace(out var room) ? room : InSession.GetTransformedBy(m_Fusion.SessionToWorld);
 
         // Whether the room is recognized and the view has settled on it, so places in it can be used.
-        public bool IsKnown => State == RoomState.Recognized && m_KnownFor >= k_SettleSeconds && m_Fusion.IsArTracking;
+        public bool IsKnown => State == RoomState.Recognized && m_KnownFor >= (Hurries ? k_HurrySettleSeconds : k_SettleSeconds) && m_Fusion.IsArTracking;
 
         // A scan is under way: the room isn't looked for.
         public bool IsScanning { get; private set; }

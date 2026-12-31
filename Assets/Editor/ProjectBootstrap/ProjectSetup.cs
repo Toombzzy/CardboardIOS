@@ -30,6 +30,9 @@ namespace ProjectBootstrap
 
             PlayerSettings.companyName = "brenpoly";
             PlayerSettings.productName = "Extruded Reality";
+            // Unity's logo stood in front of the start for two seconds and more, flat, where the eyes each need their own picture. Any license may leave it out since Unity 6.
+            PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.SetApplicationIdentifier(android, "com.brenpoly.cardboardxr");
 
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);

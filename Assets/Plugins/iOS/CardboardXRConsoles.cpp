@@ -17,7 +17,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <atomic>
+#include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #ifdef _WIN32
@@ -488,11 +490,11 @@ namespace
     // What's in the cartridge's battery, as last read from or written to its file.
     std::vector<uint8_t> s_Saved;
 
-    std::string SavePath()
+    std::string SavePath(const char* ending = ".srm")
     {
         size_t from = s_GamePath.find_last_of("/\\");
         std::string name = s_GamePath.substr(from == std::string::npos ? 0 : from + 1);
-        return s_SaveFolder + "/" + name.substr(0, name.find_last_of('.')) + ".srm";
+        return s_SaveFolder + "/" + name.substr(0, name.find_last_of('.')) + ending;
     }
 
     void ReadSave()
@@ -627,6 +629,8 @@ namespace
             {
                 pthread_mutex_unlock(&s_Lock);
                 WriteSave();
+                if (Gpu::s_IsOn)
+                    Gpu::KeepBuilds();
                 pthread_mutex_lock(&s_Lock);
                 while (s_Paused && !s_Stop)
                     pthread_cond_wait(&s_Changed, &s_Lock);
@@ -697,7 +701,7 @@ namespace
         loaded = loaded && s_Core.load_game(&game);
         // One that draws with the graphics chip opens the game once that's ready, in context_reset.
         const bool draws = loaded && s_Hardware.context_reset != NULL;
-        if (draws && !Gpu::Begin(MoltenPath(), s_Negotiation))
+        if (draws && !Gpu::Begin(MoltenPath(), SavePath(".pipelines"), s_Negotiation))
         {
             Fail("The phone's graphics couldn't be made ready for this console.");
             s_Core.deinit();
@@ -848,9 +852,9 @@ extern "C"
         s_Touching = touching != 0;
     }
 
-    // Asks for the next picture, and copies the last one if it's new and there's room. size is always filled in: how wide
-    // and high it is, in pixels. Returns whether it was copied.
-    int CardboardXR_ConsoleFrame(uint8_t* pixels, int capacity, int* size, float* aspect)
+    // Asks for the next picture, and copies the last one if it's new and there's room for one of its size. size is how wide and high the room
+    // is, in pixels, and then the picture. Returns whether it was copied.
+    int CardboardXR_ConsoleFrame(uint8_t* pixels, int* size, float* aspect)
     {
         pthread_mutex_lock(&s_Lock);
         s_Asked = 1;
@@ -859,14 +863,15 @@ extern "C"
         if (Gpu::s_IsOn)
         {
             *aspect = s_Aspect;
-            return Gpu::Take(pixels, capacity, size);
+            return Gpu::Take(pixels, size);
         }
         pthread_mutex_lock(&s_PictureLock);
+        bool fits = pixels != NULL && size[0] == (int)s_Width && size[1] == (int)s_Height;
         size[0] = (int)s_Width;
         size[1] = (int)s_Height;
         *aspect = s_Aspect;
         size_t bytes = s_Picture.size() * sizeof(uint32_t);
-        bool copied = s_IsNew && pixels != NULL && (size_t)capacity >= bytes;
+        bool copied = s_IsNew && fits;
         if (copied)
         {
             memcpy(pixels, s_Picture.data(), bytes);

@@ -23,6 +23,29 @@ namespace CardboardXR.Demos.Paint.Tests
             return facing;
         }
 
+        // With the gaze on the tools' own window nothing was drawn, and that's where it is most of the time.
+        [Test]
+        public void APinchDrawsInFrontOfItsOwnWindowButNotOnItsBarOrAnotherApps()
+        {
+            var own = CardboardXR.Demos.WorldUi.Panel("Own", null, new Vector2(400f, 200f), 1f);
+            var other = CardboardXR.Demos.WorldUi.Panel("Other", null, new Vector2(400f, 200f), 1f);
+            var cube = new GameObject("Cube");
+            try
+            {
+                var bar = CardboardXR.Demos.WorldUi.Bar("Bar", own, 84f);
+                Assert.IsTrue(PaintDemo.IsAir(null, own));
+                Assert.IsTrue(PaintDemo.IsAir(cube, own));
+                Assert.IsTrue(PaintDemo.IsAir(own.gameObject, own));
+                Assert.IsFalse(PaintDemo.IsAir(bar.gameObject, own));
+                Assert.IsFalse(PaintDemo.IsAir(other.gameObject, own));
+            }
+            finally
+            {
+                foreach (var made in new[] { own.gameObject, other.gameObject, cube })
+                    Object.DestroyImmediate(made);
+            }
+        }
+
         [Test]
         public void OnePointMakesNothing()
         {

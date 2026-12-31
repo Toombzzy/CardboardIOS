@@ -88,6 +88,7 @@ namespace CardboardXR.UI
             ["public"] = 0xe80b,
             ["folder"] = 0xe2c7,
             ["chair"] = 0xefed,
+            ["photo_camera"] = 0xe412,
             ["volume_up"] = 0xe050,
             ["volume_down"] = 0xe04d,
             ["volume_off"] = 0xe04f,

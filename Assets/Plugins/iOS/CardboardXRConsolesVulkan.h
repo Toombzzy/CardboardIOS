@@ -11,7 +11,9 @@ namespace Gpu
 #define GPU_DEVICE(X) X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) \
     X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) X(CmdBeginRenderPass) X(QueueSubmit) X(CreateFence) X(DestroyFence) X(ResetFences) X(GetFenceStatus) \
     X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(AllocateMemory) X(FreeMemory) X(BindBufferMemory) X(MapMemory) \
-    X(CreateFramebuffer) X(DestroyFramebuffer) X(DeviceWaitIdle) X(DestroyDevice)
+    X(CreateFramebuffer) X(DestroyFramebuffer) X(DeviceWaitIdle) X(DestroyDevice) \
+    X(CreateGraphicsPipelines) X(DestroyPipeline) X(CmdBindPipeline) X(CmdDraw) X(CmdDrawIndexed) X(DestroyShaderModule) X(DestroyPipelineLayout) \
+    X(DestroyRenderPass) X(CreatePipelineCache) X(DestroyPipelineCache) X(GetPipelineCacheData)
 #define GPU_FIELD(name) PFN_vk##name name;
     struct Calls
     {
@@ -33,6 +35,8 @@ namespace Gpu
         unsigned width, height;
         // Not finished by the chip yet, as far as is known.
         bool isUnderWay;
+        // Being read by Unity.
+        bool isTaken;
         // Counts up, so the newest is known. 0 before its first and once it's been shown.
         uint64_t turn;
     };
@@ -59,6 +63,7 @@ namespace Gpu
     pthread_mutex_t s_QueueLock = PTHREAD_MUTEX_INITIALIZER;
     // Guards what follows. Taken after s_QueueLock where both are.
     pthread_mutex_t s_CopyLock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_cond_t s_Taken = PTHREAD_COND_INITIALIZER;
     Copy s_Copies[k_Copies];
     uint64_t s_Turn;
     std::map<VkFramebuffer, Target> s_Targets;
@@ -75,6 +80,8 @@ namespace Gpu
         explicit Locked(pthread_mutex_t* which) : lock(which) { pthread_mutex_lock(lock); }
         ~Locked() { pthread_mutex_unlock(lock); }
     };
+
+#include "CardboardXRConsolesBuilds.h"
 
     // ---- Copying ----
 
@@ -154,7 +161,7 @@ namespace Gpu
         Copy* copy = NULL;
         for (Copy& each : s_Copies)
         {
-            if (!each.isUnderWay && (copy == NULL || each.turn < copy->turn))
+            if (!each.isUnderWay && !each.isTaken && (copy == NULL || each.turn < copy->turn))
                 copy = &each;
         }
         if (copy == NULL || width == 0 || height == 0 || s_Image == VK_NULL_HANDLE)
@@ -204,26 +211,31 @@ namespace Gpu
         copy->isUnderWay = true;
     }
 
-    // The newest finished picture, upside down as Unity has them, if it hasn't been taken yet and there's room.
-    bool Take(uint8_t* pixels, int capacity, int* size)
+    // The newest finished picture, upside down as Unity has them, if it hasn't been taken yet and it's of the size there's room for. size is then its size.
+    // The game goes on meanwhile: it has two others to copy to.
+    bool Take(uint8_t* pixels, int* size)
     {
-        Locked locked(&s_CopyLock);
-        if (!s_IsOn)
-            return false;
-        LookWhatIsDone();
         Copy* newest = NULL;
-        for (Copy& each : s_Copies)
         {
-            if (!each.isUnderWay && each.turn > 0 && (newest == NULL || each.turn > newest->turn))
-                newest = &each;
+            Locked locked(&s_CopyLock);
+            if (!s_IsOn)
+                return false;
+            LookWhatIsDone();
+            for (Copy& each : s_Copies)
+            {
+                if (!each.isUnderWay && each.turn > 0 && (newest == NULL || each.turn > newest->turn))
+                    newest = &each;
+            }
+            if (newest == NULL)
+                return false;
+            bool fits = pixels != NULL && size[0] == (int)newest->width && size[1] == (int)newest->height;
+            size[0] = (int)newest->width;
+            size[1] = (int)newest->height;
+            if (!fits)
+                return false;
+            newest->isTaken = true;
         }
-        if (newest == NULL)
-            return false;
-        size[0] = (int)newest->width;
-        size[1] = (int)newest->height;
         const size_t row = newest->width;
-        if (pixels == NULL || (size_t)capacity < row * newest->height * 4)
-            return false;
         for (unsigned y = 0; y < newest->height; y++)
         {
             const uint32_t* from = (const uint32_t*)newest->pixels + y * row;
@@ -232,6 +244,9 @@ namespace Gpu
             for (size_t x = 0; x < row; x++)
                 to[x] = from[x] | 0xFF000000u;
         }
+        Locked locked(&s_CopyLock);
+        newest->isTaken = false;
+        pthread_cond_broadcast(&s_Taken);
         // It and any older ones have had their time.
         uint64_t shown = newest->turn;
         for (Copy& each : s_Copies)
@@ -275,12 +290,14 @@ namespace Gpu
                 s_DrawnTo = target->second;
             }
         }
+        Hurry();
         s_Vk.CmdBeginRenderPass(commands, about, contents);
     }
 
     // The emulator has s_QueueLock, by OnLockQueue.
     VKAPI_ATTR VkResult VKAPI_CALL OnSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo* work, VkFence fence)
     {
+        Hurry();
         VkResult result = s_Vk.QueueSubmit(queue, count, work, fence);
         if (result != VK_SUCCESS)
             return result;
@@ -309,6 +326,26 @@ namespace Gpu
             return (PFN_vkVoidFunction)OnBeginRenderPass;
         if (strcmp(name, "vkQueueSubmit") == 0)
             return (PFN_vkVoidFunction)OnSubmit;
+        if (strcmp(name, "vkCreateGraphicsPipelines") == 0)
+            return (PFN_vkVoidFunction)OnCreatePipelines;
+        if (strcmp(name, "vkDestroyPipeline") == 0)
+            return (PFN_vkVoidFunction)OnDestroyPipeline;
+        if (strcmp(name, "vkCmdBindPipeline") == 0)
+            return (PFN_vkVoidFunction)OnBindPipeline;
+        if (strcmp(name, "vkCmdDraw") == 0)
+            return (PFN_vkVoidFunction)OnDraw;
+        if (strcmp(name, "vkCmdDrawIndexed") == 0)
+            return (PFN_vkVoidFunction)OnDrawIndexed;
+        if (strcmp(name, "vkDestroyShaderModule") == 0)
+            return (PFN_vkVoidFunction)OnDestroyShader;
+        if (strcmp(name, "vkDestroyPipelineLayout") == 0)
+            return (PFN_vkVoidFunction)OnDestroyLayout;
+        if (strcmp(name, "vkDestroyRenderPass") == 0)
+            return (PFN_vkVoidFunction)OnDestroyRenderPass;
+        if (strcmp(name, "vkCreatePipelineCache") == 0)
+            return (PFN_vkVoidFunction)OnCreateStore;
+        if (strcmp(name, "vkDestroyPipelineCache") == 0)
+            return (PFN_vkVoidFunction)OnDestroyStore;
         return NULL;
     }
 
@@ -366,6 +403,10 @@ namespace Gpu
     // A picture is announced.
     void OnPicture(unsigned width, unsigned height)
     {
+        {
+            Locked builds(&s_BuildLock);
+            s_PatienceLeft = k_Patience;
+        }
         Locked queue(&s_QueueLock);
         Locked locked(&s_CopyLock);
         if (++s_SinceCopy > k_Missed)
@@ -380,11 +421,18 @@ namespace Gpu
         {
             Locked locked(&s_CopyLock);
             s_IsOn = false;
+            // Unity may be in the middle of one.
+            for (Copy& each : s_Copies)
+            {
+                while (each.isTaken)
+                    pthread_cond_wait(&s_Taken, &s_CopyLock);
+            }
         }
         if (s_Device.device != VK_NULL_HANDLE)
         {
             if (s_Vk.DeviceWaitIdle != NULL)
                 s_Vk.DeviceWaitIdle(s_Device.device);
+            StopBuilders();
             for (Copy& copy : s_Copies)
             {
                 FreeBuffer(copy);
@@ -463,7 +511,8 @@ namespace Gpu
     }
 
     // Gets the chip ready the way the emulator asked, with the MoltenVK at this path. On the game's thread, before the emulator draws.
-    bool Begin(const std::string& path, const retro_hw_render_context_negotiation_interface_vulkan* asked)
+    // store: the file for what's been built for this game (KeepBuilds).
+    bool Begin(const std::string& path, const std::string& store, const retro_hw_render_context_negotiation_interface_vulkan* asked)
     {
         if (asked == NULL || asked->create_device == NULL)
             return false;
@@ -475,6 +524,7 @@ namespace Gpu
         setenv("MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION", "1", 1);
 #endif
         s_Vk = Calls();
+        s_StorePath = store;
         // Never closed again: MoltenVK stays in memory for the next game.
         void* library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (library != NULL)
@@ -503,6 +553,7 @@ namespace Gpu
         s_Interface.lock_queue = OnLockQueue;
         s_Interface.unlock_queue = OnUnlockQueue;
         s_Interface.set_signal_semaphore = OnSetSignal;
+        StartBuilders();
         s_IsOn = true;
         return true;
     }

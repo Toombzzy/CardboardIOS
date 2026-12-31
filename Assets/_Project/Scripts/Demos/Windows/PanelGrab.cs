@@ -71,7 +71,14 @@ namespace CardboardXR.Demos
             return new Pose(back * (world.position - sessionToWorld.position), back * world.rotation);
         }
 
-        public bool IsHeld => Place.IsHeld;
+        // Carried, or pulled larger or smaller.
+        public bool IsHeld => Place.IsHeld || Corner != null && Corner.IsHeld;
+
+        // What makes the window larger, if it can be.
+        public WindowCorner Corner { get; set; }
+
+        // Whether only its bar moves it, as when a pinch on the window itself is for the app (PaintDemo).
+        public bool OnlyByBar { get; set; }
 
         // Whether something else puts the panel at Place, rather than this moving it.
         public bool PlacedByOwner { get; set; }
@@ -193,6 +200,8 @@ namespace CardboardXR.Demos
             var began = pinching && !m_WasPinching;
             m_WasPinching = pinching;
             var head = core.Head;
+            if (Corner != null && Resize(core, sixDof, began, pinching))
+                return;
             if (began && CanGrab(core))
             {
                 if (!PlacedByOwner)
@@ -221,6 +230,24 @@ namespace CardboardXR.Demos
                 transform.SetPositionAndRotation(Place.Point, Quaternion.Euler(0f, Place.Facing, 0f) * m_StartRotation);
         }
 
+        // Whether the pinch is for the window's size.
+        bool Resize(CoreServices core, bool sixDof, bool began, bool pinching)
+        {
+            if (began && !IsLocked && !PlacedByOwner && core.Gaze.PinchTarget == Corner.gameObject)
+            {
+                m_IsInRoom = true;
+                Corner.Begin(core.Head.position, Hand(core, sixDof));
+            }
+            if (!Corner.IsHeld)
+                return false;
+            if (pinching)
+                Corner.Pull(core.Head.position, Hand(core, sixDof), Time.unscaledDeltaTime);
+            else if (Corner.LetGo())
+                // Where it is now is where the user wants it.
+                m_Kept = true;
+            return true;
+        }
+
         bool IsPinching(CoreServices core, bool sixDof)
         {
             if (sixDof)
@@ -232,14 +259,18 @@ namespace CardboardXR.Demos
 
         bool CanGrab(CoreServices core)
         {
-            if (IsLocked)
+            if (IsLocked || WindowCorner.IsOn(core.Gaze.PinchTarget))
                 return false;
-            // While the settings panel is open, only it takes pinches.
-            if (core.Settings != null && core.Settings.IsOpen && !PlacedByOwner)
+            var target = core.Gaze.PinchTarget;
+            var byBar = BarGrip.IsOn(target);
+            if (OnlyByBar && !byBar)
                 return false;
-            if (core.HandRig != null && core.HandRig.HasGrabTarget)
+            // While the settings panel is open, only it takes pinches, but for a window's bar, which is for nothing else.
+            if (core.Settings != null && core.Settings.IsOpen && !PlacedByOwner && !byBar)
                 return false;
-            return IsEmptyPart(core.Gaze.PinchTarget, transform);
+            if (!byBar && core.HandRig != null && core.HandRig.HasGrabTarget)
+                return false;
+            return IsEmptyPart(target, transform);
         }
 
         // Whether target is on the panel and does nothing itself. Public, for testing.

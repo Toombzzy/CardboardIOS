@@ -62,7 +62,7 @@ int main(int count, char** arguments)
             bool press = (int)((Now() - from) * 2) % 4 == 3;
             CardboardXR_ConsolePad(press ? 1 << 8 : 0, 0, 0, 0, 0);
             CardboardXR_ConsoleTouch(0.5f, 0.75f, press);
-            pictures += CardboardXR_ConsoleFrame(pixels.data(), (int)pixels.size(), size, &aspect);
+            pictures += CardboardXR_ConsoleFrame(pixels.data(), size, &aspect);
             CardboardXR_ConsoleSound(sound.data(), 800, 2, 48000);
             for (float each : sound)
                 loudest = fmaxf(loudest, fabsf(each));
@@ -87,10 +87,10 @@ int main(int count, char** arguments)
         CardboardXR_ConsolePause(1);
         for (int i = 0; i < 10; i++)
             Sleep60th();
-        CardboardXR_ConsoleFrame(pixels.data(), (int)pixels.size(), size, &aspect);
+        CardboardXR_ConsoleFrame(pixels.data(), size, &aspect);
         for (int i = 0; i < 10; i++)
             Sleep60th();
-        Check(!CardboardXR_ConsoleFrame(pixels.data(), (int)pixels.size(), size, &aspect), "stands still while paused");
+        Check(!CardboardXR_ConsoleFrame(pixels.data(), size, &aspect), "stands still while paused");
         // As the game writing to its cartridge's battery would.
         uint8_t* battery = (uint8_t*)s_Core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
         size_t saves = s_Core.get_memory_size(RETRO_MEMORY_SAVE_RAM);

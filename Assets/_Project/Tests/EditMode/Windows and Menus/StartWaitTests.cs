@@ -21,7 +21,7 @@ namespace CardboardXR.Stereo.Tests
             var wait = new StartWait();
             Run(wait, false, false, false, 1f);
             Assert.AreEqual(1f, wait.Black);
-            Assert.Less(Run(wait, true, true, true, 2f), 0.7f);
+            Assert.Less(Run(wait, true, true, true, 2f), 0.4f);
             Assert.IsTrue(wait.IsOver);
             Assert.AreEqual(0f, wait.Face);
             for (var i = 0; i < 20; i++)
@@ -66,7 +66,7 @@ namespace CardboardXR.Stereo.Tests
             Assert.IsFalse(wait.IsOver);
             Assert.Less(Run(wait, true, true, true, 5f), 0.8f);
             wait = new StartWait();
-            Assert.AreEqual(StartWait.k_ArrangeSeconds + 0.6f, Run(wait, true, true, true, 60f, arranged: false), 0.2f);
+            Assert.AreEqual(StartWait.k_ArrangeSeconds + StartWait.k_SettledSeconds, Run(wait, true, true, true, 60f, arranged: false), 0.2f);
             Assert.IsFalse(wait.RanOut);
         }
 

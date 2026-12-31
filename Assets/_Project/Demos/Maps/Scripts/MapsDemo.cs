@@ -39,6 +39,12 @@ namespace CardboardXR.Demos.Maps
         M3Button m_Paste;
         M3Button m_Kind;
         bool m_HasKey;
+        M3Button m_Again;
+        string m_Key = "";
+        // How long the map has been awaited, how often it was tried, and whether it ever came.
+        float m_WaitedFor;
+        int m_Tries;
+        bool m_WasReady;
         bool m_Satellite;
         readonly float[] m_Status = new float[MapsNative.k_Status];
 
@@ -156,12 +162,68 @@ namespace CardboardXR.Demos.Maps
         {
             m_HasKey = key.Length > 0;
             m_Opened = 0;
+            m_Key = key;
+            m_WaitedFor = 0f;
+            m_WasReady = false;
             m_Paste.gameObject.SetActive(!m_HasKey);
+            m_Again.gameObject.SetActive(false);
             m_Words.text = !MapsNative.k_Available ? "Google Maps only works on an iPhone." : m_HasKey ? "Google Maps is opening…" : k_NoKey;
             m_Hint.text = k_Hint;
             if (m_HasKey)
                 MapsNative.Prepare(m_PageText != null ? m_PageText.text : "", key);
             Debug.Log($"[Maps] {(m_HasKey ? "Opened" : "There's no key yet")}");
+        }
+
+        // From the start, with the same key.
+        void TryAgain()
+        {
+            m_Tries = 0;
+            Restart();
+        }
+
+        void Restart()
+        {
+            MapsNative.Shutdown();
+            Open(m_Key);
+        }
+
+        // The map isn't there and won't come by itself: says why, with a button for each thing to do about it.
+        void GiveUp(string why, bool isKey)
+        {
+            MapsNative.Shutdown();
+            m_Last.gameObject.SetActive(false);
+            m_HasKey = false;
+            m_Words.text = why;
+            m_Hint.text = isKey ? "Google Maps needs a working key" : "Google Maps isn't there";
+            m_Paste.gameObject.SetActive(isKey);
+            m_Again.gameObject.SetActive(true);
+            m_Paste.transform.localPosition = new Vector3(-96f, m_Paste.transform.localPosition.y);
+            m_Again.transform.localPosition = new Vector3(isKey ? 96f : 0f, m_Again.transform.localPosition.y);
+            Debug.LogWarning($"[Maps] {why}");
+        }
+
+        void Wait()
+        {
+            if (m_Status[0] > 0f)
+            {
+                if (!m_WasReady)
+                    Debug.Log($"[Maps] The map came after {m_WaitedFor:F1} s");
+                m_WasReady = true;
+                m_Tries = 0;
+                m_WaitedFor = 0f;
+                return;
+            }
+            // Loading a page or coming back to the app takes one long frame, which isn't waiting.
+            m_WaitedFor += Mathf.Min(Time.unscaledDeltaTime, 0.25f);
+            if (m_WaitedFor < MapsTrouble.k_PatienceSeconds)
+                return;
+            if (m_Tries++ < MapsTrouble.k_Tries)
+            {
+                Debug.LogWarning($"[Maps] No map after {m_WaitedFor:F0} s; trying again");
+                Restart();
+                return;
+            }
+            GiveUp(MapsTrouble.k_Slow, false);
         }
 
         // iOS asks the user whether to allow it.
@@ -175,6 +237,9 @@ namespace CardboardXR.Demos.Maps
             }
             if (!MapsKey.Save(key))
                 m_Hint.text = "The key couldn't be saved, so it's only for now";
+            // One Google refused may still be there.
+            m_Tries = 0;
+            MapsNative.Shutdown();
             Open(key);
         }
 
@@ -188,23 +253,29 @@ namespace CardboardXR.Demos.Maps
             if (note.Length > 0)
                 m_Hint.text = note;
             var problem = MapsNative.TakeProblem();
-            var badKey = MapsNative.TakeBadKey();
+            var badKey = MapsNative.TakeBadKey(out var trouble);
             if (problem.Length > 0)
             {
                 Debug.LogWarning($"[Maps] {problem}");
                 Leave();
                 m_Words.text = m_Hint.text = problem;
+                if (!m_WasReady && !badKey)
+                {
+                    GiveUp(problem, false);
+                    return;
+                }
             }
             // Google shows its own message over the map; here the user can give another key instead.
             if (badKey)
             {
-                MapsNative.Shutdown();
-                m_Last.gameObject.SetActive(false);
-                m_HasKey = false;
-                m_Paste.gameObject.SetActive(true);
+                Leave();
+                GiveUp(MapsTrouble.Explain(trouble, MapsNative.Address), true);
                 return;
             }
             MapsNative.Status(m_Status);
+            Wait();
+            if (!m_HasKey)
+                return;
             // The page has started over.
             if (m_Status[1] < m_Opened)
                 m_Opened = 0;
@@ -507,6 +578,8 @@ namespace CardboardXR.Demos.Maps
             m_Words = M3.Text("Words", m_Page, k_NoKey, M3Theme.Type.TitleMedium, new Vector2(0f, 40f), new Vector2(k_PageWidth - 64f, 72f),
                 M3Theme.OnSurfaceVariant);
             m_Paste = M3.Button("Paste", m_Page, "Paste key", M3Button.Variant.Filled, new Vector2(0f, -36f), PasteKey);
+            m_Again = M3.Button("Again", m_Page, "Try again", M3Button.Variant.Tonal, new Vector2(0f, -36f), TryAgain);
+            m_Again.gameObject.SetActive(false);
 
             var last = WorldUi.CreateGroup("Last Look", m_Page);
             m_Last = last.gameObject.AddComponent<RawImage>();

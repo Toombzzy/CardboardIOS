@@ -271,6 +271,9 @@ namespace CardboardXR.Stereo
                 FinishScan();
                 return;
             }
+            // With the camera's view off only the scan of a room showed, lined up with a real one nobody saw.
+            if (m_Passthrough != null && !m_Passthrough.IsOn)
+                m_Passthrough.Choose(true);
             // First of all a room that was scanned before lines up with this one.
             if (TryGetComponent<SavedRoom>(out var room) || (room = GetComponentInParent<SavedRoom>()) != null)
                 room.LineUpNow();

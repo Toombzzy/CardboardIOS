@@ -161,6 +161,9 @@ namespace CardboardXR.UI
             return Finish(root, variant, button, container, outline, null, iconText, onClick, Color.white);
         }
 
+        // How wide a bar's button is for the gaze, in a place this wide: what's left between two is the bar's own, which a pinch moves the window by.
+        public static float HitWidth(float place) => Mathf.Min(place - 16f, 96f);
+
         // A navigation-bar item for an orbiter toolbar: an icon in a pill indicator, over a label.
         public static M3Button ToolbarItem(string name, RectTransform parent, string icon, string label, Vector2 position, float width,
             UnityAction onClick)
@@ -168,7 +171,7 @@ namespace CardboardXR.UI
             const float height = 76f;
             var root = NewRect(name, parent);
             root.anchoredPosition = position;
-            root.sizeDelta = new Vector2(width, height);
+            root.sizeDelta = new Vector2(HitWidth(width), height);
             // The whole item is the target, though only the indicator shows.
             var hit = root.gameObject.AddComponent<Image>();
             hit.color = Color.clear;
@@ -199,7 +202,7 @@ namespace CardboardXR.UI
             const float line = 2.5f;
             var root = NewRect(name, parent);
             root.anchoredPosition = position;
-            root.sizeDelta = new Vector2(width, height);
+            root.sizeDelta = new Vector2(HitWidth(width), height);
             // The whole item is the target.
             var hit = root.gameObject.AddComponent<Image>();
             hit.color = Color.clear;
