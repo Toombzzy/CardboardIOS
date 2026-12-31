@@ -3,7 +3,7 @@
 
     python3 Native/Consoles/build.py --app <path to the .app>
 
-They're the ones in RetroArch's own iPhone app, one fixed release of it, which has each as a framework. Only those needed
+Most are the ones in RetroArch's own iPhone app, one fixed release of it, which has each as a framework. Only those needed
 are downloaded, out of the middle of the file, and each has to be exactly the one it was when it was chosen. The app loads
 them with Assets/Plugins/iOS/CardboardXRConsoles.cpp. An app without them works, and says so when a game is opened.
 
@@ -14,6 +14,7 @@ repository, nor in the apps it publishes.
 import argparse
 import hashlib
 import io
+import plistlib
 import shutil
 import sys
 import time
@@ -33,6 +34,12 @@ CORES = {
     "pcsx.rearmed": "d06bbe550b53100e014151c6ec998e3e164cdcb1506f088c3a33aecbb96a9dfa",
     "mednafen.pce.fast": "f52a8c16108aad2bf30302183c0a96bf8ad61c43e535729944b519c93e3f9481",
     "nestopia": "8dce0e24702e1d6bcd02cb4e3a3e1434620d26ef331ed378b01aeb4c6433d8c7",
+}
+# The 3DS's isn't in that app. Its makers publish it by itself, and it draws through MoltenVK, which is.
+AZAHAR = "https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar-libretro-ios-arm64-2127.1.1.zip"
+MORE = {
+    "azahar": "62247042e59e15048a7b4280758bbec7bb2aa3146a4938dcf4876e960ec46840",
+    "MoltenVK": "76e5ddc79e14255aff60bdf9c5f0d39ce288b77d86d40f7600387a34ff6efb70",
 }
 TRIES = 4
 
@@ -81,6 +88,43 @@ class Remote(io.RawIOBase):
         return len(data)
 
 
+def check(name, program, expected):
+    if hashlib.sha256(program).hexdigest() != expected:
+        raise SystemExit(f"[Consoles] {name} isn't the file it was")
+
+
+def put(app, name, program, about):
+    # Without its signature: the whole app is signed again before it's installed.
+    folder = app / "Frameworks" / f"{name}.framework"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (folder / name).write_bytes(program)
+    (folder / name).chmod(0o755)
+    (folder / "Info.plist").write_bytes(about)
+    return len(program)
+
+
+def add_3ds(app, release):
+    molten = release.read(f"{INSIDE}/MoltenVK.framework/MoltenVK")
+    check("MoltenVK", molten, MORE["MoltenVK"])
+    with ask(AZAHAR) as answer, zipfile.ZipFile(io.BytesIO(answer.read())) as files:
+        azahar = files.read("azahar_libretro.dylib")
+    check("azahar", azahar, MORE["azahar"])
+    about = plistlib.dumps({
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleExecutable": "azahar.libretro",
+        "CFBundleIdentifier": "org.azahar-emu.azahar.libretro",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": "azahar",
+        "CFBundlePackageType": "FMWK",
+        "CFBundleShortVersionString": "2127.1.1",
+        "CFBundleSupportedPlatforms": ["iPhoneOS"],
+        "CFBundleVersion": "1",
+        "MinimumOSVersion": "14.0",
+    })
+    return put(app, "azahar.libretro", azahar, about) + put(app, "MoltenVK", molten, release.read(f"{INSIDE}/MoltenVK.framework/Info.plist"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--app", type=Path, required=True)
@@ -91,19 +135,15 @@ def main():
         programs = {}
         for name, expected in CORES.items():
             program = release.read(f"{INSIDE}/{name}.libretro.framework/{name}.libretro")
-            if hashlib.sha256(program).hexdigest() != expected:
-                raise SystemExit(f"[Consoles] {name} isn't the file it was, so none are used")
+            check(name, program, expected)
             programs[name] = (program, release.read(f"{INSIDE}/{name}.libretro.framework/Info.plist"))
-    for name, (program, about) in programs.items():
-        # Without its signature: the whole app is signed again before it's installed.
-        folder = app / "Frameworks" / f"{name}.libretro.framework"
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-        (folder / f"{name}.libretro").write_bytes(program)
-        (folder / f"{name}.libretro").chmod(0o755)
-        (folder / "Info.plist").write_bytes(about)
-    size = sum(len(program) for program, _ in programs.values()) / 1e6
-    print(f"[Consoles] {len(programs)} emulators in {app.name}, {size:.0f} MB")
+        size = sum(put(app, f"{name}.libretro", program, about) for name, (program, about) in programs.items())
+        print(f"[Consoles] {len(programs)} emulators in {app.name}, {size / 1e6:.0f} MB")
+        # The others stay if this one can't be had.
+        try:
+            print(f"[Consoles] The 3DS's too, {add_3ds(app, release) / 1e6:.0f} MB")
+        except (Exception, SystemExit) as problem:
+            print(f"THE 3DS IS NOT IN THIS APP: {problem}")
 
 
 if __name__ == "__main__":

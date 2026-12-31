@@ -13,7 +13,7 @@ namespace CardboardXR.Demos.Games
 {
     // Console games from the player's own files (RomFolder), one at a time in a window, with a Bluetooth controller. They're picked in the
     // app library (GameShelf), and another one takes the place of the one that's on. Which console a file is for goes by its ending (ConsoleSystem).
-    //   A Nintendo DS has two screens. The lower one is touched by looking at it and pinching, or with the right stick and
+    //   A Nintendo DS and 3DS have two screens. The lower one is touched by looking at it and pinching, or with the right stick and
     // ZR. The circle beside the window's lock changes how the two lie: one smaller, both the same size, or one over the other. Pressing the right stick
     // swaps them, and ZL hides the small one while it's over the big one.
     //   Games save by themselves, as on the console, in the Saves folder beside the ROMs. Logs [Games].
@@ -185,7 +185,7 @@ namespace CardboardXR.Demos.Games
                 m_StickTouching = (buttons & PadButtons.ZR) != 0;
                 right = Vector2.zero;
             }
-            ConsoleNative.Pad((int)(buttons & ~m_Game.System.Kept), left.x, left.y, right.x, right.y);
+            ConsoleNative.Pad((int)m_Game.System.Pressed(buttons, left), left.x, left.y, right.x, right.y);
         }
 
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source)
@@ -246,7 +246,7 @@ namespace CardboardXR.Demos.Games
                 m_TouchedAt = Time.unscaledTime;
             }
             var touching = m_Pinching || m_StickTouching;
-            var onWhole = ScreenLayout.OnWhole(m_Touch);
+            var onWhole = ScreenLayout.OnWhole(m_Touch, m_Game.System.LowerShare);
             ConsoleNative.Touch(onWhole.x, onWhole.y, touching);
             if (m_StickTouching)
                 m_TouchedAt = Time.unscaledTime;
@@ -327,11 +327,13 @@ namespace CardboardXR.Demos.Games
                 // Each is half of the picture.
                 Rect big, small;
                 (area, big, small) = ScreenLayout.Two(m_Aspect > 0.1f ? m_Aspect * 2f : aspect, m_IsFull, m_Order);
-                Put(m_LowerIsBig ? m_Lower : m_Upper, big);
-                Put(m_LowerIsBig ? m_Upper : m_Lower, small);
+                // A 3DS's lower screen is as high as the upper, and not as wide.
+                var share = m_Game.System.LowerShare;
+                Put(m_Upper, m_LowerIsBig ? small : big);
+                Put(m_Lower, ScreenLayout.Inside(m_LowerIsBig ? big : small, share));
                 (m_LowerIsBig ? m_Upper : m_Lower).transform.SetAsLastSibling();
                 m_Upper.uvRect = new Rect(0f, 0.5f, 1f, 0.5f);
-                m_Lower.uvRect = new Rect(0f, 0f, 1f, 0.5f);
+                m_Lower.uvRect = new Rect((1f - share) / 2f, 0f, share, 0.5f);
             }
             else
             {

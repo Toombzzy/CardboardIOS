@@ -374,7 +374,7 @@ namespace CardboardXR.Demos
                 Tile(m_AppsView, null, null, "Originals", k_FolderTagline, "apps", k_FolderTint);
             m_Empty = M3.Text("Empty", m_GamesView.Root,
                 $"No games yet. Put your own game files in here with the Files app:\nOn My iPhone > {Application.productName} > {RomFolder.k_Name}\n\n" +
-                "They show up by themselves. Unzip .zip files first. Mario 64, Nintendo DS, Game Boy, Color and Advance, NES, Super Nintendo, " +
+                "They show up by themselves. Unzip .zip files first. Mario 64, Nintendo DS and 3DS, Game Boy, Color and Advance, NES, Super Nintendo, " +
                 "Mega Drive, Master System, Game Gear, PlayStation and PC Engine games work.",
                 M3Theme.Type.BodyLarge, new Vector2(0f, CellPosition(0, m_Room, m_Rows).y), new Vector2(size.x - 2f * (k_Padding + k_ArrowSize + k_ArrowGap), k_CellHeight),
                 M3Theme.OnSurfaceVariant);

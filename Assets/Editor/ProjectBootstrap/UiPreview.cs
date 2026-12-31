@@ -498,7 +498,7 @@ namespace ProjectBootstrap
         {
             var folder = Path.Combine(Path.GetTempPath(), "cardboardxr-sample-games");
             Directory.CreateDirectory(folder);
-            foreach (var name in new[] { "Sample One (USA).nds", "Sample Two.gba", "Third Sample With a Long Name.sfc", "Fourth.gb", "Fifth.cue", "Sixth.nes" })
+            foreach (var name in new[] { "Sample One (USA).nds", "Sample Two.gba", "Third Sample With a Long Name.sfc", "Fourth.gb", "Fifth.cue", "Sixth.nes", "Seventh.cci" })
                 File.WriteAllText(Path.Combine(folder, name), "");
             try
             {
@@ -538,6 +538,19 @@ namespace ProjectBootstrap
             ((UnityEngine.UI.RawImage)Get(games, "m_Upper")).color = Color.gray;
             Call(games, "LayOut");
             Render(camera, Path.Combine(folder, "games-full.png"), 0f, 0f, scene);
+            Set(games, "m_IsFull", false);
+            WithSampleGames(files => ((CardboardXR.Demos.Games.GamesDemo)games).OnGame(Path.Combine(files, "Seventh.cci")));
+            Call(games, "Say", "");
+            Set(games, "m_Problem", null);
+            Set(games, "m_Aspect", 400f / 480f);
+            foreach (var order in new[] { CardboardXR.Demos.Games.ScreenOrder.OneSmaller, CardboardXR.Demos.Games.ScreenOrder.SameSize, CardboardXR.Demos.Games.ScreenOrder.Stacked })
+            {
+                Set(games, "m_Order", order);
+                Call(games, "LayOut");
+                ((UnityEngine.UI.RawImage)Get(games, "m_Upper")).color = Color.gray;
+                Render(camera, Path.Combine(folder, $"games-3ds-{order.ToString().ToLowerInvariant()}.png"), 0f, 0f, scene);
+            }
+            Set(games, "m_Order", CardboardXR.Demos.Games.ScreenOrder.OneSmaller);
         }
 
         static Camera PreviewCamera()

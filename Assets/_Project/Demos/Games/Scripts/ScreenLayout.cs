@@ -71,6 +71,10 @@ namespace CardboardXR.Demos.Games
         }
 
         // From a place on the lower of two screens, 0 to 1 from its top left, to the same on the whole picture.
-        public static Vector2 OnWhole(Vector2 onLower) => new(onLower.x, 0.5f + onLower.y / 2f);
+        // share: how much of the picture's width the lower screen has, in the middle.
+        public static Vector2 OnWhole(Vector2 onLower, float share = 1f) => new(0.5f + (onLower.x - 0.5f) * share, 0.5f + onLower.y / 2f);
+
+        // The place in the middle of another for a screen that has this share of its width.
+        public static Rect Inside(Rect place, float share) => new(place.center.x - place.width * share / 2f, place.y, place.width * share, place.height);
     }
 }

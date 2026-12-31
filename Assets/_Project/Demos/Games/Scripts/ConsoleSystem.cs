@@ -19,10 +19,15 @@ namespace CardboardXR.Demos.Games
         public readonly string Options;
         // One picture that's two screens, one above the other, the lower one for touching.
         public readonly bool HasTouch;
+        // How much of the picture's width the lower screen has, in the middle. The rest beside it is black.
+        public readonly float LowerShare;
+        // It has a stick itself. On the others the controller's works as their direction buttons.
+        public readonly bool HasStick;
         // The buttons the emulator doesn't get, since it has uses of its own for them.
         public readonly PadButtons Kept;
 
-        ConsoleSystem(string name, string core, string[] endings, string options = "", bool hasTouch = false, PadButtons kept = PadButtons.None)
+        ConsoleSystem(string name, string core, string[] endings, string options = "", bool hasTouch = false, PadButtons kept = PadButtons.None,
+            float lowerShare = 1f, bool hasStick = false)
         {
             Name = name;
             Core = core;
@@ -30,6 +35,25 @@ namespace CardboardXR.Demos.Games
             Options = options;
             HasTouch = hasTouch;
             Kept = kept;
+            LowerShare = lowerShare;
+            HasStick = hasStick;
+        }
+
+        // The buttons that the emulator gets: without those kept, and with the stick's directions.
+        public PadButtons Pressed(PadButtons buttons, Vector2 stick)
+        {
+            buttons &= ~Kept;
+            if (HasStick)
+                return buttons;
+            if (stick.y > 0.5f)
+                buttons |= PadButtons.Up;
+            if (stick.y < -0.5f)
+                buttons |= PadButtons.Down;
+            if (stick.x < -0.5f)
+                buttons |= PadButtons.Left;
+            if (stick.x > 0.5f)
+                buttons |= PadButtons.Right;
+            return buttons;
         }
 
         public static readonly IReadOnlyList<ConsoleSystem> All = new[]
@@ -51,6 +75,11 @@ namespace CardboardXR.Demos.Games
                 // An iPhone doesn't let apps make code as they run.
                 "pcsx_rearmed_drc=disabled"),
             new ConsoleSystem("PC Engine", "mednafen.pce.fast", new[] { ".pce" }),
+            // Drawn with the graphics chip, at twice the console's own sharpness each way. .cci and .3ds are the same kind of file.
+            new ConsoleSystem("Nintendo 3DS", "azahar", new[] { ".cci", ".3ds", ".cxi", ".3dsx", ".zcci", ".zcxi" },
+                "citra_graphics_api=Vulkan\ncitra_resolution_factor=2\ncitra_layout_option=default\ncitra_analog_function=c_stick\n" +
+                "citra_enable_mouse_touchscreen=disabled\ncitra_enable_motion=disabled\ncitra_input_type=none",
+                hasTouch: true, kept: PadButtons.ZL | PadButtons.ZR | PadButtons.LeftStick | PadButtons.RightStick, lowerShare: 0.8f, hasStick: true),
         };
 
         // The console a game file is for, or null.

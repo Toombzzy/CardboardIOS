@@ -4,6 +4,9 @@
 //   The emulators aren't part of this. They're frameworks put in the app after it's built (Native/Consoles/build.py).
 //   Nothing here is the iPhone's own, so that Native/Consoles/test can run it on a computer.
 #include "libretro.h"
+// Its functions are found while running.
+#define VK_NO_PROTOTYPES
+#include "libretro_vulkan.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -19,6 +22,7 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#define sleep(seconds) Sleep((seconds) * 1000)
 #define dlopen(path, how) ((void*)LoadLibraryA(path))
 #define dlsym(library, name) ((void*)GetProcAddress((HMODULE)(library), name))
 #define dlclose(library) FreeLibrary((HMODULE)(library))
@@ -32,6 +36,8 @@
 
 namespace
 {
+#include "CardboardXRConsolesVulkan.h"
+
     enum { Off, Loading, Running, Failed };
 
     // An emulator expects a main thread's room.
@@ -72,6 +78,15 @@ namespace
     Core s_Core;
     std::atomic<int> s_State{Off};
     std::string s_CorePath, s_GamePath, s_SaveFolder, s_SystemFolder;
+    // For an emulator that draws with the graphics chip: how it's told that the chip is ready, and how it wants it.
+    retro_hw_render_callback s_Hardware;
+    const retro_hw_render_context_negotiation_interface_vulkan* s_Negotiation;
+    // The last thing the emulator said, which is why if it then doesn't go on.
+    std::string s_Message;
+    // It has no game to play after all.
+    bool s_IsEmpty;
+    // An emulator that stopped for good in the middle of a game. It can't be ended, nor started again before the app is.
+    std::string s_Stuck;
     std::map<std::string, std::string> s_Options;
 
     // Guards what follows, up to the pictures.
@@ -227,8 +242,17 @@ namespace
 
     void OnPicture(const void* data, unsigned width, unsigned height, size_t pitch)
     {
+        if (data == RETRO_HW_FRAME_BUFFER_VALID)
+        {
+            if (Gpu::s_IsOn)
+                Gpu::OnPicture(width, height);
+            return;
+        }
+        // Those that draw with the chip only find out whether the game opens once it's ready, and then have this to say so.
+        if (data == NULL && width == 0 && Gpu::s_IsOn)
+            s_IsEmpty = true;
         // Nothing new to show.
-        if (data == NULL || data == RETRO_HW_FRAME_BUFFER_VALID || width == 0 || height == 0)
+        if (data == NULL || width == 0 || height == 0)
             return;
         unsigned scale = width <= k_Doubled ? 2 : 1;
         pthread_mutex_lock(&s_PictureLock);
@@ -293,10 +317,6 @@ namespace
                 int held = 0, buttons = s_Buttons;
                 for (int i = 0; i < 16; i++)
                     held |= (buttons >> k_Buttons[i] & 1) << i;
-                // The stick steers what only has direction buttons.
-                float x = s_Sticks[0], y = s_Sticks[1];
-                held |= (y > 0.5f) << RETRO_DEVICE_ID_JOYPAD_UP | (y < -0.5f) << RETRO_DEVICE_ID_JOYPAD_DOWN |
-                    (x < -0.5f) << RETRO_DEVICE_ID_JOYPAD_LEFT | (x > 0.5f) << RETRO_DEVICE_ID_JOYPAD_RIGHT;
                 return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (int16_t)held : id < 16 ? held >> id & 1 : 0;
             }
             case RETRO_DEVICE_ANALOG:
@@ -343,6 +363,30 @@ namespace
             AddOption(option->key, option->default_value != NULL ? option->default_value : option->values[0].value);
     }
 
+    void OnMessage(const char* words)
+    {
+        Log(words);
+        s_Message = words;
+        // The 3DS's emulator says this over and over, and never comes back. So the game's thread rests here for good, and the rest of the app goes on.
+        if (Gpu::s_IsOn && s_State == Running && strncmp(words, "Fatal Error", 11) == 0)
+        {
+            Fail("The game stopped working. Close the app and open it again to play it. What the emulator said: " + s_Message);
+            s_Stuck = s_CorePath;
+            s_State = Failed;
+            while (true)
+                sleep(3600);
+        }
+    }
+
+    // Why a game didn't open, for its window.
+    std::string WhyNot()
+    {
+        if (s_Message.find("crypted") != std::string::npos)
+            return "This game file is still encrypted, as it is on the cartridge. The emulator needs a decrypted copy of your game.";
+        std::string why = "This game file couldn't be opened. It may be damaged, or for another console.";
+        return s_Message.empty() ? why : why + " What the emulator said: " + s_Message;
+    }
+
     bool OnAsked(unsigned what, void* data)
     {
         switch (what)
@@ -363,8 +407,21 @@ namespace
                 ((retro_log_callback*)data)->log = OnLog;
                 return true;
             case RETRO_ENVIRONMENT_SET_MESSAGE:
-                Log(((const retro_message*)data)->msg);
+                OnMessage(((const retro_message*)data)->msg);
                 return true;
+            case RETRO_ENVIRONMENT_SET_HW_RENDER:
+                if (((const retro_hw_render_callback*)data)->context_type != RETRO_HW_CONTEXT_VULKAN)
+                    return false;
+                s_Hardware = *(const retro_hw_render_callback*)data;
+                return true;
+            case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+                if (((const retro_hw_render_context_negotiation_interface*)data)->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN)
+                    return false;
+                s_Negotiation = (const retro_hw_render_context_negotiation_interface_vulkan*)data;
+                return true;
+            case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+                *(const void**)data = Gpu::s_IsOn ? &Gpu::s_Interface : NULL;
+                return Gpu::s_IsOn;
             case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
                 SetShape(((const retro_system_av_info*)data)->geometry);
                 s_Rate = ((const retro_system_av_info*)data)->timing.sample_rate;
@@ -602,12 +659,22 @@ namespace
             if (!early)
                 next = together || now > next + 0.1 ? now + 1 / rate : next + 1 / rate;
             s_Core.run();
+            if (s_IsEmpty)
+                return;
             if (now - saved > k_SaveSeconds)
             {
                 WriteSave();
                 saved = now;
             }
         }
+    }
+
+    // MoltenVK is a framework beside the emulator's: Frameworks/<emulator>.framework/<emulator>.
+    std::string MoltenPath()
+    {
+        size_t end = s_CorePath.find_last_of("/\\");
+        end = end == std::string::npos || end == 0 ? std::string::npos : s_CorePath.find_last_of("/\\", end - 1);
+        return (end == std::string::npos ? std::string(".") : s_CorePath.substr(0, end)) + "/MoltenVK.framework/MoltenVK";
     }
 
     bool PlayGame()
@@ -628,6 +695,16 @@ namespace
         game.data = file.data;
         game.size = file.size;
         loaded = loaded && s_Core.load_game(&game);
+        // One that draws with the graphics chip opens the game once that's ready, in context_reset.
+        const bool draws = loaded && s_Hardware.context_reset != NULL;
+        if (draws && !Gpu::Begin(MoltenPath(), s_Negotiation))
+        {
+            Fail("The phone's graphics couldn't be made ready for this console.");
+            s_Core.deinit();
+            return false;
+        }
+        if (draws)
+            s_Hardware.context_reset();
         if (loaded)
         {
             retro_system_av_info shape = {};
@@ -639,13 +716,17 @@ namespace
             s_State = Running;
             Play(shape.timing.fps > 1 ? shape.timing.fps : k_AppRate);
             WriteSave();
-            s_Core.unload_game();
+            if (draws && s_Hardware.context_destroy != NULL)
+                s_Hardware.context_destroy();
+            if (!s_IsEmpty)
+                s_Core.unload_game();
         }
-        else
-        {
-            Fail("This game file couldn't be opened. It may be damaged, or for another console.");
-        }
+        loaded = loaded && !s_IsEmpty;
+        if (!loaded)
+            Fail(WhyNot());
         s_Core.deinit();
+        if (draws)
+            Gpu::End();
         return loaded;
     }
 
@@ -678,6 +759,12 @@ extern "C"
         int state = s_State;
         if (state == Loading || state == Running)
             return 0;
+        if (!s_Stuck.empty() && s_Stuck == core)
+        {
+            Fail("Close the app and open it again to play this console's games: the last one stopped working.");
+            s_State = Failed;
+            return 1;
+        }
         s_CorePath = core;
         s_GamePath = game;
         s_SaveFolder = saveFolder;
@@ -693,6 +780,10 @@ extern "C"
             line += length + (line[length] != 0);
         }
         s_Problem.clear();
+        s_Message.clear();
+        s_Hardware = retro_hw_render_callback();
+        s_Negotiation = NULL;
+        s_IsEmpty = false;
         s_Paused = s_Stop = false;
         s_Asked = 0;
         s_Format = RETRO_PIXEL_FORMAT_0RGB1555;
@@ -765,6 +856,11 @@ extern "C"
         s_Asked = 1;
         pthread_cond_broadcast(&s_Changed);
         pthread_mutex_unlock(&s_Lock);
+        if (Gpu::s_IsOn)
+        {
+            *aspect = s_Aspect;
+            return Gpu::Take(pixels, capacity, size);
+        }
         pthread_mutex_lock(&s_PictureLock);
         size[0] = (int)s_Width;
         size[1] = (int)s_Height;

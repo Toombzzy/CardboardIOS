@@ -276,11 +276,12 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   this repository and has no license, so don't publish an app with it in.
 - **Console games** (iPhone only): your own, one at a time in a window, with a Bluetooth controller: Nintendo DS (`.nds`), Game Boy
   Advance, Color and Game Boy (`.gba`, `.gbc`, `.gb`), NES (`.nes`), Super Nintendo (`.sfc`, `.smc`), Mega Drive, Master System and Game
-  Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`). Put them, unzipped, in
+  Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`), and Nintendo
+  3DS (`.cci`, `.3ds`, `.cxi`, `.3dsx`), which only plays decrypted copies of your own games and stutters at first while it makes its drawing ready. Put them, unzipped, in
   *ROMs* as for Mario 64, in folders if you like, and each is a tile under *Games* in the app library, with its console's name on it. *All games* under the picture goes back there. The buttons are where they are on a Switch, + is Start and a
-  tap of - is Select. On a DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; pressing the
+  tap of - is Select. On a DS or 3DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; pressing the
   right stick swaps the big and small screens, the circle beside the padlock changes how they lie (one smaller, the same size side by side, or one above the other), and ZL hides the small one full screen. What a game saves by itself is kept in the *Saves*
-  folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and are only in an
+  folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and Azahar for the 3DS, and are only in an
   app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
   the loader on a computer.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every

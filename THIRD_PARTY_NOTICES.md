@@ -89,10 +89,14 @@ player's own ROM. `Native/Mario64` itself is this project's.
 ## Console games
 
 `Assets/Plugins/iOS/libretro.h` is libretro's interface, Copyright (C) 2010-2024 The RetroArch team, under the MIT license at its top.
+So is `libretro_vulkan.h` beside it, Copyright (C) 2010-2020 The RetroArch team, changed only in how it includes the others. `vulkan_core.h` and
+`vk_platform.h` are the Vulkan headers 1.2.162, Copyright (c) 2014-2020 The Khronos Group Inc., under the Apache License 2.0.
 
 The emulators are not included. `Native/Consoles/build.py` takes them from RetroArch 1.22.2 for iOS
 (https://buildbot.libretro.com/stable/1.22.2/apple/ios-arm64/) and puts them in an app built with it. They are melonDS DS (GPL 3), mGBA
-(MPL 2.0), Gambatte, Nestopia UE, PCSX ReARMed and Beetle PCE Fast (GPL 2), and Snes9x and Genesis Plus GX (not for commercial use). Their
+(MPL 2.0), Gambatte, Nestopia UE, PCSX ReARMed and Beetle PCE Fast (GPL 2), and Snes9x and Genesis Plus GX (not for commercial use). It also
+takes MoltenVK 1.3.0 (Apache 2.0) from there, and Azahar 2127.1.1 (GPL 3), for the 3DS, from its makers
+(https://github.com/azahar-emu/azahar/releases/tag/2127.1.1). Their
 licenses don't all allow being passed on together, so an app with them in isn't for passing on. Games are the player's own.
 
 ## Names and logos

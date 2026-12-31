@@ -95,6 +95,12 @@ stops with an error, the whole app has to be closed and opened again. Playing on
 The loader was run on a computer with the Nintendo DS, Game Boy Advance, Game Boy and NES emulators; the others, DS touch and saves
 weren't. An iPhone doesn't let emulators make code as they run, so Nintendo DS and PlayStation games may be too slow there.
 
+### Nintendo 3DS games haven't been tried at all
+
+They're the heaviest: the emulator, Azahar, draws with the graphics chip through MoltenVK while the app does too, and the loader's part in that
+has only been tried against a stand-in. How fast a game such as Mario Kart 7 runs isn't known. Its 3D is off, and so are motion controls. If the
+emulator stops with an error, the app has to be opened again before another 3DS game.
+
 ## Pixel 9 Pro
 
 ### The display drops to 60 Hz while the camera runs

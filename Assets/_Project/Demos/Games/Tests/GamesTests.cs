@@ -170,5 +170,32 @@ namespace CardboardXR.Demos.Games.Tests
             Assert.AreEqual(new Vector2(0f, 0.5f), ScreenLayout.OnWhole(Vector2.zero));
             Assert.AreEqual(new Vector2(1f, 1f), ScreenLayout.OnWhole(Vector2.one));
         }
+
+        // A 3DS's screens are 400 and 320 wide and both 240 high, in a picture of 400 by 480.
+        [Test]
+        public void A3DSsLowerScreenIsNarrower([Values] ScreenOrder order, [Values] bool full)
+        {
+            Put("Kart.CCI");
+            var system = GameFile.In(m_Root).Single().System;
+            Assert.AreEqual("Nintendo 3DS", system.Name);
+            Assert.AreEqual(40f / 400f, ScreenLayout.OnWhole(Vector2.zero, system.LowerShare).x, 1e-4f);
+            Assert.AreEqual(360f / 400f, ScreenLayout.OnWhole(Vector2.one, system.LowerShare).x, 1e-4f);
+            var (_, upper, lower) = ScreenLayout.Two(400f / 480f * 2f, full, order);
+            var inside = ScreenLayout.Inside(lower, system.LowerShare);
+            Assert.AreEqual(400f / 240f, upper.width / upper.height, 1e-3f);
+            Assert.AreEqual(320f / 240f, inside.width / inside.height, 1e-3f);
+            Assert.AreEqual(lower.center.x, inside.center.x, 1e-3f);
+        }
+
+        [Test]
+        public void TheStickSteersOnlyWhereTheConsoleHasNone()
+        {
+            var ds = ConsoleSystem.For("a.nds");
+            var with3D = ConsoleSystem.For("a.3ds");
+            Assert.AreEqual(PadButtons.A | PadButtons.Up | PadButtons.Left, ds.Pressed(PadButtons.A | PadButtons.ZR, new Vector2(-0.7f, 0.7f)));
+            Assert.AreEqual(PadButtons.Down | PadButtons.Right, ds.Pressed(PadButtons.None, new Vector2(0.7f, -0.7f)));
+            Assert.AreEqual(PadButtons.None, ds.Pressed(PadButtons.None, new Vector2(0.4f, -0.4f)));
+            Assert.AreEqual(PadButtons.A, with3D.Pressed(PadButtons.A | PadButtons.ZR, new Vector2(-0.7f, 0.7f)));
+        }
     }
 }
