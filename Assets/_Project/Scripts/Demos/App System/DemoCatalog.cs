@@ -27,6 +27,8 @@ namespace CardboardXR.Demos
             public DemoRequirements Requirements;
             [Tooltip("It plays games, which the app library shows (GameShelf) instead of the app itself.")]
             public bool PlaysGames;
+            [Tooltip("The app library closes as it opens, since it uses the space around the user.")]
+            public bool ClosesMenu;
             [Tooltip("One of the app's first own demos, which the app library keeps together in a folder, Originals.")]
             public bool Original;
 

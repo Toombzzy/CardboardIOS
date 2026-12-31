@@ -14,8 +14,8 @@ namespace ProjectBootstrap
         {
             Id = "my-room",
             Title = "My Room",
-            Description = "Your own room in VR, from your scan of it, at its real size. Walk around in it.",
-            Tagline = "Walk around in your scanned room",
+            Description = "Scan your room by looking and walking around it, then walk around in it in VR, at its real size.",
+            Tagline = "Scan your room, and walk around in it",
             Icon = "home",
             Tint = new Color(0.2f, 0.5f, 0.38f),
             Original = true,

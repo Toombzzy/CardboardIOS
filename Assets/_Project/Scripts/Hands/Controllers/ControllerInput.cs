@@ -32,8 +32,8 @@ namespace CardboardXR.Hands
     }
 
     // A game that's played with the controllers, such as Mario 64: while it's being played they're its own, and neither
-    // press nor move anything else. Only - stays the app's: a tap recenters, or is the game's if it uses it, and holding it
-    // opens the settings.
+    // press nor move anything else. Only - and Home stay the app's: a tap of - recenters, or is the game's if it uses it, and holding it
+    // opens the settings; Home opens the apps.
     public interface IControllerGame
     {
         bool IsPlaying { get; }
@@ -47,7 +47,7 @@ namespace CardboardXR.Hands
 
     // Works the app with a Bluetooth controller: the direction buttons or a stick step from button to button
     // (ButtonFocus), or the head aims, and A or any shoulder button or trigger presses the one ringed or
-    // looked at, just as a pinch does (PinchRouter). B goes back, + opens and closes the
+    // looked at, just as a pinch does (PinchRouter). Home opens and closes the settings panel with the apps, in a game too, which then waits. B goes back, + opens and closes the
     // settings panel and - recenters, unless the demo has its own use for them (IControllerHandler).
     // Joy-Cons can't point by being moved, because iOS doesn't pass on their motion. All connected
     // controllers count as one, so two single Joy-Cons work as a pair. The Controllers page of the
@@ -75,6 +75,7 @@ namespace CardboardXR.Hands
         // Whether a game has them, and those still held from before that changed, which count for neither.
         bool m_Playing;
         PadButtons m_Stale;
+        bool m_WasHome;
         int m_Count;
         float m_LastPinch = float.NegativeInfinity;
 
@@ -120,6 +121,13 @@ namespace CardboardXR.Hands
                 if (VisionSettings.SwapAb.On)
                     buttons = SwapAb(buttons);
             }
+            var home = (buttons & PadButtons.Home) != 0;
+            if (home && !m_WasHome)
+            {
+                Debug.Log("[Controller] Home");
+                m_Settings.ToggleApps();
+            }
+            m_WasHome = home;
             var stick = Larger(left, right);
             var game = SettingsSummoner.IsPanelOpen ? null : PinchRouter.Handler as IControllerGame;
             var playing = game != null && game.IsPlaying;

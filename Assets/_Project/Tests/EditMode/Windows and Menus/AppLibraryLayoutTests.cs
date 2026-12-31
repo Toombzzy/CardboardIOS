@@ -102,11 +102,13 @@ namespace CardboardXR.Stereo.Tests
             }
             CollectionAssert.AreEquivalent(new[] { "youtube", "netflix", "spotify", "crunchyroll" }, shown.GetRange(0, 4));
             CollectionAssert.Contains(shown, "safari");
-            foreach (var id in new[] { "sandbox", "portal", "rush", "my-room", "scan-room", "video" })
+            foreach (var id in new[] { "sandbox", "portal", "rush", "my-room", "video" })
                 Assert.IsTrue(catalog.TryGet(catalog.IndexOf(id), out var entry) && entry.Original, id);
             foreach (var entry in catalog.Demos)
                 Assert.IsTrue(entry.PlaysGames || AppLogo.For(entry.Id) != null, $"{entry.Id} has a logo");
             Assert.IsNotNull(AppLogo.For(AppLogo.k_Originals));
+            Assert.AreEqual(-1, catalog.IndexOf("scan-room"), "scanning is in My Room");
+            Assert.IsTrue(catalog.TryGet(catalog.IndexOf("paint"), out var pencil) && pencil.ClosesMenu, "the menu isn't in the way of drawing");
         }
 
         [Test]

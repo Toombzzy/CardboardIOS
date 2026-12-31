@@ -222,7 +222,7 @@ namespace CardboardXR.Stereo
             "Warmer is more orange, cooler more blue. Viewer view only", -100f, 100f, 10f, () => 0f, v => Signed(v, "0", ""));
         // 60% is 10 ms, in which lamps on 50 Hz mains, which flicker at 100, give each image as much light as the last.
         public static readonly VisionSetting MotionBlur = Percent(VisionPage.Camera, "motionBlur", "Motion blur",
-            "How much the camera's view smears as you move. Lower is sharper, but grainier in a dim room", 10f, 100f, 10f, 60f);
+            "How much the camera's view smears as you move. Lower is sharper. By lamp light it's never so low that they flicker", 10f, 100f, 10f, 60f);
         public static readonly VisionSetting ScreenLight = Percent(VisionPage.Picture, "screenLight", "Screen light",
             "The phone's own brightness while the app is open. Lower keeps it cooler", 10f, 100f, 10f, 90f, "brightness");
 

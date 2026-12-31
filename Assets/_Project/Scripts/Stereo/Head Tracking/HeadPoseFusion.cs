@@ -66,6 +66,9 @@ namespace CardboardXR.Stereo
         // restart, and the view carries on from where it was after all.
         const float k_OtherSpace = 1.5f;
         const float k_OtherSpaceDegrees = 30f;
+        // In a scanned room a jump this far in one go is taken for AR's mistake, and the view and the windows stay. The scan says which it was within a second (RoomFinder), and
+        // only if AR was right after all do they move. Going along with it moved the windows twice: with the mistake, and back.
+        const float k_FarJump = 0.2f;
         // How far off the room has to be to move the world back, and how fast that then goes, in meters and degrees, and a second.
         const float k_LockedNear = 0.05f;
         const float k_LockedNearDegrees = 2f;
@@ -184,6 +187,9 @@ namespace CardboardXR.Stereo
         // Whether AR has got into another space, rather than put its place in the same one right. Public, for testing.
         public static bool IsOtherSpace(Vector3 jump, float turned) => jump.magnitude > k_OtherSpace || Mathf.Abs(turned) > k_OtherSpaceDegrees;
 
+        // Whether a jump of AR's position is one to wait for the scan to confirm. Public, for testing.
+        public static bool IsDoubtful(Vector3 jump, bool knowsRoom) => knowsRoom && jump.magnitude > k_FarJump;
+
         // Whether the floor is so far from where it was met that the world has to meet it again. Public, for testing.
         public static bool IsFloorWrong(float off) => Mathf.Abs(off) > k_FloorWrong;
 
@@ -201,6 +207,35 @@ namespace CardboardXR.Stereo
         // The view was moved in the world while the user stood still, to meet the floor or go back to its place in the room: what this did to
         // the world, as the user sees it. A panel that's there for the user, and not for the room, has to move along or it floats off.
         public event System.Action<Pose> Shifted;
+
+        // AR's space was moved under the view, which stayed: from a place in it as it was to the same real place in it now. What's kept in it has to go along.
+        public event System.Action<Pose> SpaceMoved;
+
+        // AR has started over since, so where it says the head is and which way it faces have to be met anew.
+        int m_Restarts;
+        bool m_NewPlace;
+        bool m_NewHeading;
+
+        void NoticeRestart()
+        {
+            if (m_ArPose.Restarts == m_Restarts)
+                return;
+            m_Restarts = m_ArPose.Restarts;
+            if (!m_HasAnchored)
+                return;
+            m_NewPlace = m_NewHeading = true;
+            if (m_Tracking)
+                LoseTracking();
+            Debug.Log("[Pose] AR started over; the view stays where it is meanwhile");
+        }
+
+        // before: the session's place in the world until now.
+        void TellSpaceMoved(Pose before)
+        {
+            var by = before.GetTransformedBy(RoomMatch.Inverse(SessionToWorld));
+            m_RoomAnchor = m_RoomAnchor.GetTransformedBy(by);
+            SpaceMoved?.Invoke(by);
+        }
 
         // From where AR's space was in the world to where it is, which moves what was seen in one place to be seen there still. Public, for testing.
         public static Pose ShiftFrom(Pose before, Pose after)
@@ -326,6 +361,7 @@ namespace CardboardXR.Stereo
             m_Ease = Vector3.zero;
             m_HasAnchored = false;
             m_HasAligned = false;
+            m_NewPlace = m_NewHeading = false;
             m_Stillness.Reset();
             m_Hold.Reset();
             m_Steady.Reset();
@@ -387,6 +423,7 @@ namespace CardboardXR.Stereo
             var wasTracking = m_Tracking && m_Filter.IsInitialized;
             var expected = wasTracking ? ToVector3(m_Filter.PredictPosition(predictNs)) : Vector3.zero;
             var reanchors = m_Anchors;
+            NoticeRestart();
             ConsumeArPose(nowNs);
             FadeEase();
             if (wasTracking && m_Tracking && m_Filter.IsInitialized && m_Anchors == reanchors)
@@ -685,8 +722,18 @@ namespace CardboardXR.Stereo
             var before = m_ArOffset;
             var offset = m_LastEyes - ToVector3(m_Hold.Offset) - (sample.position + sample.rotation * CameraToEyes);
             // AR lost track or put itself right, but its space is the same, and so the world stays where it is in it.
-            if (!IsLocked || !m_HasAnchored || IsOtherSpace(offset - before, 0f))
+            var jump = offset - before;
+            if (!IsLocked || !m_HasAnchored)
+            {
                 m_ArOffset = offset;
+            }
+            else if (m_NewPlace || IsOtherSpace(jump, 0f) || IsDoubtful(jump, m_HasRoomAnchor && m_IsRoomScan))
+            {
+                var was = SessionToWorld;
+                m_ArOffset = offset;
+                TellSpaceMoved(was);
+            }
+            m_NewPlace = false;
             if (m_HasAnchored)
                 Stability.Report(StabilityEvent.Reanchor, (m_ArOffset - before).magnitude, "the view held while AR's space moved under it");
             m_HasAnchored = true;
@@ -720,8 +767,17 @@ namespace CardboardXR.Stereo
                 // A fresh alignment would turn the view by the change in correction; turn the
                 // recentering back by the same amount so it doesn't.
                 var turned = before * Quaternion.Inverse(ToQuaternion(m_Yaw.Correction));
-                if (!IsLocked || !m_HasAligned || IsOtherSpace(Vector3.zero, Mathf.DeltaAngle(0f, turned.eulerAngles.y)))
+                if (!IsLocked || !m_HasAligned)
+                {
                     TurnRecentering(turned);
+                }
+                else if (m_NewHeading || IsOtherSpace(Vector3.zero, Mathf.DeltaAngle(0f, turned.eulerAngles.y)))
+                {
+                    var was = SessionToWorld;
+                    TurnRecentering(turned);
+                    TellSpaceMoved(was);
+                }
+                m_NewHeading = false;
                 m_HasAligned = true;
                 // Dealt with, so not HoldHeading's to take out again.
                 m_HasShownCorrection = false;

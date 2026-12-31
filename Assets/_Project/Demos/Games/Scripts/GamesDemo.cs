@@ -15,7 +15,7 @@ namespace CardboardXR.Demos.Games
     // app library (GameShelf), and another one takes the place of the one that's on. Which console a file is for goes by its ending (ConsoleSystem).
     //   A Nintendo DS and 3DS have two screens. The lower one is touched by looking at it and pinching, or with the right stick and
     // ZR. The circle beside the window's lock changes how the two lie: one smaller, both the same size, or one over the other. Pressing the right stick
-    // swaps them, and ZL hides the small one while it's over the big one.
+    // swaps them, and ZL hides the small one while it's over the big one. On a 3DS those two are on R and L, since ZR and ZL are its own R and L.
     //   Games save by themselves, as on the console, in the Saves folder beside the ROMs. Logs [Games].
     public class GamesDemo : Demo, IControllerGame, IPinchHandler
     {
@@ -164,6 +164,7 @@ namespace CardboardXR.Demos.Games
 
         public void Play(PadButtons buttons, Vector2 left, Vector2 right)
         {
+            buttons = m_Game.System.Mapped(buttons);
             var began = buttons & ~m_LastButtons;
             m_LastButtons = buttons;
             if (m_Game.System.HasTouch)

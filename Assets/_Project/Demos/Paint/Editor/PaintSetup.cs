@@ -18,6 +18,7 @@ namespace ProjectBootstrap
             Description = "Draw in the air around you with your hand. Pinch to draw; look at the tool panel and pinch to change color, pencil and size.",
             Tagline = "Draw in the air with your hand",
             Icon = "brush",
+            ClosesMenu = true,
             Tint = new Color(0.48f, 0.31f, 0.75f),
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.On, Hands = Need.On },
         };

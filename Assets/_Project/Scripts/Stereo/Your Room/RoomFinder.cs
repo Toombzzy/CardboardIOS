@@ -76,14 +76,47 @@ namespace CardboardXR.Stereo
         float m_NextCheck;
         float m_NextSearch;
         float m_NextLog;
+        // Each time AR's space is moved under the view: a comparison from before that means nothing after.
+        int m_Moves;
+        // When a room that was known is found again, this much of what's seen has to fit, or the windows go nearly to their places and then once more: it's looked for
+        // again as the user looks around. After so many searches it's taken as it is.
+        const float k_Certain = 0.85f;
+        const int k_MostUncertain = 6;
+        int m_Uncertain;
 
-        void OnEnable() => m_CameraManager.frameReceived += OnFrame;
+        void OnEnable()
+        {
+            m_CameraManager.frameReceived += OnFrame;
+            m_Fusion.SpaceMoved += OnSpaceMoved;
+        }
 
         void OnDisable()
         {
             if (m_CameraManager != null)
                 m_CameraManager.frameReceived -= OnFrame;
+            if (m_Fusion != null)
+                m_Fusion.SpaceMoved -= OnSpaceMoved;
         }
+
+        // The room goes along, so what's in it stays where the user sees it, and is then checked against what the camera sees.
+        void OnSpaceMoved(Pose by)
+        {
+            m_Moves++;
+            m_Glimpses.Clear();
+            m_Looks.Clear();
+            m_Searches = 0;
+            m_NextLook = m_NextCheck = m_NextSearch = 0f;
+            if (m_Room.State != RoomState.Recognized || m_FixedRoom != m_Room.Id)
+                return;
+            m_Fix.Set(m_Fix.Room.GetTransformedBy(by));
+            m_Fix.Doubt();
+            m_Quick = k_QuickChecks;
+            m_Room.Moved(m_Fix.Room);
+            Debug.Log("[Room] AR's space moved; the room is kept where it was, and checked");
+        }
+
+        // Whether a room that was found is sure enough to move the windows for. Public, for testing.
+        public static bool IsCertain(float share, bool wasKnown, int uncertain) => !wasKnown || share >= k_Certain || uncertain >= k_MostUncertain;
 
         void OnFrame(ARCameraFrameEventArgs args)
         {
@@ -142,6 +175,9 @@ namespace CardboardXR.Stereo
                     m_Fix.Set(m_Room.InSession);
                     m_Quick = k_QuickChecks;
                     m_LinesUpUntil = now + k_LineUpSeconds;
+                    // Somebody waits: if AR was wrong about it, a few looks are enough to search by its shape instead.
+                    if (m_Room.Hurries)
+                        m_Fix.Doubt();
                 }
                 if (now >= m_NextCheck && m_Looks.Count >= 3)
                 {
@@ -256,7 +292,7 @@ namespace CardboardXR.Stereo
         async void Check()
         {
             m_Busy = true;
-            var (space, id, guess, eyes) = (m_Space, m_Room.Id, m_Fix.Room, m_Fusion.EyesInSession);
+            var (space, id, guess, eyes, moves) = (m_Space, m_Room.Id, m_Fix.Room, m_Fusion.EyesInSession, m_Moves);
             var points = new List<Vector3>();
             foreach (var look in m_Looks)
                 points.AddRange(look);
@@ -266,7 +302,7 @@ namespace CardboardXR.Stereo
                 var shape = ShapeOf(id);
                 var found = shape == null ? default : RoomMatch.Refine(shape, points, guess);
                 await Awaitable.MainThreadAsync();
-                if (this == null || shape == null || space != m_Room.Space || m_Room.State != RoomState.Recognized || m_Room.Id != id || m_FixedRoom != id)
+                if (this == null || shape == null || space != m_Room.Space || m_Room.State != RoomState.Recognized || m_Room.Id != id || m_FixedRoom != id || moves != m_Moves)
                     return;
                 var jumped = m_Fix.Add(found.Room, found.Share, eyes, m_Quick > 0);
                 m_Quick = jumped ? k_QuickChecks : m_Fix.LastOff > k_Off ? Mathf.Max(m_Quick - 1, k_MoreChecks) : Mathf.Max(0, m_Quick - 1);
@@ -298,6 +334,7 @@ namespace CardboardXR.Stereo
         {
             m_Busy = true;
             var space = m_Space;
+            var moves = m_Moves;
             var state = m_Room.State;
             var was = m_Room.Id;
             var ids = new List<string>();
@@ -324,8 +361,15 @@ namespace CardboardXR.Stereo
                 if (this == null)
                     return;
                 Debug.Log($"[Room] Compared {points.Count} points with {ids.Count} scans in {Time.realtimeSinceStartup - began:F1} s: {why}");
-                if (!sure || space != m_Room.Space || m_Room.State != state || m_Room.IsScanning)
+                if (!sure || space != m_Room.Space || m_Room.State != state || m_Room.IsScanning || moves != m_Moves)
                     return;
+                if (!IsCertain(best.Share, state == RoomState.Recognized && was == best.Id && !m_Fusion.IsCovered, m_Uncertain))
+                {
+                    m_Uncertain++;
+                    m_NextSearch = Time.unscaledTime + k_HurrySearchSeconds;
+                    return;
+                }
+                m_Uncertain = 0;
                 m_Searches = 0;
                 m_Fix.Set(best.Room);
                 m_FixedRoom = best.Id;

@@ -358,7 +358,8 @@ Shader "CardboardXR/PassthroughFill"
                         sum += there * weight;
                         count += weight;
                     }
-                return float4(sum / max(count, 1e-5), isClose, 1.0);
+                // In alpha, whether there may be a step where Outline looks, which is nearer by: by the least that any of them is.
+                return float4(sum / max(count, 1e-5), isClose, min(closest - farOff, steepClose) > StepAt(0.0) ? 1.0 : 0.0);
             }
             ENDHLSL
         }
@@ -373,6 +374,7 @@ Shader "CardboardXR/PassthroughFill"
             #include "PictureSteps.hlsl"
 
             TEXTURE2D(_CameraImage);
+            TEXTURE2D(_Reach);
 
             #define AROUND 2
 
@@ -380,6 +382,14 @@ Shader "CardboardXR/PassthroughFill"
             {
                 // By whole pixels of the map, or the outline would have its steps.
                 float2 at = input.uv * _DepthMap_TexelSize.zw - 0.5, middle = round(at);
+                float2 own = (middle + 0.5) * _DepthMap_TexelSize.xy;
+                // Most of the picture is nowhere near a step. Looking all around each place in it for one was most of what the outlines cost.
+                UNITY_BRANCH
+                if (SAMPLE_TEXTURE2D_LOD(_Reach, sampler_PointClamp, own, 0).a < 0.5)
+                {
+                    float plain = NearAndSteep(input.uv).x;
+                    return float4(plain, plain, 1.0, 0.0);
+                }
                 float nearest = 0.0, farthest = 1e3, steep = 0.0;
                 int x, y;
                 for (y = -AROUND; y <= AROUND; y++)

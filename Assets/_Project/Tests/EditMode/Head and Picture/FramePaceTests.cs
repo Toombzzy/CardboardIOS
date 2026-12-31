@@ -1,0 +1,86 @@
+using NUnit.Framework;
+
+namespace CardboardXR.Stereo.Tests
+{
+    public class FramePaceTests
+    {
+        const float k_Scale = 1.4f;
+
+        // So many seconds of frames that take this long, with this much graphics; how often something changed.
+        static int Run(FramePace pace, float seconds, float rate, float graphics, bool hot = false)
+        {
+            var changes = 0;
+            for (var t = 0f; t < seconds; t += 1f / rate)
+                changes += pace.Update(1f / rate, graphics, hot, k_Scale) ? 1 : 0;
+            return changes;
+        }
+
+        [Test]
+        public void NothingChangesWhileItKeepsUp()
+        {
+            var pace = new FramePace();
+            Assert.AreEqual(0, Run(pace, 300f, 60f, 7f));
+            Assert.AreEqual(1, pace.Queue);
+            Assert.AreEqual(k_Scale, pace.Scale(k_Scale));
+        }
+
+        // As in the log of 2026-12-31: a fine 7 ms became 30 frames a second for good.
+        [Test]
+        public void LateFramesFirstGetASecondFramesTime()
+        {
+            var pace = new FramePace();
+            Run(pace, 2.5f, 30f, 24f);
+            Assert.AreEqual(2, pace.Queue);
+            Assert.AreEqual(k_Scale, pace.Scale(k_Scale), "the picture is as fine as before");
+            Assert.AreEqual(0, Run(pace, 60f, 60f, 12f), "and that was enough");
+        }
+
+        [Test]
+        public void ThenTheEyesAreDrawnSmallerButNeverUnderTheScreensOwnPixels()
+        {
+            var pace = new FramePace();
+            Run(pace, 60f, 35f, 40f);
+            Assert.AreEqual(1f, pace.Scale(k_Scale), 1e-4f);
+            Assert.AreEqual(0.8f, pace.Scale(0.8f), "one the user has set lower stays");
+            Assert.AreEqual(0, Run(pace, 60f, 35f, 40f), "there's no more to be had");
+        }
+
+        [Test]
+        public void DrawingLessIsNoHelpWhenItIsntTheGraphics()
+        {
+            var pace = new FramePace();
+            Run(pace, 60f, 35f, 5f);
+            Assert.AreEqual(0, pace.Step);
+        }
+
+        [Test]
+        public void WithRoomToSpareItGoesBackAndLessEagerlyEachTimeItWasWrong()
+        {
+            var pace = new FramePace();
+            Run(pace, 2.5f, 30f, 24f);
+            Run(pace, FramePace.k_FirstHold + 3f, 60f, 6f);
+            Assert.AreEqual(1, pace.Queue);
+            Run(pace, 2.5f, 30f, 24f);
+            Assert.AreEqual(2, pace.Queue);
+            Run(pace, FramePace.k_FirstHold + 3f, 60f, 6f);
+            Assert.AreEqual(2, pace.Queue, "not again so soon");
+            Run(pace, FramePace.k_FirstHold + 3f, 60f, 6f);
+            Assert.AreEqual(1, pace.Queue);
+        }
+
+        [Test]
+        public void AHotPhoneIsntGivenMoreAndLoadingDoesntCount()
+        {
+            var pace = new FramePace();
+            Run(pace, 2.5f, 30f, 24f);
+            Assert.AreEqual(0, Run(pace, 120f, 60f, 6f, hot: true));
+            pace = new FramePace();
+            for (var i = 0; i < 20; i++)
+            {
+                pace.Update(0.6f, 5f, false, k_Scale);
+                Run(pace, 0.5f, 60f, 5f);
+            }
+            Assert.AreEqual(1, pace.Queue);
+        }
+    }
+}

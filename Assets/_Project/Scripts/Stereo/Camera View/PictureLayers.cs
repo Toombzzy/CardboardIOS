@@ -73,6 +73,7 @@ namespace CardboardXR.Stereo
             m_Material.SetFloat(k_UnknownId, unknown);
             m_Material.SetTexture(k_SmallId, Small);
             m_Material.SetTexture(k_NearMapId, m_Near);
+            m_Material.SetTexture(k_ReachId, m_Reach);
             m_Commands ??= new CommandBuffer { name = "Picture Layers" };
             m_Commands.Clear();
             Draw(Small, k_ShrinkPass);

@@ -10,22 +10,18 @@ namespace CardboardXR.Stereo
 {
     // Keeps the camera's picture from smearing as the head turns: the user's Motion blur setting is the longest the camera may
     // take over one image. In a dim room it would take all the time there is between two, 17 ms, in which a turning head moves the
-    // picture by a degree or two. The camera makes up for a shorter time with gain, which is grain, and once that runs out the picture is darker.
-    //   In a dark room (DarkRoom, which it measures) the light matters more than the smear, both to AR and to the hands: the limit is lifted, and the
-    // phone's own light comes on if the user allows it.
+    // picture by a degree or two. The camera makes up for a shorter time with gain, which is grain, and once that runs out the picture is darker, so
+    // with less light it may take longer than that after all, a step at a time (ExposureLimit). In a dark room (DarkRoom, which it measures) the phone's own light comes on if the user allows it.
     //   ARKit lets its camera be set from iOS 16 on, while it runs. A new format forgets the limit, so it's looked at again every second. Added by CameraFormat. Logs [Camera].
     [RequireComponent(typeof(ARCameraManager))]
     public class CameraShutter : MonoBehaviour
     {
-        // The time between two images, which is the longest one can take.
-        const float k_ImageSeconds = 1f / 60f;
-
-        // The longest an image may take, in seconds, for the setting's percentage, or 0 for as long as the camera likes. Public, for testing.
-        public static float Longest(float percent) => percent >= 99.5f ? 0f : k_ImageSeconds * Mathf.Max(percent, 1f) / 100f;
+        // The longest an image should take in good light, in seconds, for the setting's percentage of the time between two images. Public, for testing.
+        public static float Longest(float percent) => ExposureLimit.k_Image * Mathf.Clamp(percent, 1f, 100f) / 100f;
 
 #if UNITY_IOS && !UNITY_EDITOR
         const float k_CheckSeconds = 1f;
-        const float k_LogSeconds = 60f;
+        const float k_LogSeconds = 20f;
 
         ARCameraManager m_Manager;
         float m_NextCheck;
@@ -36,6 +32,36 @@ namespace CardboardXR.Stereo
         float m_LastMeasure;
         bool m_WasDark;
         bool m_LightOn;
+        readonly ExposureLimit m_Limit = new();
+        float m_Flicker;
+        float Limit => m_Limit.Seconds(Longest(VisionSettings.MotionBlur.Value), m_Flicker);
+        // For the log: how often the picture went from brighter to darker by this much, in stops, and back, which is what flashing is.
+        const float k_Swing = 0.5f;
+        float m_Extreme;
+        bool m_Rising;
+        int m_Swings;
+        float m_MostSwing;
+
+        void OnFrame(ARCameraFrameEventArgs args)
+        {
+            if (!args.exposureOffset.HasValue)
+                return;
+            var offset = (float)args.exposureOffset.Value;
+            if (m_Rising ? offset > m_Extreme : offset < m_Extreme)
+            {
+                m_Extreme = offset;
+                return;
+            }
+            var swing = Mathf.Abs(offset - m_Extreme);
+            if (swing < k_Swing)
+                return;
+            m_MostSwing = Mathf.Max(m_MostSwing, swing);
+            m_Swings++;
+            m_Rising = !m_Rising;
+            m_Extreme = offset;
+        }
+
+        void OnEnable() => m_Manager.frameReceived += OnFrame;
         // Too hot for the light, or without one: not asked for again until then.
         float m_NoLightUntil;
         const float k_NoLightSeconds = 60f;
@@ -43,6 +69,7 @@ namespace CardboardXR.Stereo
         void Awake()
         {
             m_Manager = GetComponent<ARCameraManager>();
+            m_Flicker = ExposureLimit.FlickerHere();
             VisionSettings.Changed += OnSettingChanged;
         }
 
@@ -52,7 +79,12 @@ namespace CardboardXR.Stereo
             TurnLightOff();
         }
 
-        void OnDisable() => TurnLightOff();
+        void OnDisable()
+        {
+            if (m_Manager != null)
+                m_Manager.frameReceived -= OnFrame;
+            TurnLightOff();
+        }
 
         void OnApplicationPause(bool paused)
         {
@@ -71,6 +103,8 @@ namespace CardboardXR.Stereo
 
         void OnSettingChanged(VisionSetting setting)
         {
+            if (setting == VisionSettings.MotionBlur)
+                m_Limit.Reset();
             if (setting == VisionSettings.MotionBlur || setting == VisionSettings.NightLight)
                 m_NextCheck = m_NextLog = 0f;
         }
@@ -85,13 +119,12 @@ namespace CardboardXR.Stereo
             if (m_Failed || Time.unscaledTime < m_NextCheck)
                 return;
             m_NextCheck = Time.unscaledTime + k_CheckSeconds;
-            var longest = DarkRoom.IsDark ? 0f : Longest(VisionSettings.MotionBlur.Value);
             if (m_Manager.subsystem is not ARKitCameraSubsystem camera || !camera.advancedCameraConfigurationSupported ||
                 !camera.TryGetLockedCamera(out var locked))
                 return;
             using (locked)
             {
-                if (!CardboardXR_LimitExposure(locked.AsIntPtr(), longest, out var now, out var gain, out var under))
+                if (!CardboardXR_LimitExposure(locked.AsIntPtr(), Limit, out var now, out var gain, out var under))
                 {
                     m_Failed = true;
                     Debug.LogWarning("[Camera] Motion blur can't be changed on this phone");
@@ -100,6 +133,14 @@ namespace CardboardXR.Stereo
                 // Its first pictures are still finding their brightness.
                 var since = Time.unscaledTime - m_LastMeasure;
                 m_LastMeasure = Time.unscaledTime;
+                if (since < 2f * k_CheckSeconds)
+                {
+                    if (m_Limit.Update((float)now, gain, under, Longest(VisionSettings.MotionBlur.Value), m_Flicker))
+                    {
+                        m_NextCheck = m_NextLog = 0f;
+                        Debug.Log($"[Camera] An image may take {Limit * 1000f:F1} ms now, for the light there is");
+                    }
+                }
                 if (since < 2f * k_CheckSeconds)
                     DarkRoom.Measure((float)now * gain, under, VisionSettings.NightLight.On && Time.unscaledTime >= m_NoLightUntil, since);
                 if (DarkRoom.WantsLight || m_LightOn)
@@ -115,14 +156,14 @@ namespace CardboardXR.Stereo
                 {
                     m_WasDark = DarkRoom.IsDark;
                     m_NextLog = 0f;
-                    // The longest time an image may take changes with it.
-                    m_NextCheck = 0f;
                     Debug.Log(m_WasDark ? "[Camera] The room is dark" : "[Camera] The room is light again");
                 }
                 if (Time.unscaledTime < m_NextLog)
                     return;
                 m_NextLog = Time.unscaledTime + k_LogSeconds;
-                Debug.Log($"[Camera] An image takes {now * 1000.0:F1} ms at gain {gain:F0}, {under:F1} stops too dark, at most {(longest > 0f ? $"{longest * 1000f:F1} ms" : "what the camera likes")}");
+                Debug.Log($"[Camera] An image takes {now * 1000.0:F1} ms at gain {gain:F0}, {under:F1} stops too dark, at most {Limit * 1000f:F1} ms; its brightness swung {m_Swings} times since the last line, by {m_MostSwing:F1} stops at most");
+                m_Swings = 0;
+                m_MostSwing = 0f;
             }
         }
 

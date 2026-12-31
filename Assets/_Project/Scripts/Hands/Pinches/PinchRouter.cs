@@ -35,13 +35,16 @@ namespace CardboardXR.Hands
 
         // The pinch it took ended: the fingers opened or the hand was lost.
         void EndPinch();
+
+        // Whether it's asked while the settings panel is open too, about what isn't on a menu, as drawing in the air beside it.
+        bool WorksBesideMenus => false;
     }
 
     // Every pinch in every scene, from either source, goes through here in one order:
     //   1. the palm's settings gear, while it shows, opens the settings panel;
     //   2. a button under the gaze is clicked, so panels work in every demo whatever it does with
     //      pinches (Orb Rush takes all of them during a round, and was swallowing the panel's);
-    //   3. the scene's demo (Handler) is asked, unless the settings panel is open;
+    //   3. the scene's demo (Handler) is asked, unless the settings panel is open and it doesn't work beside that;
     //   4. something the hand's ray is on is picked up (6DoF);
     //   5. otherwise the gaze clicks what it's on, except a placed object in 6DoF, which only the
     //      hand takes, so looking at a cube and pinching elsewhere doesn't remove it by surprise.
@@ -96,7 +99,8 @@ namespace CardboardXR.Hands
             if (!controller)
                 LastPinch = now;
             var lockedOut = !controller && now - s_LastClick < k_ClickLockoutSeconds;
-            var route = Order(!controller && !lockedOut && SettingsSummoner.TryConsumePinch(), SettingsSummoner.IsPanelOpen, IsButton(target),
+            var menuInTheWay = SettingsSummoner.IsPanelOpen && (handler == null || !handler.WorksBesideMenus);
+            var route = Order(!controller && !lockedOut && SettingsSummoner.TryConsumePinch(), menuInTheWay, IsButton(target),
                 handler != null ? () => handler.TryBeginPinch(target, source) : null,
                 canGrab, source == PinchSource.Hand && target != null && target.GetComponentInParent<PlacedObject>() != null, lockedOut);
             if (route is PinchRoute.Settings or PinchRoute.Button or PinchRoute.Click)

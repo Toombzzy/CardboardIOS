@@ -195,6 +195,8 @@ namespace CardboardXR.Demos
             m_Rows = Mathf.Clamp(LaunchOptions.GetInt("libraryRows", k_Rows), 1, 4);
             if (m_Settings != null)
                 m_Settings.OpenChanged += OnSettingsOpenChanged;
+            if (m_Settings != null)
+                m_Settings.AppsAsked += Open;
             if (m_Demos != null)
                 m_Demos.GamesAsked += OpenGames;
             Layout();
@@ -226,6 +228,8 @@ namespace CardboardXR.Demos
         {
             if (m_Settings != null)
                 m_Settings.OpenChanged -= OnSettingsOpenChanged;
+            if (m_Settings != null)
+                m_Settings.AppsAsked -= Open;
             if (m_Demos != null)
                 m_Demos.GamesAsked -= OpenGames;
         }
@@ -290,8 +294,8 @@ namespace CardboardXR.Demos
             m_Picked = entry;
             m_PickedFile = file;
             m_ShownAt = Time.unscaledTime;
-            // It stays beside a window that opens. One that's open already may be behind it, and a game waits while it shows.
-            if (m_Settings != null && (entry.PlaysGames || m_Demos.IsOpen(entry)))
+            // It stays beside a window that opens, unless that needs the room. One that's open already may be behind it, and a game waits while it shows.
+            if (m_Settings != null && (entry.PlaysGames || entry.ClosesMenu || m_Demos.IsOpen(entry)))
                 m_Settings.Close();
             Debug.Log($"[Demos] Picked {title} in the app library");
             m_Demos.Enter(entry, file);

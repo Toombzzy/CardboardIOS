@@ -18,9 +18,10 @@ namespace CardboardXR.Demos
     // only its line in VisionSettings. Lives on the Demos object, as AppLibrary does. Logs [Settings].
     public class VisionPanel : MonoBehaviour
     {
-        // In dp.
-        public const float k_Width = WorldUi.k_WindowWidth;
-        public const float k_Height = WorldUi.k_WindowHeight;
+        // In dp. Larger than the apps' windows: there are nine pages to look at one by one, and a gap between their buttons keeps the gaze from resting on two.
+        public const float k_Width = 800f;
+        public const float k_Height = 484f;
+        const float k_InnerHeight = k_Height - 2f * WorldUi.k_Edge;
         const float k_Padding = 10f;
         // Under it, as an app's buttons are.
         const float k_FooterHeight = 60f;
@@ -29,9 +30,9 @@ namespace CardboardXR.Demos
         // The buttons in the rows are made this much smaller, which keeps them clear of each other; what's written beside them isn't.
         const float k_ButtonScale = 0.78f;
         const float k_RowButton = M3Theme.k_Target * k_ButtonScale;
-        const float k_RowHeight = WorldUi.k_InnerHeight / k_MaxRows;
+        const float k_RowHeight = k_InnerHeight / k_MaxRows;
         public const int k_MaxPages = 9;
-        const float k_TabHeight = WorldUi.k_InnerHeight / k_MaxPages;
+        const float k_TabHeight = k_InnerHeight / k_MaxPages;
         const float k_RailWidth = 152f;
         const float k_RowsWidth = k_Width - 2f * k_Padding - k_RailWidth - k_Padding;
         const float k_TitleWidth = 148f;
@@ -169,7 +170,7 @@ namespace CardboardXR.Demos
             if (m_Built)
                 return;
             m_Built = true;
-            const float top = WorldUi.k_InnerHeight / 2f;
+            const float top = k_InnerHeight / 2f;
             var railX = -k_Width / 2f + k_Padding + k_RailWidth / 2f;
             var index = 0;
             foreach (VisionPage page in Enum.GetValues(typeof(VisionPage)))
@@ -182,7 +183,7 @@ namespace CardboardXR.Demos
 
             const float resetWidth = 132f;
             const float gap = 8f;
-            var footer = WorldUi.Bar("Footer", m_Root, k_FooterHeight);
+            var footer = WorldUi.Bar("Footer", m_Root, k_FooterHeight, k_Width);
             var right = k_Width / 2f - k_Padding;
             m_ResetAll = M3.Button("Reset All", footer, "Reset all", M3Button.Variant.Tonal, new Vector2(right - resetWidth / 2f, 0f),
                 () => Press(PressResetAll), null, resetWidth);
@@ -300,7 +301,7 @@ namespace CardboardXR.Demos
                         pressed += (pressed.Length > 0 ? ", " : "") + pads[i].Pressed;
                 }
                 lines.Append(pressed.Length > 0 ? $"<color=#{ColorUtility.ToHtmlStringRGB(M3Theme.Primary)}>Pressed: {pressed}</color>" : "Press any button to test it");
-                lines.Append("\n\nThe arrows or stick move between buttons and A presses. Or look at one and press A. B goes back, + opens this panel, - recenters");
+                lines.Append("\n\nThe arrows or stick move between buttons and A presses. Or look at one and press A. B goes back, + opens this panel, - recenters, Home opens your apps and pauses a game");
                 text = lines.ToString();
             }
             if (m_PadTitle.text != title)

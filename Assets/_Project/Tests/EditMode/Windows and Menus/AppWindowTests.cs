@@ -282,7 +282,7 @@ namespace CardboardXR.Stereo.Tests
         public void WindowsAreTheAppLibrarysSize()
         {
             Assert.AreEqual(AppLibrary.Size(5), WorldUi.WindowSize);
-            Assert.AreEqual(WorldUi.WindowSize, new Vector2(VisionPanel.k_Width, VisionPanel.k_Height));
+            Assert.Greater(VisionPanel.k_Height, WorldUi.k_WindowHeight, "the settings have more in them");
         }
 
         [Test]

@@ -33,6 +33,9 @@ namespace CardboardXR.Demos
         const float k_FloorSeconds = 2.5f;
         // What came when, for the log.
         string m_Came = "";
+        // When the last thing got its place: being in place once isn't staying so.
+        float m_PlacedAt;
+        bool m_WasArranged;
         int m_CameCount;
 
         // Whether the view can't be seen yet.
@@ -96,7 +99,9 @@ namespace CardboardXR.Demos
             Note(isLive, "picture", 2);
             Note(tracks && isLive && isDeep, "depth", 4);
             Note(fusion.HasFloor, "floor", 8);
-            Note(tracks && isLive && isArranged, "everything in place", 16);
+            if (isArranged && !m_WasArranged)
+                m_PlacedAt = Time.realtimeSinceStartup - m_Began;
+            m_WasArranged = isArranged;
             m_Wait.Update(tracks, isLive, isDeep, isArranged, moved, Time.unscaledDeltaTime);
             if (fusion.IsCovered != IsOn)
             {
@@ -107,7 +112,7 @@ namespace CardboardXR.Demos
             Show();
             if (!m_Wait.IsGone)
                 return;
-            Debug.Log($"[Start] The view was ready after {Time.realtimeSinceStartup - m_Began:F1} s, {Time.realtimeSinceStartup:F1} s since launch{(m_Wait.RanOut ? ", waiting no longer" : "")}: {m_Came}");
+            Debug.Log($"[Start] The view was ready after {Time.realtimeSinceStartup - m_Began:F1} s, {Time.realtimeSinceStartup:F1} s since launch{(m_Wait.RanOut ? ", waiting no longer" : "")}: {m_Came}, everything in place {(m_WasArranged ? $"at {m_PlacedAt:F1} s" : "not yet")}");
             Destroy(this);
         }
 
@@ -174,7 +179,7 @@ namespace CardboardXR.Demos
         // How much longer for the room's real depth, which a phone may not have.
         const float k_DepthSeconds = 2.5f;
         // How much longer for the rest: the floor, which may not be in view, and the saved room, which this may not be.
-        public const float k_ArrangeSeconds = 6f;
+        public const float k_ArrangeSeconds = 4f;
         const float k_FadeSeconds = 0.25f;
         // The most one frame counts, so loading doesn't.
         const float k_MaxStep = 0.1f;

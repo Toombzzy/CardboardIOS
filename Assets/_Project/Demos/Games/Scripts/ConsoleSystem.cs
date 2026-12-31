@@ -26,9 +26,11 @@ namespace CardboardXR.Demos.Games
         public readonly bool HasStick;
         // The buttons the emulator doesn't get, since it has uses of its own for them.
         public readonly PadButtons Kept;
+        // Its L and R are played with the controller's triggers, ZL and ZR, which are easier to hold as Mario Kart drifts. What those do otherwise goes to L and R.
+        public readonly bool PlaysWithTriggers;
 
         ConsoleSystem(string name, string core, string[] endings, string options = "", bool hasTouch = false, PadButtons kept = PadButtons.None,
-            float lowerShare = 1f, bool hasStick = false)
+            float lowerShare = 1f, bool hasStick = false, bool playsWithTriggers = false)
         {
             Name = name;
             Core = core;
@@ -38,10 +40,29 @@ namespace CardboardXR.Demos.Games
             Kept = kept;
             LowerShare = lowerShare;
             HasStick = hasStick;
+            PlaysWithTriggers = playsWithTriggers;
         }
 
         // Its settings, with the user's own in them.
         public string OptionsNow => Options.Replace("{sharpness}", Mathf.RoundToInt(VisionSettings.GameSharpness.Value).ToString());
+
+        // The controller's buttons as this console has them.
+        public PadButtons Mapped(PadButtons buttons)
+        {
+            if (!PlaysWithTriggers)
+                return buttons;
+            const PadButtons all = PadButtons.L | PadButtons.R | PadButtons.ZL | PadButtons.ZR;
+            var mapped = buttons & ~all;
+            if ((buttons & PadButtons.ZL) != 0)
+                mapped |= PadButtons.L;
+            if ((buttons & PadButtons.ZR) != 0)
+                mapped |= PadButtons.R;
+            if ((buttons & PadButtons.L) != 0)
+                mapped |= PadButtons.ZL;
+            if ((buttons & PadButtons.R) != 0)
+                mapped |= PadButtons.ZR;
+            return mapped;
+        }
 
         // The buttons that the emulator gets: without those kept, and with the stick's directions.
         public PadButtons Pressed(PadButtons buttons, Vector2 stick)
@@ -83,7 +104,7 @@ namespace CardboardXR.Demos.Games
             new ConsoleSystem("Nintendo 3DS", "azahar", new[] { ".cci", ".3ds", ".cxi", ".3dsx", ".zcci", ".zcxi" },
                 "citra_graphics_api=Vulkan\ncitra_resolution_factor={sharpness}\ncitra_layout_option=default\ncitra_analog_function=c_stick\n" +
                 "citra_enable_mouse_touchscreen=disabled\ncitra_enable_motion=disabled\ncitra_input_type=none",
-                hasTouch: true, kept: PadButtons.ZL | PadButtons.ZR | PadButtons.LeftStick | PadButtons.RightStick, lowerShare: 0.8f, hasStick: true),
+                hasTouch: true, kept: PadButtons.ZL | PadButtons.ZR | PadButtons.LeftStick | PadButtons.RightStick, lowerShare: 0.8f, hasStick: true, playsWithTriggers: true),
         };
 
         // The console a game file is for, or null.

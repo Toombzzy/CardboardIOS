@@ -34,6 +34,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 0
   - Id: netflix
     Title: Netflix
@@ -49,6 +50,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 0
   - Id: spotify
     Title: Spotify
@@ -64,6 +66,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 0
   - Id: crunchyroll
     Title: Crunchyroll
@@ -79,6 +82,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 0
   - Id: safari
     Title: Safari
@@ -94,6 +98,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 0
   - Id: maps
     Title: Maps
@@ -109,6 +114,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 0
   - Id: paint
     Title: 3Dpencil
@@ -124,6 +130,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 1
     Original: 0
   - Id: games
     Title: Games
@@ -139,6 +146,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 1
+    ClosesMenu: 0
     Original: 0
   - Id: mario
     Title: Mario 64
@@ -154,6 +162,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 1
+    ClosesMenu: 0
     Original: 0
   - Id: sandbox
     Title: Cube Sandbox
@@ -169,26 +178,12 @@ MonoBehaviour:
       ScanSurfaces: 1
       KeepPlacedObjects: 0
     PlaysGames: 0
-    Original: 1
-  - Id: scan-room
-    Title: Scan My Room
-    Description: Look and walk around your room, in the viewer or with the phone in your hand, to save it on this phone.
-    Tagline: Save your room on this phone
-    Icon: radar
-    Tint: {r: 0.3, g: 0.42, b: 0.62, a: 1}
-    ScenePath: Assets/_Project/Demos/ScanRoom/ScanRoom.unity
-    Requirements:
-      SixDof: 2
-      Passthrough: 2
-      Hands: 2
-      ScanSurfaces: 0
-      KeepPlacedObjects: 0
-    PlaysGames: 0
+    ClosesMenu: 0
     Original: 1
   - Id: my-room
     Title: My Room
-    Description: Your own room in VR, from your scan of it, at its real size. Walk around in it.
-    Tagline: Walk around in your scanned room
+    Description: Scan your room by looking and walking around it, then walk around in it in VR, at its real size.
+    Tagline: Scan your room, and walk around in it
     Icon: home
     Tint: {r: 0.2, g: 0.5, b: 0.38, a: 1}
     ScenePath: Assets/_Project/Demos/MyRoom/MyRoom.unity
@@ -199,6 +194,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 1
   - Id: video
     Title: 360 Video
@@ -214,6 +210,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 1
   - Id: rush
     Title: Orb Rush
@@ -229,6 +226,7 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 1
   - Id: portal
     Title: Portal
@@ -244,4 +242,5 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
     PlaysGames: 0
+    ClosesMenu: 0
     Original: 1

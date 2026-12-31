@@ -113,6 +113,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AKnownRoomIsOnlyFoundAgainForCertain()
+        {
+            Assert.IsTrue(RoomFinder.IsCertain(0.74f, false, 0), "the first time anything clear will do");
+            Assert.IsFalse(RoomFinder.IsCertain(0.74f, true, 0), "the windows went nearly there, and then again");
+            Assert.IsTrue(RoomFinder.IsCertain(0.9f, true, 0));
+            Assert.IsTrue(RoomFinder.IsCertain(0.74f, true, 6), "there's no more to be seen of it");
+            Assert.IsTrue(HeadPoseFusion.IsDoubtful(0.376f * Vector3.right, true));
+            Assert.IsFalse(HeadPoseFusion.IsDoubtful(0.129f * Vector3.right, true));
+            Assert.IsFalse(HeadPoseFusion.IsDoubtful(0.376f * Vector3.right, false), "nothing to check it by");
+        }
+
+        [Test]
         public void ItFindsWhichRoomItsInAndWhere()
         {
             var points = LookAround(Bedroom(), k_Room);

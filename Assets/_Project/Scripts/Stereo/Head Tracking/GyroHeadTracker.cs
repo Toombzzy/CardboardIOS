@@ -89,7 +89,9 @@ namespace CardboardXR.Stereo
         // native sensors, as on iOS.
         public long NowNs => m_NativeRunning ? NativeImu.NowNs() : (long)(InputState.currentTime * 1e9);
 
-        public float PredictionSeconds => m_PredictionSeconds;
+        // How far ahead to say where the head will be: the user's setting, and the frames that are on their way to the screen besides (StereoRig).
+        public float PredictionSeconds => m_PredictionSeconds + QueuedSeconds;
+        public float QueuedSeconds { get; set; }
 
         // Subtracted from every gyroscope sample before the sensor fusion, on both sensor paths, in
         // rad/s in the frame of the samples the fusion is fed. HeadPoseFusion learns it from ARCore
@@ -372,7 +374,7 @@ namespace CardboardXR.Stereo
                 if (!m_Fusion.IsAlignedWithGravity)
                     return false;
                 // Inverting sensor-from-start gives start-from-screen.
-                ScreenInWorld(m_Fusion.PredictRotation(nowNs + (long)(m_PredictionSeconds * 1e9)).Inverse, out forward, out up);
+                ScreenInWorld(m_Fusion.PredictRotation(nowNs + (long)(PredictionSeconds * 1e9)).Inverse, out forward, out up);
                 return true;
             }
 
@@ -388,14 +390,14 @@ namespace CardboardXR.Stereo
         // are in screen space, and a rotation in the phone's own frame composes on the right.
         Quaternion PredictAttitude(Quaternion attitude)
         {
-            if (m_Gyro == null || !m_Gyro.enabled || m_PredictionSeconds <= 0f)
+            if (m_Gyro == null || !m_Gyro.enabled || PredictionSeconds <= 0f)
                 return attitude;
 
             var angularVelocity = m_Gyro.angularVelocity.ReadValue();
             var speed = angularVelocity.magnitude;
             if (speed < 1e-4f)
                 return attitude;
-            return attitude * Quaternion.AngleAxis(speed * m_PredictionSeconds * Mathf.Rad2Deg, angularVelocity / speed);
+            return attitude * Quaternion.AngleAxis(speed * PredictionSeconds * Mathf.Rad2Deg, angularVelocity / speed);
         }
 
         // The screen's view direction and up in Unity world axes. Start space has z up, like

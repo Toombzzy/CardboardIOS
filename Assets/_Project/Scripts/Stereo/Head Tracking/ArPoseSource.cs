@@ -44,6 +44,10 @@ namespace CardboardXR.Stereo
         long m_MaxAgeNs;
         float m_StatsStart;
 
+        // Goes up when AR has started over after it had found its place, as when the phone's sensors fail for a moment: its space is then another one, from where the camera
+        // happens to be.
+        public int Restarts { get; private set; }
+
         // The latest pose, while ARCore is fully tracking. ARSession.state still says SessionTracking
         // when tracking is only limited, as when the camera is covered, and those poses drift and
         // then snap back.
@@ -129,6 +133,11 @@ namespace CardboardXR.Stereo
             Stability.Reason = reason;
             if (state != m_TrackingState || reason != m_Reason)
             {
+                if (reason == NotTrackingReason.Initializing && m_HasTracked)
+                {
+                    m_HasTracked = false;
+                    Restarts++;
+                }
                 m_TrackingState = state;
                 m_Reason = reason;
                 Debug.Log($"[AR] Tracking state {state} ({reason})");

@@ -154,6 +154,9 @@ namespace CardboardXR.Demos.Paint
 
         public void EndPinch() => FinishStroke("");
 
+        // The app library stays open beside a window, and nothing could be drawn until it was closed.
+        public bool WorksBesideMenus => true;
+
         // Ends the current stroke, dropping it if it's a blip.
         void FinishStroke(string why)
         {

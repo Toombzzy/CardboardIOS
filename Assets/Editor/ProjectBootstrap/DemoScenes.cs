@@ -165,6 +165,7 @@ namespace ProjectBootstrap
             entry.FindPropertyRelative("Tint").colorValue = source.Tint;
             entry.FindPropertyRelative("ScenePath").stringValue = setup.ScenePath;
             entry.FindPropertyRelative("PlaysGames").boolValue = source.PlaysGames;
+            entry.FindPropertyRelative("ClosesMenu").boolValue = source.ClosesMenu;
             entry.FindPropertyRelative("Original").boolValue = source.Original;
             var needs = entry.FindPropertyRelative("Requirements");
             var requirements = source.Requirements;

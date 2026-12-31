@@ -188,14 +188,14 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **3Dpencil** draws in the air with your hand, like Tilt Brush, starting in passthrough
   so you draw in your own room: pinch to draw, also in front of the tool window, and look at one of its buttons and pinch
   to pick a color, pencil (Pencil, Ink, Paint, Metal, Glow; all but the last take light like real things, and get thinner where your hand is quick) and size, or to undo, reset (press twice), or switch
-  between passthrough and VR. This window only moves by the bar under it.
+  between passthrough and VR. This window only moves by the bar under it. The menu closes as it opens, and you can draw beside the menu too.
 - **Orb Rush** is a one-handed game: orbs fly toward you and you hit them with your
   hand as they reach their rings. Face the way you want to play and press Start; Pause (on the
   score line above the track) resumes, restarts or quits a round. The best score is kept.
 - **Portal** opens a doorway on your floor (look at it and pinch) with a night world beyond it.
   Walk through the frame, off the cable, and the world surrounds you, with your room showing
   through the door behind; walk back through to return. It's in passthrough, so all of it is flat.
-- **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu, or *Scan My Room* in the app library, shows the room through the
+- **Your room, remembered** (iPhone): *Scan my room* in the phone's gear menu, or in *My Room* in the app library, shows the room through the
   camera while you walk around it, phone in hand, and saves it once it's known well enough. The next time 6DoF starts
   there, the app recognizes the room and puts the screens you moved back where you left them. If it doesn't
   within 3 seconds (15 without LiDAR), it tracks normally, and with LiDAR goes on comparing what it sees with the shape of every room you've scanned.
@@ -224,7 +224,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **The settings menu** (*Settings* on the panel) has nine pages. *Lenses*: *Zoom* (the viewer's lens distance: lower it if everything looks zoomed in), lens
   spacing, picture height and lens correction, starting from the viewer's own numbers. *Camera*: *Camera quality* (Performance, Low, Medium, High or Ultra: High is the usual; Ultra takes the largest picture the camera gives at 60 a second, reads it by a finer filter and draws the eyes larger, and warms the phone more),
   *Real room depth* (the camera's view in true 3D, on iPhones with LiDAR; what your hands and arms hide from the camera but not from an eye is filled
-  in with what the camera saw there before, or softly from around them if it never did), *Motion blur* (how long the camera may take over each image: lower is sharper as you move, but grainier in a dim room, and in a dark one the app lifts the limit by itself; if lamps flicker, try 60% or 100%; needs iOS 16),
+  in with what the camera saw there before, or softly from around them if it never did), *Motion blur* (how long the camera may take over each image: lower is sharper as you move, it's kept in daylight, and by lamp light the camera takes one whole flicker of the lamps, or two or three in a dark room, so the picture doesn't flash; needs iOS 16),
   how far its live picture reaches (*Live picture size*), and where the camera sits from your eyes. *Edges*: how
   far each eye sees outward, inward, up and down, an edge fade, *Fill in the room* (what the camera saw earlier around its
   picture; off by default, so all you see is live, with the picture's own colors fading out around it), and *Full screen size*, 60 to 150%, for videos and windows full screen. *Picture*: brightness, contrast, color, warmth, the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
@@ -281,8 +281,8 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`), and Nintendo
   3DS (`.cci`, `.3ds`, `.cxi`, `.3dsx`), which only plays decrypted copies of your own games. The first time something new is drawn it may show a moment late, as it's made ready beside the game; that's kept for the next time. *3DS sharpness* on the *Comfort* page says how finely they're drawn. Put them, unzipped, in
   *ROMs* as for Mario 64, in folders if you like, and each is a tile under *Games* in the app library, with its console's name on it. *All games* under the picture goes back there. The buttons are where they are on a Switch, + is Start and a
-  tap of - is Select. On a DS or 3DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; pressing the
-  right stick swaps the big and small screens, the circle beside the padlock changes how they lie (one smaller, the same size side by side, or one above the other), and ZL hides the small one full screen. What a game saves by itself is kept in the *Saves*
+  tap of - is Select. On a DS or 3DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; on a 3DS that's R, since its own L and R are played with ZL and ZR, the triggers, as drifting in Mario Kart is. Pressing the
+  right stick swaps the big and small screens, the circle beside the padlock changes how they lie (one smaller, the same size side by side, or one above the other), and ZL (L on a 3DS) hides the small one full screen. What a game saves by itself is kept in the *Saves*
   folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and Azahar for the 3DS, and are only in an
   app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
   the loader on a computer.
@@ -290,7 +290,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   menu: the arrows or a stick move a ring from button to button and A presses it, or look at a button and
   press A. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows
   it, its battery and which buttons are pressed. A, L, R or a trigger presses, B goes back, + opens and
-  closes the settings panel, and - recenters. In a YouTube video's window, B goes back to the videos, X plays and pauses, and Y opens Theatre. In Theatre, A or + shows the buttons, which the stick then moves
+  closes the settings panel, and - recenters. Home opens and closes the panel with your apps, in a game too, which waits meanwhile, unless iOS keeps that button for itself: holding - in a game opens the settings too. In a YouTube video's window, B goes back to the videos, X plays and pauses, and Y opens Theatre. In Theatre, A or + shows the buttons, which the stick then moves
   between, up to the time bar too. While they're hidden the stick skips 10 seconds left and right and resizes the screen up and down. X plays and
   pauses, and Y steps through dark, cinema and camera. In YouTube's menu the ring also goes from link to
   link on the site, X searches and Y listens. Joy-Cons can't point by being moved: iOS

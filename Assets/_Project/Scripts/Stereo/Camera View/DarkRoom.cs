@@ -3,7 +3,7 @@ using UnityEngine;
 namespace CardboardXR.Stereo
 {
     // Whether the room is too dark for the camera to follow well, from what the camera needs for its picture (CameraShutter), and whether the phone's
-    // own light should be on for it (the Night light setting). In the dark the camera gets all the time it wants for an image (CameraShutter), the hand models
+    // own light should be on for it (the Night light setting). In the dark the hand models get
     // brighter and softer pictures (HandTracker), and the room is looked for by LiDAR, which needs no light, more often (RoomFinder).
     public static class DarkRoom
     {

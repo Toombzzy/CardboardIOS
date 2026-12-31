@@ -38,7 +38,7 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void MotionBlurIsHowLongTheCameraMayTake()
         {
-            Assert.AreEqual(0f, CameraShutter.Longest(100f), "as long as it likes");
+            Assert.AreEqual(1f / 60f, CameraShutter.Longest(100f), 1e-5f, "as long as there is between two images");
             Assert.AreEqual(0.01f, CameraShutter.Longest(VisionSettings.MotionBlur.Default), 1e-5f, "even under lamps on 50 Hz");
             Assert.Less(CameraShutter.Longest(10f), CameraShutter.Longest(20f));
             Assert.Greater(CameraShutter.Longest(0f), 0f);

@@ -103,6 +103,23 @@ it first needed another small drawing program. Those are now built beside the ga
 pop in late the first time. That and the finer picture (*3DS sharpness*) haven't been tried on the phone yet. Its 3D is off, and so are motion controls. If the
 emulator stops with an error, the app has to be opened again before another 3DS game.
 
+### Frames that come a little late once locked it at 30 fps
+
+With `QualitySettings.maxQueuedFrames` at 1, Unity gives its Metal display link a latency of one frame. A frame that misses that takes two, and the iPhone then slows its graphics chip
+until the work just fits in 33 ms, so it stays there: 7–10 ms of graphics read as 22–26 ms at the same picture, on a cool phone. It ended when the phone got hot, as Unity then goes over
+to its older display link. `FramePace` allows a second frame when that happens, then draws the eyes smaller, never under one pixel for each of the screen's, and undoes both later.
+`[Stereo] Keeping 60 fps` in `session.log` says when. Written from one log, and not measured on the phone yet.
+
+### The camera's picture flashed dark and bright in a dim room
+
+5 ms images (30% *Motion blur*) under lamps on the mains catch them bright or nearly out, all the time, and the limit was also lifted and set again 31 times in 18 minutes. What the camera
+says it needs at 5 ms is several times what it says at 33 ms for the same room, so don't compare the two. `ExposureLimit` only uses whole flickers, except in daylight, and remembers what didn't do.
+The `[Camera]` lines say the limit and how often the brightness swung: many swings with a limit of 10 ms or more would mean another cause. Not tried on the phone yet.
+
+### The iPhone's notifications can't be shown in the app
+
+iOS doesn't let an app read other apps' notifications. The *Notification Forwarding* of iOS 26.3 is for other makers' accessories.
+
 ### AR Foundation's depth texture breaks after one image without depth
 
 `AROcclusionManager.TryGetEnvironmentDepthTexture` (6.x) destroys its texture before it finds that an image came without depth, and throws ever after. On the

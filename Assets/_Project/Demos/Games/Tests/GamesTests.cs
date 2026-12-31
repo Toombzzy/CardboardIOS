@@ -211,6 +211,17 @@ namespace CardboardXR.Demos.Games.Tests
         }
 
         [Test]
+        public void A3DSIsPlayedWithTheTriggers()
+        {
+            var with3D = ConsoleSystem.For("a.cci");
+            Assert.AreEqual(PadButtons.R | PadButtons.A, with3D.Mapped(PadButtons.ZR | PadButtons.A), "drifting");
+            Assert.AreEqual(PadButtons.L, with3D.Mapped(PadButtons.ZL));
+            Assert.AreEqual(PadButtons.ZR | PadButtons.ZL, with3D.Mapped(PadButtons.R | PadButtons.L), "touching, and hiding the small screen");
+            Assert.AreEqual(PadButtons.R, with3D.Pressed(with3D.Mapped(PadButtons.ZR), Vector2.zero), "and it reaches the game");
+            Assert.AreEqual(PadButtons.ZR | PadButtons.L, ConsoleSystem.For("a.nds").Mapped(PadButtons.ZR | PadButtons.L), "as it was");
+        }
+
+        [Test]
         public void TheStickSteersOnlyWhereTheConsoleHasNone()
         {
             var ds = ConsoleSystem.For("a.nds");

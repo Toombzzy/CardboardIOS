@@ -161,6 +161,19 @@ namespace CardboardXR.Hands
             m_Palm.Reset();
         }
 
+        // A controller's Home button: the panel with the app library over it (AppLibrary), or away again. A game waits while it's open.
+        public event System.Action AppsAsked;
+
+        public void ToggleApps()
+        {
+            if (IsOpen)
+                Close();
+            else if (AppsAsked != null)
+                AppsAsked();
+            else
+                Open();
+        }
+
         // The panel's X button, and any move to another scene.
         public void Close()
         {

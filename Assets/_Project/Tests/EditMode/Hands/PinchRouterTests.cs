@@ -37,6 +37,26 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(PinchRoute.Click, Route(settingsOpen: true, demoTakes: true));
         }
 
+        sealed class Pencil : IPinchHandler
+        {
+            public bool TryBeginPinch(UnityEngine.GameObject gazeTarget, PinchSource source) => true;
+            public void EndPinch() { }
+            public bool WorksBesideMenus => true;
+        }
+
+        sealed class Game : IPinchHandler
+        {
+            public bool TryBeginPinch(UnityEngine.GameObject gazeTarget, PinchSource source) => true;
+            public void EndPinch() { }
+        }
+
+        [Test]
+        public void OnlyDrawingWorksBesideAMenu()
+        {
+            Assert.IsTrue(((IPinchHandler)new Pencil()).WorksBesideMenus);
+            Assert.IsFalse(((IPinchHandler)new Game()).WorksBesideMenus);
+        }
+
         [Test]
         public void ADeclinedPinchGrabsThenClicks()
         {

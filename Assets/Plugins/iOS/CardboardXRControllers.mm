@@ -35,6 +35,10 @@ extern "C" int CardboardXR_ControllerRead(int index, float* values)
     if (controller == nil)
         return 0;
     GCPhysicalInputProfile* profile = controller.physicalInputProfile;
+    // iOS has a use of its own for Home, and keeps it unless it's asked not to.
+    GCControllerButtonInput* home = profile.buttons[GCInputButtonHome];
+    if (home != nil && home.preferredSystemGestureState != GCSystemGestureStateDisabled)
+        home.preferredSystemGestureState = GCSystemGestureStateDisabled;
     NSArray<NSString*>* names = @[
         GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
         GCInputLeftShoulder, GCInputRightShoulder, GCInputLeftTrigger, GCInputRightTrigger,

@@ -152,8 +152,7 @@ namespace CardboardXR.Stereo
             ApplyFrameRate();
             ReadQuality();
             m_Mono = LaunchOptions.GetInt("mono", m_Mono ? 1 : 0) != 0;
-            // Measured on an iPhone 15 Pro: allowing a second queued frame changed nothing, so keep the
-            // lowest-latency setting on both platforms. (What held it at 60 fps was Unity's
+            // One frame at a time is the least delay, for as long as a frame fits in its time (FramePace). (What once held it at 60 fps was Unity's
             // CADisplayLink, each frame waiting for the last to reach the screen; the Metal display
             // link setting in ProjectSetup fixed that.)
             if (m_LowLatency)
@@ -181,7 +180,70 @@ namespace CardboardXR.Stereo
         {
             if (m_RebuildNeeded)
                 Rebuild();
+            KeepPace();
         }
+
+        readonly FramePace m_Pace = new();
+        readonly FrameTiming[] m_Timing = new FrameTiming[1];
+        GyroHeadTracker m_Tracker;
+        float m_NextPaceCheck;
+        bool m_IsHot;
+
+        // Which frame rate is kept with one frame at a time or two, and by how large the eyes are drawn.
+        void KeepPace()
+        {
+            var graphics = FrameTimingManager.GetLatestTimings(1, m_Timing) > 0 ? (float)m_Timing[0].gpuFrameTime : 0f;
+            var changed = m_Pace.Update(Time.unscaledDeltaTime, graphics, m_IsHot, m_RenderScale);
+            if (!changed && Time.unscaledTime < m_NextPaceCheck)
+                return;
+            m_NextPaceCheck = Time.unscaledTime + 1f;
+            m_IsHot = DeviceState.IsHot;
+            // On a hot phone Unity's older display link has as many frames as it likes; with one at a time that was the slower one.
+            var queue = m_IsHot || !m_LowLatency ? 2 : m_Pace.Queue;
+            if (QualitySettings.maxQueuedFrames != queue)
+                QualitySettings.maxQueuedFrames = queue;
+            DeviceState.SetFrameLatency(queue);
+            // A frame more on its way to the screen is a frame more to look ahead.
+            if (m_Tracker == null)
+                TryGetComponent(out m_Tracker);
+            if (m_Tracker != null)
+                m_Tracker.QueuedSeconds = (queue - 1f) / k_FrameRate;
+            if (!changed)
+                return;
+            if (!m_Mono)
+                ResizeEyes();
+            Debug.Log($"[Stereo] Keeping {k_FrameRate} fps: {queue} frame{(queue > 1 ? "s" : "")} at once, eyes at scale {m_Pace.Scale(m_RenderScale):F2} of {m_RenderScale:F2}, graphics {graphics:F1} ms");
+        }
+
+        // Only the pictures: the cameras and the lenses stay as they are.
+        void ResizeEyes()
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                var old = m_EyeTextures[i];
+                if (old == null || m_EyeCameras[i] == null)
+                    continue;
+                var size = EyeSize((Eye)i);
+                if (old.width == size.x && old.height == size.y)
+                    continue;
+                m_EyeTextures[i] = MakeEyeTexture((Eye)i, size);
+                m_EyeCameras[i].targetTexture = m_EyeTextures[i];
+                if (m_Materials[i] != null)
+                    m_Materials[i].mainTexture = m_EyeTextures[i];
+                old.Release();
+                Destroy(old);
+            }
+        }
+
+        Vector2Int EyeSize(Eye eye) => EyeTextureSize(m_Lens.GetFieldOfView(eye), m_Adjusted.screenToLensDistance, m_PixelsPerMeter, m_Pace.Scale(m_RenderScale));
+
+        RenderTexture MakeEyeTexture(Eye eye, Vector2Int size) => new(size.x, size.y, 24)
+        {
+            name = $"{eye} Eye",
+            antiAliasing = m_Msaa,
+        };
+
+        float m_PixelsPerMeter;
 
         // Always this, however fast the display is: it's the camera's own rate, so the room and what's drawn over it move together, the
         // hand models fit in a frame, and the phone stays cooler than at 120.
@@ -356,13 +418,10 @@ namespace CardboardXR.Stereo
         void CreateEye(Eye eye, float screenHeight)
         {
             var index = (int)eye;
-            var size = EyeTextureSize(m_Lens.GetFieldOfView(eye), m_Adjusted.screenToLensDistance, Screen.height / screenHeight, m_RenderScale);
+            m_PixelsPerMeter = Screen.height / screenHeight;
+            var size = EyeSize(eye);
             Debug.Log($"[Stereo] {eye} eye drawn at {size.x}x{size.y}");
-            m_EyeTextures[index] = new RenderTexture(size.x, size.y, 24)
-            {
-                name = $"{eye} Eye",
-                antiAliasing = m_Msaa,
-            };
+            m_EyeTextures[index] = MakeEyeTexture(eye, size);
 
             var eyeObject = new GameObject($"{eye} Eye");
             eyeObject.transform.SetParent(transform, false);
