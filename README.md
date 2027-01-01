@@ -293,6 +293,11 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and Azahar for the 3DS, and are only in an
   app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
   the loader on a computer.
+- **Steam** (iPhone only) is your own gaming PC, over Tailscale or your home network. So far it finds the PC, pairs with it and shows what it can start; the picture, the sound and
+  the controller come next. Under the list it says how quickly the PC answers, and so how games will feel. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine). Press *Address* and type the number Tailscale shows for the PC, or copy it on the phone and press
+  *Paste*, then *Pair*, and type the PIN from the window on Sunshine's own page, under *PIN*. If something's in the way, the window says what: the PC asleep, Tailscale off, Sunshine not running or the phone
+  not paired. The keys are in the iOS Keychain, on this phone only, and *Forget*, pressed twice, deletes them. It's only in an app that `python3 Native/Steam/build.py --app <the .app>` has added it to, as
+  `codemagic.yaml` does.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every
   menu: the arrows or a stick move a ring from button to button and A presses it, or look at a button and
   press A. Pair one in the iPhone's Settings > Bluetooth; *Settings* > *Controllers* in the app then shows

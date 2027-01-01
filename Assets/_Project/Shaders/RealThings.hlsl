@@ -69,6 +69,20 @@ float RealInFront(float2 uv, float limit, float soft)
     return smoothstep(0.35, 0.65, sum / total);
 }
 
+// The same by a single look at the measured depth, without the picture's own outline: for what's drawn many times over.
+float RealCoverNear(float3 positionWS)
+{
+    UNITY_BRANCH
+    if (_RealThings < 0.5 || _RealThingsCover < 0.5)
+        return 1.0;
+    float3 thing = mul(_RealThingsFrom, float4(positionWS, 1.0)).xyz;
+    float2 uv = RealPlace(thing);
+    if (any(uv < 0.0) || any(uv > 1.0))
+        return 1.0;
+    float there = SAMPLE_TEXTURE2D_LOD(_RealThingsDepth, sampler_PointClamp, uv, 0).r;
+    return there > 0.05 && there < REAL_FARTHEST ? 1.0 - saturate((thing.z - REAL_SLACK - REAL_SLACK_SHARE * thing.z - there) / REAL_SOFT) : 1.0;
+}
+
 // 1 where a point of a virtual thing is seen, 0 where something real covers it.
 float RealCover(float3 positionWS)
 {

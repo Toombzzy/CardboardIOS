@@ -825,22 +825,32 @@ function askBest() {
 // these many are on their way, and every one that's made is sent, as each needs the one before it.
 const FILM = { codec: "avc1.640028", bitrate: 9e6, framerate: 30, ahead: 3, key: 90 };
 let film = null, filmOff = !window.VideoEncoder || !window.VideoFrame;
+// The video's own pictures go to the chip as they are, in the video's size, and the app's chip makes them the window's size as it reads them. Drawing each first took 27 ms of
+// this page's time, and the window got 12 to 22 a second (2027-01-01). They're drawn only for captions, which are put into them, and where the video's own can't be had.
+let straightOff = false, straightMisses = 0, wordsAt = -1e9;
+const isStraight = now => !filmOff && !straightOff && now - wordsAt > 10000 && video.videoWidth % 2 === 0 && video.videoHeight % 2 === 0 && video.videoWidth * video.videoHeight <= 1920 * 1088;
+// A film that failed: first without the video's own pictures, and then without any.
+function failFilm(mine, why) {
+  if (!mine?.straight) { endFilm(why); return; }
+  straightOff = true; endFilm();
+  tell({ kind: "note", text: `The video's pictures are drawn for the window from here on: ${why}` });
+}
 function endFilm(why) {
   const old = film; film = null;
   try { if (old?.encoder.state !== "closed") old?.encoder.close(); } catch {}
   if (why && !filmOff) { filmOff = true; tell({ kind: "note", text: `Pictures for the window one by one from here on: ${why}` }); }
 }
 const base64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
-function newFilm(width, height) {
+function newFilm(width, height, straight) {
   endFilm();
-  const mine = film = { width, height, waiting: 0, count: 0, got: 0, sent: 0, heard: performance.now(), encoder: null };
+  const upright = isUpright(), mine = film = { width, height, straight, waiting: 0, count: 0, got: 0, sent: 0, heard: performance.now(), encoder: null };
   mine.encoder = new VideoEncoder({
-    error: e => { if (mine === film) endFilm(e.message || "the encoder stopped"); },
+    error: e => { if (mine === film) failFilm(mine, e.message || "the encoder stopped"); },
     output: (chunk, about) => {
       if (mine !== film) return;
       const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes);
       const how = about?.decoderConfig?.description;
-      const message = { film: base64(bytes), key: chunk.type === "key", at: chunk.timestamp / 1e6, width, height };
+      const message = { film: base64(bytes), key: chunk.type === "key", at: chunk.timestamp / 1e6, width, height, upright };
       // How to read it, with every picture that stands on its own: the app may have to start over.
       if (how) mine.how = base64(ArrayBuffer.isView(how) ? new Uint8Array(how.buffer, how.byteOffset, how.byteLength) : new Uint8Array(how));
       if (message.key) message.how = mine.how;
@@ -848,7 +858,7 @@ function newFilm(width, height) {
       // 0: no window for it any more; 2: the app couldn't read it.
       window.webkit.messageHandlers.vrPicture.postMessage(message).catch(() => 2).then(said => {
         mine.waiting--; mine.heard = performance.now();
-        if (said === 2 && mine === film && ++mine.bad > 2) endFilm("the app couldn't read them");
+        if (said === 2 && mine === film && ++mine.bad > 2) failFilm(mine, "the app couldn't read them");
         // Those after one it didn't take can't be read either, up to the next that stands on its own.
         else if (said !== 1) mine.count = 0;
         else if (said === 1) mine.bad = 0;
@@ -862,22 +872,39 @@ function newFilm(width, height) {
 function filmIsFull(now) {
   if (!film) return false;
   // Nothing comes out of it, or nothing goes through.
-  if (film.sent && now - film.heard > (film.got ? 2500 : 8000) && now - film.sent < 500) { endFilm("no pictures came"); return false; }
+  if (film.sent && now - film.heard > (film.got ? 2500 : 8000) && now - film.sent < 500) { failFilm(film, "no pictures came"); return false; }
   return film.waiting >= FILM.ahead || film.encoder.encodeQueueSize >= FILM.ahead;
 }
-// Whether it's been taken care of.
-function toFilm(canvas, now) {
+// Whether it's been taken care of. from: the video itself, or a canvas.
+function toFilm(from, now) {
   if (filmOff) return false;
+  const straight = from === video, width = straight ? video.videoWidth : from.width, height = straight ? video.videoHeight : from.height;
+  let frame = null;
+  try { frame = new VideoFrame(from, { timestamp: Math.round(now * 1000) }); }
+  catch (e) {
+    if (!straight) { endFilm(e.message || "it failed"); return false; }
+    // Between two videos there's none for a moment.
+    if (++straightMisses > 20) failFilm(film?.straight ? film : { straight }, e.message || "it has none");
+    return !straightOff;
+  }
+  if (straight) straightMisses = 0;
   try {
-    if (!film || film.width !== canvas.width || film.height !== canvas.height) newFilm(canvas.width, canvas.height);
+    if (!film || film.width !== width || film.height !== height || film.straight !== straight) newFilm(width, height, straight);
     // After a pause, such as the video's own, it's had nothing to say for a while.
     if (now - film.sent > 500) film.heard = now;
     film.sent = now;
-    const frame = new VideoFrame(canvas, { timestamp: Math.round(now * 1000) });
     film.encoder.encode(frame, { keyFrame: film.count++ % FILM.key === 0 });
-    frame.close();
     return true;
-  } catch (e) { endFilm(e.message || "it failed"); return false; }
+  } catch (e) { failFilm(film, e.message || "it failed"); return false; }
+  finally { frame.close(); }
+}
+// How many a second there are, every so often, and that there is one at all.
+function tellShots(filmed, size) {
+  if (shots >= 300) {
+    tell({ kind: "note", text: `${filmed ? film?.straight ? "The video itself" : "Film" : "Pictures"} for the window, ${size} of a ${video.videoWidth} x ${video.videoHeight} video: ${(shots * 1000 / (performance.now() - shotsSince)).toFixed(0)} a second, ${(shotMs / shots).toFixed(1)} ms each to make` });
+    shots = 0; shotMs = 0;
+  }
+  if (!told) { told = true; tell({ kind: "drawing" }); }
 }
 let shot = null, sending = false, shotAt = 0, shotWords = "", windowed = false, shots = 0, shotsSince = 0, shotMs = 0;
 function picture(f) {
@@ -890,23 +917,26 @@ function picture(f) {
   const fresh = !hasFrame || spoken !== shotWords || (video.requestVideoFrameCallback ? newFrame : video.currentTime !== lastTime);
   if (!fresh) return;
   newFrame = false; hasFrame = true; lastTime = video.currentTime; shotAt = now; shotWords = spoken;
+  if (spoken) wordsAt = now;
+  if (!shots) shotsSince = now;
+  const straight = isStraight(now), sent = straight && !full && toFilm(video, now);
+  // Nothing to draw. While the chip warms up single ones are, as below.
+  if (sent && film?.got > 0) { shotMs += performance.now() - now; shots++; tellShots(true, `${video.videoWidth} x ${video.videoHeight}`); return; }
   const upright = isUpright(), { width, height } = filmOff ? (upright ? UPRIGHT : SHOT) : upright ? { width: 720, height: 1280 } : { width: 1280, height: 720 };
-  if (shot?.width !== width || shot.height !== height) { shot = Object.assign(document.createElement("canvas"), { width, height }); shots = shotMs = 0; }
+  if (shot?.width !== width || shot.height !== height) shot = Object.assign(document.createElement("canvas"), { width, height });
   const g = shot.getContext("2d", { alpha: false }), a = Math.min(width / video.videoWidth, height / video.videoHeight);
   const w = video.videoWidth * a, h = video.videoHeight * a;
   g.fillStyle = "#000"; g.fillRect(0, 0, width, height);
   g.drawImage(video, (width - w) / 2, (height - h) / 2, w, h);
   const size = width / (upright ? 720 : 960);
   if (spoken) { g.save(); g.translate(width / 2 - 360 * size, height - 124 * size); g.scale(.6 * size, .6 * size); drawWords(g, spoken); g.restore(); }
-  const filmed = (full || toFilm(shot, now)) && film?.got > 0, jpeg = filmed ? null : shot.toDataURL("image/jpeg", SHOT.quality);
+  const filmed = (full || sent || toFilm(shot, now)) && film?.got > 0, jpeg = filmed ? null : shot.toDataURL("image/jpeg", SHOT.quality);
   sending = !filmed; shotMs += performance.now() - now;
-  if (!shots) shotsSince = now;
   if (++shots === 90 && !filmed && !upright && SHOT.width > 960 && shotMs / shots > SHOT.slow) {
     tell({ kind: "note", text: `Pictures of ${SHOT.width} x ${SHOT.height} took ${(shotMs / shots).toFixed(1)} ms each: smaller ones from here on` });
     SHOT.width = 960; SHOT.height = 540; shot = null;
   }
-  if (shots === 300) { tell({ kind: "note", text: `${filmed ? "Film" : "Pictures"} for the window, ${width} x ${height} of a ${video.videoWidth} x ${video.videoHeight} video: ${(300000 / (now - shotsSince)).toFixed(0)} a second, ${(shotMs / 300).toFixed(1)} ms each to make` }); shots = 0; shotMs = 0; }
-  if (!told) { told = true; tell({ kind: "drawing" }); }
+  tellShots(filmed, `${width} x ${height}`);
   if (!filmed) window.webkit.messageHandlers.vrPicture.postMessage(jpeg.slice(jpeg.indexOf(",") + 1)).catch(() => {}).then(() => { sending = false; });
 }
 

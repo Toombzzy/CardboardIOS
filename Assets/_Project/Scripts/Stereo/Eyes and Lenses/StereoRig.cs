@@ -190,10 +190,14 @@ namespace CardboardXR.Stereo
         float m_NextPaceCheck;
         bool m_IsHot;
 
+        // What the graphics took for the last picture that's known, in milliseconds, for what can be drawn more simply (FurBudget). 0 until then.
+        public static float GraphicsMs { get; private set; }
+
         // Which frame rate is kept with one frame at a time or two, and by how large the eyes are drawn.
         void KeepPace()
         {
             var graphics = FrameTimingManager.GetLatestTimings(1, m_Timing) > 0 ? (float)m_Timing[0].gpuFrameTime : 0f;
+            GraphicsMs = graphics;
             var changed = m_Pace.Update(Time.unscaledDeltaTime, graphics, m_IsHot, m_RenderScale);
             var news = DeviceState.FrameBegan(out var freeFor);
             if (news != DeviceState.News.None)

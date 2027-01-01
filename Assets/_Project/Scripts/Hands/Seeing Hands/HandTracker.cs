@@ -120,6 +120,13 @@ namespace CardboardXR.Hands
         // k_HotVisionInterval once the phone is hot.
         const float k_VisionSearchInterval = 0.066f;
         const float k_HotVisionInterval = 0.05f;
+        // While a game is played with a controller the hands are on it, and looking for them took the processor from the emulator: a 3DS game's pictures took 17 ms with
+        // hands in view and 12 without (2027-01-01). They're still looked for this often, in seconds, which is enough for a pinch or an open palm, and as always once one is followed.
+        const float k_PlayingInterval = 0.1f;
+        const float k_PlayingSearchInterval = 0.4f;
+        const float k_PlayingSeconds = 2f;
+
+        static bool IsPlayingByController => Time.unscaledTime - ControllerInput.PlayedAt < k_PlayingSeconds && !PinchRouter.IsFollowed;
         // With Apple's model moving the hand on, MediaPipe's runs at most this often, in seconds, unless the
         // fingertips are near a pinch (within k_NearPinch palm sizes): running both flat out kept every
         // core busy, which held up the view and everything else, and heated the phone.
@@ -578,7 +585,8 @@ namespace CardboardXR.Hands
             {
                 m_Vision.Look(HandSighting.Orientation(m_ImageXOnScreen, m_ImageYOnScreen), HandVision.Stops(m_Brightened));
                 var following = m_Grace.Following || IsSighted;
-                m_NextLook = now + (!following ? k_VisionSearchInterval : Mathf.Max(m_TrackInterval, m_Hot ? k_HotVisionInterval : 0f));
+                var least = IsPlayingByController ? k_PlayingInterval : 0f;
+                m_NextLook = now + Mathf.Max(least, !following ? k_VisionSearchInterval : Mathf.Max(m_TrackInterval, m_Hot ? k_HotVisionInterval : 0f));
             }
             while (m_Vision.TryTake(out var timeNs, m_Seen))
                 TakeSighting(timeNs);
@@ -1096,7 +1104,7 @@ namespace CardboardXR.Hands
                 m_Tries++;
             // On the Neural Engine it leaves the cores alone, so it needn't rest until the phone is hot.
             var rest = IsSighted && !m_Missed && PinchRatio > k_NearPinch && (m_Hot || !m_CoreMl.IsReady) ? k_SightedTrackInterval : 0f;
-            m_NextTrack = Time.unscaledTime + Mathf.Max(m_TrackInterval, rest);
+            m_NextTrack = Time.unscaledTime + Mathf.Max(m_TrackInterval, rest, IsPlayingByController ? k_PlayingInterval : 0f);
             stopwatch.Restart();
             m_Brightened = ImageSampler.SampleRegion(m_Image, m_ImageWidth, m_ImageHeight, region, k_LandmarkerSize, m_LandmarkerPixels, m_Brightened > ImageSampler.k_Grainy);
             m_SampleMs += stopwatch.Elapsed.TotalMilliseconds;
@@ -1472,7 +1480,7 @@ namespace CardboardXR.Hands
             if (next == HandGrace.Next.Lost)
             {
                 // Just after a loss the hand is probably on its way back, so searching doesn't wait.
-                m_NextSearch = m_Recovery.IsActive(Time.unscaledTime) ? 0f : Time.unscaledTime + m_SearchInterval;
+                m_NextSearch = IsPlayingByController ? Time.unscaledTime + k_PlayingSearchInterval : m_Recovery.IsActive(Time.unscaledTime) ? 0f : Time.unscaledTime + m_SearchInterval;
                 Lose();
                 return;
             }

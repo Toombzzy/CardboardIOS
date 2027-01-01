@@ -153,8 +153,8 @@ namespace CardboardXR.Interaction
             m_Reticle.SetTarget(DotDistance(ray, found ? result.distance : float.PositiveInfinity), IsInteractive(m_Target));
         }
 
-        // How far past a window's edge, as a share of its size, the dot is still as far away as the window.
-        const float k_BesideWindow = 0.35f;
+        // How far past a window's edge, as a share of its size, the dot is still as far away as the window. Farther out it's as far as the room is there, or one of the two is seen double.
+        const float k_BesideWindow = 0.15f;
         GameObject m_DotOn;
         RectTransform m_Window;
 
@@ -174,6 +174,9 @@ namespace CardboardXR.Interaction
             }
             if (m_Window != null && m_Window.gameObject.activeInHierarchy && TryBeside(ray, m_Window, out var distance) && distance < reach)
                 return distance;
+            // AR's planes are only some of the room's surfaces, and often a good way off: what LiDAR sees there is where the room is shown.
+            if ((m_Target == null || (m_RealSurfaceMask.value & (1 << m_Target.layer)) != 0) && RoomAhead.TryGet(Time.unscaledTime, out var room))
+                return room;
             return float.IsPositiveInfinity(reach) ? 0f : reach;
         }
 

@@ -197,7 +197,8 @@ static void SaveToPhotos()
 extern "C" int CardboardXR_RecordStart(int width, int height, int perSecond, int rate)
 {
     int state = s_State;
-    if (state == kRecording || state == kSaving || width <= 0 || height <= 0 || rate <= 0)
+    // Pictures of one that failed may still be on the queue, which use the pool.
+    if (state == kRecording || state == kSaving || s_Waiting > 0 || width <= 0 || height <= 0 || rate <= 0)
         return 0;
     if (s_Pool != NULL)
         CVPixelBufferPoolRelease(s_Pool);
@@ -241,25 +242,42 @@ extern "C" int CardboardXR_RecordReady()
     return 0;
 }
 
-// pixels: BGRA, the top row first. seconds: when it was seen, since the start.
-extern "C" void CardboardXR_RecordPicture(const void* pixels, int length, double seconds)
+// The pool's own memory is what the video chip reads. On the queue.
+static CVPixelBufferRef Copied(const void* pixels)
 {
-    if (s_State != kRecording || s_Pool == NULL || pixels == NULL || length != s_Width * s_Height * 4)
-        return;
     CVPixelBufferRef buffer = NULL;
-    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, s_Pool, &buffer) != kCVReturnSuccess)
-        return;
+    if (s_Pool == NULL || CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, s_Pool, &buffer) != kCVReturnSuccess)
+        return NULL;
     CVPixelBufferLockBaseAddress(buffer, 0);
     char* into = (char*)CVPixelBufferGetBaseAddress(buffer);
     size_t row = CVPixelBufferGetBytesPerRow(buffer), wanted = (size_t)s_Width * 4;
     if (row == wanted)
-        memcpy(into, pixels, (size_t)length);
+        memcpy(into, pixels, wanted * s_Height);
     else
         for (int y = 0; y < s_Height; y++)
             memcpy(into + y * row, (const char*)pixels + y * wanted, wanted);
     CVPixelBufferUnlockBaseAddress(buffer, 0);
+    return buffer;
+}
+
+// pixels: BGRA, the top row first, which stay as they are until inUse is set to 0 here. seconds: when it was seen, since the start.
+extern "C" void CardboardXR_RecordPicture(const void* pixels, int length, double seconds, int* inUse)
+{
+    if (s_State != kRecording || pixels == NULL || length != s_Width * s_Height * 4)
+    {
+        __atomic_store_n(inUse, 0, __ATOMIC_RELEASE);
+        return;
+    }
     s_Waiting++;
     dispatch_async(Queue(), ^{
+        CVPixelBufferRef buffer = Copied(pixels);
+        __atomic_store_n(inUse, 0, __ATOMIC_RELEASE);
+        if (buffer == NULL)
+        {
+            s_LeftOut++;
+            s_Waiting--;
+            return;
+        }
         if (s_Video != nil && s_Writer.status == AVAssetWriterStatusWriting && seconds > s_LastPicture)
         {
             // Sound is a little behind by nature; more than this and there is none.

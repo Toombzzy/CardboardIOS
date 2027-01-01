@@ -41,6 +41,11 @@ workflows:
           # Only here, as Mario 64, and the app works without them too.
           python3 Native/Consoles/build.py --app build/CardboardXR.xcarchive/Products/Applications/*.app \
             || echo "THE CONSOLES ARE NOT IN THIS APP"
+      - name: Add Steam
+        script: |
+          # Only here too: the library it's made with has the GPL 3. The app works without it, and says so in Steam's window.
+          python3 Native/Steam/build.py --app build/CardboardXR.xcarchive/Products/Applications/*.app \
+            || echo "THE STEAM STREAMING IS NOT IN THIS APP"
       - name: Package the ipa
         script: |
           set -e

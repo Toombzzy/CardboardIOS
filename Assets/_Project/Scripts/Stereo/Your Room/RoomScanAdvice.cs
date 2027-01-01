@@ -24,7 +24,7 @@ namespace CardboardXR.Stereo
                     _ => "Starting. Move the phone a little.",
                 };
             if (CanSave(true, mapping, seconds))
-                return "Ready to save. Keep going to cover more of the room.";
+                return "Ready to save. Look down on tables and chairs too, from both sides.";
             return mapping is RoomMapping.Extending or RoomMapping.Mapped
                 ? "Good. Walk around slowly, and point at each wall, the floor and the furniture."
                 : "Walk around slowly, and point at the walls, the floor and the furniture.";

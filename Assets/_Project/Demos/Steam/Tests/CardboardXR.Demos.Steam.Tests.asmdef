@@ -1,0 +1,26 @@
+{
+    "name": "CardboardXR.Demos.Steam.Tests",
+    "rootNamespace": "CardboardXR.Demos.Steam.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "CardboardXR.Demos",
+        "CardboardXR.Demos.Steam",
+        "CardboardXR.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

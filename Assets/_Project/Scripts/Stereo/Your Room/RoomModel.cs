@@ -34,6 +34,8 @@ namespace CardboardXR.Stereo
         // A room has at least this much space, in cubic meters, and so much of its shell was seen.
         const float k_LeastSpace = 3f;
         const float k_LeastSeen = 0.45f;
+        // And so much of what was scanned has to be in it or on its shell: of a room of which only a part was scanned, all that could be closed was once a corner of 6 cubic meters.
+        const float k_LeastHeld = 0.7f;
 
         // The cubes for seeing and for things, in meters, and how many there may be of them.
         const float k_See = 0.05f;
@@ -90,6 +92,8 @@ namespace CardboardXR.Stereo
             public int Surfaces, Cells, ShellTriangles, Tops;
             // Tops: of tables and the like, in square meters, and how much of them was scanned.
             public float Space, Shell, Seen, TopArea, TopSeen;
+            // How much of what was scanned is in it.
+            public float Held;
             // What only the user can tell about, in the scan's axes.
             public List<RoomGap> Gaps;
         }
@@ -141,6 +145,9 @@ namespace CardboardXR.Stereo
             report.Seen = looked / Mathf.Max(report.Shell, 1e-6f);
             if (report.Space < k_LeastSpace || report.Seen < k_LeastSeen)
                 return null;
+            report.Held = Held(samples, surfaces, cells, open);
+            if (report.Held < k_LeastHeld)
+                return null;
 
             var builtPoints = new List<Vector3>();
             var built = new List<int>();
@@ -167,6 +174,90 @@ namespace CardboardXR.Stereo
             for (var i = 0; i < builtPoints.Count; i++)
                 builtPoints[i] = back * builtPoints[i];
             return new RoomMesh(builtPoints.ToArray(), built.ToArray());
+        }
+
+        static float Held(List<Sample> samples, List<Surface> surfaces, List<Cell> cells, bool[] open)
+        {
+            var bySides = new Dictionary<ulong, bool>();
+            for (var i = 0; i < cells.Count; i++)
+                bySides[SidesOf(cells[i].Middle, surfaces)] = open[i];
+            float held = 0f, all = 0f;
+            foreach (var sample in samples)
+            {
+                all += sample.Area;
+                // Before it, as the shell itself is neither in nor out.
+                if (bySides.TryGetValue(SidesOf(sample.At + 0.1f * sample.Way, surfaces), out var isOpen) && isOpen)
+                    held += sample.Area;
+            }
+            return held / Mathf.Max(all, 1e-6f);
+        }
+
+        // For a scan no room can be made of: as it is, but with its tables whole (RoomTops). floor: the scan's own. report: gets how many there were.
+        public static RoomMesh WithTops(RoomMesh scan, ref Report report)
+        {
+            report.Tops = 0;
+            report.TopArea = report.TopSeen = 0f;
+            if (scan == null || scan.IsEmpty)
+                return scan;
+            var samples = Samples(scan.Points, scan.Triangles);
+            Vector3 least = float.MaxValue * Vector3.one, most = -least;
+            var seen = new List<RoomTops.Seen>(samples.Count);
+            foreach (var sample in samples)
+            {
+                least = Vector3.Min(least, sample.At);
+                most = Vector3.Max(most, sample.At);
+                seen.Add(new RoomTops.Seen { At = sample.At, Way = sample.Way, Area = sample.Area });
+            }
+            least -= 5f * k_Cube * Vector3.one;
+            int wide = Mathf.CeilToInt((most.x - least.x) / k_Cube) + 5, deep = Mathf.CeilToInt((most.z - least.z) / k_Cube) + 5;
+            // A few stray points far off don't make a room.
+            if (wide * (long)deep > 400000)
+                return scan;
+            var tops = RoomTops.Find(seen, scan.FloorHeight(), new Vector2(least.x, least.z), k_Cube, wide, deep);
+            if (tops.Count == 0)
+                return scan;
+            var points = new List<Vector3>(scan.Points);
+            var triangles = new List<int>(scan.Triangles.Length);
+            for (var i = 0; i + 2 < scan.Triangles.Length; i += 3)
+            {
+                Vector3 a = scan.Points[scan.Triangles[i]], b = scan.Points[scan.Triangles[i + 1]], c = scan.Points[scan.Triangles[i + 2]];
+                var middle = (a + b + c) / 3f;
+                int x = (int)((middle.x - least.x) / k_Cube), z = (int)((middle.z - least.z) / k_Cube);
+                var isTop = false;
+                if (x >= 0 && z >= 0 && x < wide && z < deep)
+                    foreach (var top in tops)
+                        isTop |= Mathf.Abs(middle.y - top.Height) < k_IsShell && IsBare(top, x * deep + z);
+                // The new top takes its place.
+                if (!isTop)
+                    triangles.AddRange(new[] { scan.Triangles[i], scan.Triangles[i + 1], scan.Triangles[i + 2] });
+            }
+            foreach (var top in tops)
+            {
+                report.Tops++;
+                report.TopArea += top.Area;
+                report.TopSeen += Mathf.Min(top.SeenArea, top.Area);
+                var names = new Dictionary<int, int>();
+                for (var at = 0; at < top.Out.Length; at++)
+                {
+                    if (!IsBare(top, at))
+                        continue;
+                    int x = at / deep, z = at % deep, a = Corner(x, z), b = Corner(x, z + 1), c = Corner(x + 1, z + 1), d = Corner(x + 1, z);
+                    triangles.AddRange(new[] { a, b, c, a, c, d });
+                }
+
+                int Corner(int x, int z)
+                {
+                    var key = x * (deep + 1) + z;
+                    if (names.TryGetValue(key, out var name))
+                        return name;
+                    names[key] = points.Count;
+                    points.Add(new Vector3(least.x + x * k_Cube, top.Height, least.z + z * k_Cube));
+                    return points.Count - 1;
+                }
+            }
+            return new RoomMesh(points.ToArray(), triangles.ToArray());
+
+            static bool IsBare(RoomTops.Top top, int at) => top.Out[at] < 0f && !top.Holds[at];
         }
 
         // Turns the room so that most walls lie along the axes: four times the angle is the same for all of them.
@@ -991,7 +1082,7 @@ namespace CardboardXR.Stereo
         {
             var bySides = new Dictionary<ulong, bool>();
             for (var i = 0; i < cells.Count; i++)
-                bySides[SidesOf(cells[i].Middle)] = open[i];
+                bySides[SidesOf(cells[i].Middle, surfaces)] = open[i];
             var inside = new bool[grid.Ways.Length];
             var at = 0;
             for (var x = 0; x < grid.X; x++)
@@ -1000,25 +1091,25 @@ namespace CardboardXR.Stereo
                     var (last, lastIs) = (ulong.MaxValue, false);
                     for (var z = 0; z < grid.Z; z++, at++)
                     {
-                        var sides = SidesOf(grid.MiddleOf(x, y, z));
+                        var sides = SidesOf(grid.MiddleOf(x, y, z), surfaces);
                         if (sides != last)
                             (last, lastIs) = (sides, bySides.TryGetValue(sides, out var isOpen) && isOpen);
                         inside[at] = lastIs;
                     }
                 }
             return inside;
+        }
 
-            ulong SidesOf(Vector3 p)
+        static ulong SidesOf(Vector3 p, List<Surface> surfaces)
+        {
+            var sides = 0ul;
+            for (var i = 0; i < surfaces.Count && i < 63; i++)
             {
-                var sides = 0ul;
-                for (var i = 0; i < surfaces.Count && i < 63; i++)
-                {
-                    var surface = surfaces[i];
-                    if (p.x * surface.Way.x + p.y * surface.Way.y + p.z * surface.Way.z > surface.At)
-                        sides |= 1ul << i;
-                }
-                return sides;
+                var surface = surfaces[i];
+                if (p.x * surface.Way.x + p.y * surface.Way.y + p.z * surface.Way.z > surface.At)
+                    sides |= 1ul << i;
             }
+            return sides;
         }
 
         // out_: if it isn't, how far in front of it, in meters.

@@ -268,7 +268,7 @@ namespace CardboardXR.Stereo
         }
 
         // Kept beside the scan, so it's only made once for each: the app's start has enough to do. Another number here has them all made again, for when RoomModel or RoomTidy changes.
-        const string k_TidyMark = "tidy 3 ";
+        const string k_TidyMark = "tidy 4 ";
 
         // The scan itself if anything's wrong with it: a bumpy room is better than none. Not for the main thread.
         RoomMesh Tidied(RoomMesh scan, string id)
@@ -276,10 +276,11 @@ namespace CardboardXR.Stereo
             try
             {
                 var tidy = RoomModel.Modelled(scan, out var report);
-                Debug.Log($"[Room] {(tidy != null ? "Built the room anew" : "The room couldn't be made out, so only what was scanned is made flat")}: " +
-                          $"{report.Surfaces} surfaces, {report.Cells} cells, {report.Space:F0} m3 with {report.Shell:F0} m2 around it, {report.Seen:P0} of that seen, {report.Tops} tops of {report.TopArea:F1} m2, {report.TopSeen:F1} of it scanned, {report.Gaps?.Count ?? 0} gaps to ask about");
+                var flat = tidy == null ? RoomTidy.Tidied(RoomModel.WithTops(scan, ref report)) : null;
+                Debug.Log($"[Room] {(tidy != null ? "Built the room anew" : "The room couldn't be made out, so what was scanned is made flat, with its tables whole")}: " +
+                          $"{report.Surfaces} surfaces, {report.Cells} cells, {report.Space:F0} m3 with {report.Shell:F0} m2 around it, {report.Seen:P0} of that seen, {report.Held:P0} of the scan in it, {report.Tops} tops of {report.TopArea:F1} m2, {report.TopSeen:F1} of it scanned, {report.Gaps?.Count ?? 0} gaps to ask about");
                 m_Room.SetGaps(id, report.Gaps ?? new List<RoomGap>());
-                tidy ??= RoomTidy.Tidied(scan);
+                tidy ??= flat;
                 if (tidy.IsEmpty)
                     return scan;
                 try

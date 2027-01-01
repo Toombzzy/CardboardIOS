@@ -1,0 +1,64 @@
+namespace CardboardXR.Demos.Steam
+{
+    // What Steam's window says, and what can be done about it.
+    public static class SteamWords
+    {
+        public const string k_NoAddress = "Press Address and type your gaming PC's number from Tailscale.\nIt starts with 100.\n\nOr copy it on this phone, then press Paste.";
+        public const string k_BadAddress = "That isn't an address. It looks like 100.101.102.103";
+        public const string k_BadPaste = "What you copied isn't a PC's address. In the Tailscale app, press your PC and copy the number that starts with 100.";
+
+        // pc: its name, or "" until it's known.
+        public static string For(SteamState state, SteamProblem problem, bool hasPin, string pc)
+        {
+            var name = string.IsNullOrEmpty(pc) ? "Your PC" : pc;
+            return state switch
+            {
+                SteamState.Looking => "Looking for your PC…",
+                SteamState.NotPaired => problem == SteamProblem.Forgotten
+                    ? $"{name} no longer knows this phone. Press Pair to let it in again."
+                    : $"{name} is there. Press Pair to let this phone in.",
+                SteamState.Pairing => hasPin ? "On the PC, open Sunshine's page, choose PIN, and type this number. Any device name will do." : "Getting a PIN ready…",
+                SteamState.Ready => $"Paired with {name}. This is what it can start:",
+                SteamState.Failed => For(problem),
+                _ => "Press Connect to look for your PC.",
+            };
+        }
+
+        static string For(SteamProblem problem) => problem switch
+        {
+            SteamProblem.NoNetwork => "This phone has no internet. Turn on Wi-Fi or mobile data, then press Connect.",
+            SteamProblem.NotAllowed => "iOS is keeping this app off your home network. On the phone, open Settings > Privacy & Security > Local Network, switch this app on, then press Connect.",
+            SteamProblem.TailscaleOff => "Tailscale is off on this phone. Open the Tailscale app and switch it on, then press Connect.",
+            SteamProblem.NotFound => "There's no PC by that name. Check the address. The number that starts with 100 in Tailscale works best.",
+            SteamProblem.NoAnswer => "Your PC isn't answering. It may be asleep or off, or Tailscale may be off on it. Wake it, then press Connect.",
+            SteamProblem.Refused => "Your PC is awake, but Sunshine isn't running on it. Start Sunshine there, then press Connect.",
+            SteamProblem.WrongPin => "That wasn't the right PIN. Press Pair for a new one.",
+            SteamProblem.PinLate => "The PIN wasn't typed in in time, or the connection was cut. Press Pair for a new one.",
+            SteamProblem.Declined => "Your PC turned this phone down. Press Pair to try again.",
+            SteamProblem.Busy => "Your PC is already pairing with something. Restart Sunshine on it, then press Pair.",
+            SteamProblem.OtherPc => "This isn't the PC you paired with, or Sunshine was installed on it again. If it's yours, press Pair.",
+            SteamProblem.Keys => "The phone couldn't keep its keys safe. Restart the phone, then press Connect.",
+            _ => "Something answered, but not the way Sunshine does. Update Sunshine on your PC, then press Connect.",
+        };
+
+        // How playing over this connection will feel, from how long the PC takes to answer, in milliseconds. 0 while it's being measured.
+        public static string Speed(int delay, int worst)
+        {
+            if (delay <= 0)
+                return "Checking the connection…";
+            var words = $"The PC answers in {delay} ms: " + (delay <= k_Quick ? "quick enough for any game." : delay <= k_Fair ? "fine for most games, late for fast ones." : "slow, games will feel late.");
+            return worst - delay > k_Uneven ? words + $" Up to {worst} ms at times, which stutters." : words;
+        }
+
+        const int k_Quick = 40;
+        const int k_Fair = 80;
+        const int k_Uneven = 50;
+
+        public static bool CanPair(SteamState state, SteamProblem problem) => state == SteamState.NotPaired ||
+            state == SteamState.Failed && problem is SteamProblem.WrongPin or SteamProblem.PinLate or SteamProblem.Declined or SteamProblem.Busy or SteamProblem.OtherPc;
+
+        // Whether coming back to the app may have mended it: the user was sent to Settings, or to Tailscale.
+        public static bool MayBeMended(SteamState state, SteamProblem problem) => state == SteamState.Failed &&
+            problem is SteamProblem.NoNetwork or SteamProblem.NotAllowed or SteamProblem.TailscaleOff or SteamProblem.NoAnswer or SteamProblem.Refused;
+    }
+}

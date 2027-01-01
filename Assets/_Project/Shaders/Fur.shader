@@ -6,6 +6,8 @@ Shader "CardboardXR/Fur"
     {
         // How far out this one is, from 0 to 1.
         _Shell ("Shell", Range(0, 1)) = 0
+        // 1 while the phone can't keep up: what's in front of it is then looked up more simply.
+        _Rough ("Rough", Float) = 0
         // Off for hairs, which never hide what's behind them altogether.
         [HideInInspector] _ZWrite ("Writes Depth", Float) = 1
     }
@@ -23,6 +25,7 @@ Shader "CardboardXR/Fur"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half _Shell;
+            half _Rough;
             float _ZWrite;
         CBUFFER_END
         // BrambleShape.k_LongestFur, in meters.
@@ -67,7 +70,23 @@ Shader "CardboardXR/Fur"
                 half4 color : TEXCOORD2;
                 float3 rest : TEXCOORD3;
                 half cover : TEXCOORD4;
+                // The light on it, without its color.
+                half3 light : TEXCOORD5;
             };
+
+            // Light goes some way into fur, so it wraps around; none of it shines. Where it only just gets to, the animal's own shadow would be a hard line across that.
+            // At the skin's points, 6 mm apart: for every pixel of every layer it took most of the phone's time.
+            half3 LightAt(float3 position, half3 normal)
+            {
+                half3 toEye = GetWorldSpaceNormalizeViewDir(position);
+                Light light = GetMainLight(TransformWorldToShadowCoord(position + 0.006 * normal));
+                half shadow = lerp(light.shadowAttenuation, 1.0, GetMainLightShadowFade(position));
+                half toSun = dot(normal, light.direction);
+                half sun = saturate((toSun + 0.35) / 1.35) * lerp(0.42, 1.0, lerp(1.0, shadow, saturate(toSun * 3.5)));
+                half sky = 0.72 + 0.28 * normal.y;
+                half rim = pow(saturate(1.0 - dot(normal, toEye)), 3.0) * 0.22;
+                return light.color * (sun + rim) + SampleSH(normal) * sky;
+            }
 
             Varyings Vert(Attributes input)
             {
@@ -82,8 +101,9 @@ Shader "CardboardXR/Fur"
                 output.normalWS = normal;
                 output.color = input.color;
                 output.rest = input.rest;
-                // For hairs, where each corner is will do; the skin under them has the exact outline.
-                output.cover = _Shell > 0.0 ? RealCover(position) : 1.0;
+                output.light = LightAt(position, normal);
+                // For hairs, where each corner is will do, and one look; the skin under them has the exact outline.
+                output.cover = _Shell > 0.0 ? RealCoverNear(position) : 1.0;
                 return output;
             }
 
@@ -96,10 +116,20 @@ Shader "CardboardXR/Fur"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                half cover = _Shell > 0.0 ? input.cover : RealCover(input.positionWS);
+                half cover = input.cover;
+                UNITY_BRANCH
+                if (_Shell <= 0.0)
+                {
+                    UNITY_BRANCH
+                    if (_Rough > 0.5)
+                        cover = RealCoverNear(input.positionWS);
+                    else
+                        cover = RealCover(input.positionWS);
+                }
                 clip(cover - 0.01);
-                // One hair to each small cube of the animal.
-                float3 at = input.rest * 520.0;
+                // One hair to each small cube of the animal. The cubes lie askew and in waves, or they'd show as rows of dots in short fur.
+                float3 at = mul(float3x3(0.36, 0.48, -0.80, -0.80, 0.60, 0.00, 0.48, 0.64, 0.60), input.rest * 520.0);
+                at += 0.55 * sin(at.yzx * 0.61 + 1.7 * sin(at.zxy * 0.23));
                 float3 cube = floor(at);
                 float3 own = Hash3(cube + 100.0);
                 // From here on hairs are smaller than the picture's points: then it's how much of it they'd fill.
@@ -121,17 +151,7 @@ Shader "CardboardXR/Fur"
                 half deep = saturate(input.color.a * 2.5);
                 half3 color = input.color.rgb * lerp(1.0, 1.0 + (0.36 * own.y - 0.18) * (0.25 + 0.75 * deep), _Shell > 0.0 ? near : 0.0)
                             * lerp(1.0, lerp(0.8, 1.12, _Shell > 0.0 ? _Shell : saturate(1.0 - input.color.a * 3.0)), 0.3 + 0.7 * deep);
-                half3 normal = normalize(input.normalWS);
-                half3 toEye = GetWorldSpaceNormalizeViewDir(input.positionWS);
-                Light light = GetMainLight(TransformWorldToShadowCoord(input.positionWS + 0.006 * normal));
-                half shadow = lerp(light.shadowAttenuation, 1.0, GetMainLightShadowFade(input.positionWS));
-                // Light goes some way into fur, so it wraps around; none of it shines. Where it only just gets to, the animal's own shadow would be a hard line across that.
-                half toSun = dot(normal, light.direction);
-                half sun = saturate((toSun + 0.35) / 1.35) * lerp(0.42, 1.0, lerp(1.0, shadow, saturate(toSun * 3.5)));
-                half sky = 0.72 + 0.28 * normal.y;
-                half rim = pow(saturate(1.0 - dot(normal, toEye)), 3.0) * 0.22;
-                half3 lit = color * (light.color * (sun + rim) + SampleSH(normal) * sky);
-                return half4(lit, hair * cover);
+                return half4(color * input.light, hair * cover);
             }
             ENDHLSL
         }

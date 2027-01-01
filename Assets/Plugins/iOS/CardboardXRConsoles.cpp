@@ -741,6 +741,8 @@ namespace
     const int k_LongSlow = 4;
     // This much of its time spent waiting for the graphics chip is what holds it up.
     const double k_ChipShare = 0.25;
+    // This much of the time there is, taken on average, is too slow as well: a log had it there for three minutes, with a little less than half of its pictures late.
+    const double k_NoRoom = 0.95;
     // A slower processor has to save at least this much.
     const double k_Saves = 0.07;
     // If it didn't, it's tried again after this long, in seconds: it may have been loading then.
@@ -798,7 +800,8 @@ namespace
             if (now - since < k_EaseSeconds)
                 return;
             double typical = took / pictures, share = took > 0 ? waited / took : 0;
-            bool isSlow = slow * 2 > pictures;
+            // Or they're as long as there's time for on the whole: then it's late with every one that's a little slower.
+            bool isSlow = slow * 2 > pictures || typical > k_NoRoom / rate;
             Restart(now);
             // The app is late, and the game's drawing is the first thing to take less of. Not below twice as sharp for that.
             if (s_EaseAsked.exchange(false) && sharpness > 2)

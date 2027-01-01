@@ -99,6 +99,15 @@ takes MoltenVK 1.3.0 (Apache 2.0) from there, and Azahar 2127.1.1 (GPL 3), for t
 (https://github.com/azahar-emu/azahar/releases/tag/2127.1.1). Their
 licenses don't all allow being passed on together, so an app with them in isn't for passing on. Games are the player's own.
 
+## Steam from a gaming PC
+
+Not included. `Native/Steam/build.py` downloads moonlight-common-c (https://github.com/moonlight-stream/moonlight-common-c, GPL 3) at a fixed
+commit, with the two libraries it's made with: ENet (https://github.com/cgutman/enet, MIT) and nanors (https://github.com/sleepybishop/nanors, MIT).
+It joins them with OpenSSL (Apache 2.0), Expat (MIT) and Opus (BSD), ready-made for iPhones by Moonlight
+(https://github.com/moonlight-stream/moonlight-mobile-deps/releases/tag/v4), into a framework of its own in an app built with it. The files in
+`Native/Steam` that are part of that framework are under the GPL 3 too, as their first lines say. Passing on an app with it in means following the GPL for the
+whole of it, which the emulators beside it don't all allow, so such an app isn't for passing on.
+
 ## Names and logos
 
-The names and logos of YouTube, Netflix, Disney+, Spotify, Crunchyroll, Google Maps, Safari and other apps and sites belong to their owners. They are shown only to tell which app or site a tile opens. This project is not made, sponsored or approved by any of them.
+The names and logos of YouTube, Netflix, Disney+, Spotify, Crunchyroll, Google Maps, Safari, Steam and other apps and sites belong to their owners. They are shown only to tell which app or site a tile opens. This project is not made, sponsored or approved by any of them.

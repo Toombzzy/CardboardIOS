@@ -50,6 +50,9 @@ namespace CardboardXR.Demos.Bramble
         RoomWalker m_Walker;
         BrambleBody m_Body;
         BrambleShadow m_Shadow;
+        readonly FurBudget m_Budget = new(BrambleBody.k_Shells);
+        int m_Logged;
+        float m_NextLog;
         BrambleMind m_Mind;
         Transform m_Eyes;
         RoomMeshView m_Room;
@@ -267,7 +270,15 @@ namespace CardboardXR.Demos.Bramble
             var hand = m_Hand?.Invoke();
             var near = hand is { } place ? Vector3.Distance(place, transform.position + 0.2f * Vector3.up) : float.MaxValue;
             m_Body.IsPleased = near < 0.24f;
-            m_Body.ShowFur(BrambleBody.ShellsAt(Vector3.Distance(m_Eyes.position, transform.position)));
+            var layers = m_Budget.Update(deltaTime, StereoRig.GraphicsMs);
+            if (layers != m_Logged && time > m_NextLog)
+            {
+                m_Logged = layers;
+                m_NextLog = time + 5f;
+                Debug.Log($"[Bramble] Room for {layers} layers of fur, {Vector3.Distance(m_Eyes.position, transform.position):F1} m away, graphics {StereoRig.GraphicsMs:F0} ms");
+            }
+            m_Body.IsRough = layers <= FurBudget.k_Fewest;
+            m_Body.ShowFur(Mathf.Min(layers, BrambleBody.ShellsAt(Vector3.Distance(m_Eyes.position, transform.position))));
             m_Body.Update(deltaTime, m_Step == Step.InTheAir ? 0f : m_Walker.Speed, near < 0.9f ? hand : m_LooksAtUser ? m_Eyes.position : m_LookAt, m_Ground);
             var back = Flat(-transform.forward).normalized;
             m_Body.TailRoom = RoomSurfaces.TryHit(transform.position + 0.17f * Vector3.up, back, k_ToRump + k_Tail, out var behind, transform) ? behind.distance - k_ToRump : k_Tail;

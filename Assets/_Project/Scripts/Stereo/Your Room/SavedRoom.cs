@@ -184,6 +184,9 @@ namespace CardboardXR.Stereo
         // A scan is under way: the room isn't looked for.
         public bool IsScanning { get; private set; }
 
+        // The level surfaces LiDAR has seen since the scan began (RoomFinder).
+        public RoomLevels Levels { get; } = new();
+
         // For the Room settings page.
         public string Summary => !HasRoom ? "None. Scan it from the phone's gear menu" : State switch
         {
@@ -286,11 +289,17 @@ namespace CardboardXR.Stereo
                 // Only in a room it had recognized is it that one's new scan, and not another room.
                 Pose? replaces = State == RoomState.Recognized ? InSession : null;
                 var id = Guid.NewGuid().ToString("N");
+                var levels = Levels.Copy();
                 await Awaitable.BackgroundThreadAsync();
                 byte[] bytes;
                 using (var native = map.Serialize(Allocator.Persistent))
                     bytes = native.ToArray();
                 var shape = scanned == null || scanned.IsEmpty ? null : scanned.Simplified();
+                if (shape != null)
+                {
+                    shape = levels.AddTo(shape, out var added);
+                    Debug.Log($"[Room] {added:F1} m2 of tables, seats and the like that the scan missed are added from what LiDAR saw");
+                }
                 Store.Save(id, bytes, shape?.ToBytes(id), replaces);
                 await Awaitable.MainThreadAsync();
                 HideFromBackups();
@@ -402,6 +411,7 @@ namespace CardboardXR.Stereo
         public void BeginScan()
         {
             IsScanning = true;
+            Levels.Clear();
             if (State != RoomState.Looking)
                 return;
             m_Start++;

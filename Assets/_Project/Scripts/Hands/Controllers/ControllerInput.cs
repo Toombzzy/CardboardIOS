@@ -79,6 +79,9 @@ namespace CardboardXR.Hands
         int m_Count;
         float m_LastPinch = float.NegativeInfinity;
 
+        // When a game was last given a button or a stick.
+        public static float PlayedAt { get; private set; } = float.NegativeInfinity;
+
         void Start() => m_Settings = GetComponent<SettingsSummoner>();
 
         void OnDisable()
@@ -147,6 +150,8 @@ namespace CardboardXR.Hands
                 var given = buttons & ~(PadButtons.Minus | PadButtons.Home);
                 if (Time.unscaledTime < m_MinusUntil)
                     given |= PadButtons.Minus;
+                if (given != PadButtons.None || Larger(left, right).magnitude > 0.3f)
+                    PlayedAt = Time.unscaledTime;
                 game.Play(given, left, right);
                 switch (m_Minus.Update((buttons & PadButtons.Minus) != 0, Time.unscaledTime))
                 {

@@ -15,6 +15,11 @@ namespace CardboardXR.Stereo
         const float k_Agree = 0.06f;
         const float k_AgreeDegrees = 1.5f;
         const int k_ToBelieve = 3;
+        // Each time that happens again soon takes twice as many, up to this many times as many. Walking into a room that wasn't scanned looks like the scanned one having moved,
+        // over and over: in a log it took the windows along seven times in half a minute (2027-01-01).
+        const int k_MostTimes = 8;
+        // How many comparisons without one it takes to be forgotten.
+        const int k_Calm = 60;
         // Fewer of the points than this on the room's surfaces says nothing about where it is.
         public const float k_Fits = 0.55f;
         // To move everything by a big one at once, this much has to be: where little more than half fits, several places a good way apart do, and a log had the room jump between
@@ -27,6 +32,8 @@ namespace CardboardXR.Stereo
         Pose m_Other;
         int m_Agreed;
         int m_Unfit;
+        int m_Times = 1;
+        int m_SinceJump;
 
         // The room's axes in AR's session space.
         public Pose Room { get; private set; } = Pose.identity;
@@ -45,12 +52,15 @@ namespace CardboardXR.Stereo
         public void Doubt()
         {
             m_Agreed = 0;
+            m_Times = 1;
             m_Unfit = Mathf.Max(m_Unfit, k_ToLose - k_ToLoseInDoubt);
         }
 
         // spot is where the user is, in the session: what matters is how far off things are there. True if it jumped.
         public bool Add(Pose room, float share, Vector3 spot, bool quick = false)
         {
+            if (++m_SinceJump > k_Calm)
+                m_Times = 1;
             if (share < k_Fits)
             {
                 m_Unfit++;
@@ -78,9 +88,11 @@ namespace CardboardXR.Stereo
             var agrees = m_Agreed > 0 && Off(m_Other, room, spot, out var otherTurn).magnitude < k_Agree && Mathf.Abs(otherTurn) < k_AgreeDegrees;
             m_Agreed = agrees ? m_Agreed + 1 : 1;
             m_Other = room;
-            if (m_Agreed < k_ToBelieve)
+            if (m_Agreed < k_ToBelieve * m_Times)
                 return false;
             Set(room);
+            m_Times = Mathf.Min(k_MostTimes, m_Times * 2);
+            m_SinceJump = 0;
             return true;
         }
 

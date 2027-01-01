@@ -37,7 +37,6 @@ namespace CardboardXR.Demos
         RecordedSound m_Sound;
         double m_Began;
         readonly RecordClock m_Clock = new();
-        int m_OnTheWay;
         int m_Taken;
         // Goes up with every recording: what comes in from the last one isn't for this one.
         int m_Which;
@@ -96,6 +95,7 @@ namespace CardboardXR.Demos
             m_Which++;
             if (m_Picture == null)
                 m_Picture = MakePicture();
+            MakeRooms();
             m_Sound = GameSound.Listen().gameObject.AddComponent<RecordedSound>();
             Debug.Log($"[Recorder] Recording {k_Width} x {k_Height}, {k_PerSecond} a second");
         }
@@ -113,6 +113,7 @@ namespace CardboardXR.Demos
 
         void Release()
         {
+            DropRooms();
             if (m_Picture == null)
                 return;
             m_Picture.Release();
@@ -161,27 +162,68 @@ namespace CardboardXR.Demos
             // One that can't be taken now is taken a frame later, not a whole turn.
             if (!m_Clock.IsTime(Time.unscaledTimeAsDouble, out var seconds))
                 return;
-            if (m_OnTheWay >= k_MostOnTheWay || !RecorderNative.Ready() || m_Core.Rig == null || !m_Core.Rig.TryGetEyePicture(out var eye, out var middle))
+            var room = FreeRoom();
+            if (room < 0 || !RecorderNative.Ready() || m_Core.Rig == null || !m_Core.Rig.TryGetEyePicture(out var eye, out var middle))
                 return;
             Copy(eye, middle, m_Picture);
-            m_OnTheWay++;
+            m_InUse[room] = 1;
             m_Clock.Took();
-            m_Asked.Enqueue((m_Which, seconds));
-            AsyncGPUReadback.Request(m_Picture, 0, TextureFormat.RGBA32, m_OnPicture ??= OnPicture);
+            m_Asked.Enqueue((m_Which, seconds, room));
+            AsyncGPUReadback.RequestIntoNativeArray(ref m_Rooms[room], m_Picture, 0, TextureFormat.RGBA32, m_OnPicture ??= OnPicture);
         }
 
         // What was asked for, oldest first, as they come back in that order: of which recording, and when. Kept here so that no picture leaves any garbage.
-        readonly System.Collections.Generic.Queue<(int which, double seconds)> m_Asked = new();
+        readonly System.Collections.Generic.Queue<(int which, double seconds, int room)> m_Asked = new();
+
+        // Where the pictures come in: the plug-in reads them from there away from the main thread, which once copied 6 MB for each, 30 times a second. Whether each is in use, until it's done with it.
+        readonly NativeArray<byte>[] m_Rooms = new NativeArray<byte>[k_MostOnTheWay];
+        NativeArray<int> m_InUse;
+
+        void MakeRooms()
+        {
+            if (m_InUse.IsCreated)
+                return;
+            m_InUse = new NativeArray<int>(k_MostOnTheWay, Allocator.Persistent);
+            for (var i = 0; i < k_MostOnTheWay; i++)
+                m_Rooms[i] = new NativeArray<byte>(k_Width * k_Height * 4, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+        }
+
+        int FreeRoom()
+        {
+            for (var i = 0; i < k_MostOnTheWay; i++)
+            {
+                if (m_InUse[i] == 0)
+                    return i;
+            }
+            return -1;
+        }
+
+        // Not while anything may still write or read there; then it's kept for the next recording.
+        void DropRooms()
+        {
+            if (!m_InUse.IsCreated || m_Asked.Count > 0)
+                return;
+            foreach (var used in m_InUse)
+            {
+                if (used != 0)
+                    return;
+            }
+            m_InUse.Dispose();
+            for (var i = 0; i < k_MostOnTheWay; i++)
+                m_Rooms[i].Dispose();
+        }
         Action<AsyncGPUReadbackRequest> m_OnPicture;
 
         void OnPicture(AsyncGPUReadbackRequest request)
         {
-            m_OnTheWay--;
-            var (which, seconds) = m_Asked.Dequeue();
+            var (which, seconds, room) = m_Asked.Dequeue();
             if (request.hasError || which != m_Which || !IsRecording)
+            {
+                m_InUse[room] = 0;
                 return;
+            }
             m_Taken++;
-            RecorderNative.Picture(request.GetData<byte>(), seconds);
+            RecorderNative.Picture(m_Rooms[room], seconds, m_InUse, room);
         }
 
         public static RenderTexture MakePicture() => new(k_Width, k_Height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Recording" };
@@ -253,7 +295,9 @@ namespace CardboardXR.Demos
         public const bool k_Available = true;
         public static bool Start(int width, int height, int perSecond, int rate) => CardboardXR_RecordStart(width, height, perSecond, rate) != 0;
         public static bool Ready() => CardboardXR_RecordReady() != 0;
-        public static unsafe void Picture(NativeArray<byte> pixels, double seconds) => CardboardXR_RecordPicture((IntPtr)pixels.GetUnsafeReadOnlyPtr(), pixels.Length, seconds);
+        // inUse[which] is set to 0 once the pixels have been read.
+        public static unsafe void Picture(NativeArray<byte> pixels, double seconds, NativeArray<int> inUse, int which) =>
+            CardboardXR_RecordPicture((IntPtr)pixels.GetUnsafeReadOnlyPtr(), pixels.Length, seconds, (IntPtr)((int*)inUse.GetUnsafePtr() + which));
         public static void Sound(float[] samples, int frames, int channels) => CardboardXR_RecordSound(samples, frames, channels);
         public static void Stop() => CardboardXR_RecordStop();
         public static int State() => CardboardXR_RecordState();
@@ -261,7 +305,7 @@ namespace CardboardXR.Demos
 
         [DllImport("__Internal")] static extern int CardboardXR_RecordStart(int width, int height, int perSecond, int rate);
         [DllImport("__Internal")] static extern int CardboardXR_RecordReady();
-        [DllImport("__Internal")] static extern void CardboardXR_RecordPicture(IntPtr pixels, int length, double seconds);
+        [DllImport("__Internal")] static extern void CardboardXR_RecordPicture(IntPtr pixels, int length, double seconds, IntPtr inUse);
         [DllImport("__Internal")] static extern void CardboardXR_RecordSound(float[] samples, int frames, int channels);
         [DllImport("__Internal")] static extern void CardboardXR_RecordStop();
         [DllImport("__Internal")] static extern int CardboardXR_RecordState();
@@ -270,7 +314,7 @@ namespace CardboardXR.Demos
         public const bool k_Available = false;
         public static bool Start(int width, int height, int perSecond, int rate) => false;
         public static bool Ready() => false;
-        public static void Picture(NativeArray<byte> pixels, double seconds) { }
+        public static void Picture(NativeArray<byte> pixels, double seconds, NativeArray<int> inUse, int which) => inUse[which] = 0;
         public static void Sound(float[] samples, int frames, int channels) { }
         public static void Stop() { }
         public static int State() => 0;

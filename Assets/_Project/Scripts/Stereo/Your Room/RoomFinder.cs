@@ -30,6 +30,9 @@ namespace CardboardXR.Stereo
         // After several searches without a room it's most likely none of them.
         const float k_LateSearchSeconds = 20f;
         const int k_EarlySearches = 10;
+        // And after this many the user is surely somewhere that wasn't scanned: in a log a hot phone went on searching for 20 minutes there.
+        const float k_ElsewhereSearchSeconds = 60f;
+        const int k_LateSearches = 16;
         // The same while the user waits for it (SavedRoom.LineUpNow).
         const float k_HurryLookSeconds = 0.1f;
         const float k_HurryCheckSeconds = 0.15f;
@@ -180,6 +183,8 @@ namespace CardboardXR.Stereo
                 m_NextSearch = 0f;
             }
             KeepDepth();
+            LookAhead(Time.unscaledTime);
+            LookForLevels(Time.unscaledTime);
             NoticeLoss();
             var hurried = m_Hurried != m_Room.HurriesUntil;
             m_Hurried = m_Room.HurriesUntil;
@@ -227,7 +232,7 @@ namespace CardboardXR.Stereo
             }
             if (now < m_NextSearch || !m_Glimpses.IsEnough(now))
                 return;
-            m_NextSearch = now + (m_Room.Hurries ? k_HurrySearchSeconds : ++m_Searches <= k_EarlySearches ? k_SearchSeconds : k_LateSearchSeconds);
+            m_NextSearch = now + (m_Room.Hurries ? k_HurrySearchSeconds : ++m_Searches <= k_EarlySearches ? k_SearchSeconds : m_Searches <= k_LateSearches ? k_LateSearchSeconds : k_ElsewhereSearchSeconds);
             Search(m_Glimpses.Points(now));
         }
 
@@ -262,6 +267,115 @@ namespace CardboardXR.Stereo
             if (Application.platform == RuntimePlatform.IPhonePlayer && m_Occlusion != null && !m_Occlusion.enabled &&
                 m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof && m_Room.HasShapes)
                 m_Occlusion.enabled = true;
+        }
+
+        // How far the room is where the head points, for the gaze's dot (RoomAhead).
+        const float k_AheadSeconds = 0.1f;
+        // In the depth image's pixels, to either side: about a degree.
+        const int k_AheadReach = 3;
+        readonly float[] m_Ahead = new float[(2 * k_AheadReach + 1) * (2 * k_AheadReach + 1)];
+        float m_NextAhead;
+
+        void LookAhead(float now)
+        {
+            if (now < m_NextAhead || !Stability.DepthOn || !Stability.IsTracking)
+                return;
+            m_NextAhead = now + k_AheadSeconds;
+            if (!m_HasDisplay || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled || !m_PoseSource.TryGetLatest(out var pose) ||
+                !m_CameraManager.TryGetIntrinsics(out var camera) || !m_Occlusion.TryAcquireEnvironmentDepthCpuImage(out var depth))
+                return;
+            using (depth)
+            {
+                if (depth.format != XRCpuImage.Format.DepthFloat32)
+                    return;
+                var toWorld = m_Fusion.SessionToWorld;
+                var head = m_Fusion.transform;
+                AxesOnScreen(m_Display, out var across, out var down);
+                var ahead = Quaternion.Inverse(toWorld.rotation * pose.rotation) * head.forward;
+                if (!TryToPixel(ahead, camera.principalPoint, camera.focalLength, across, down, out var pixel))
+                    return;
+                var (x, y) = ((int)(pixel.x / camera.resolution.x * depth.width), (int)(pixel.y / camera.resolution.y * depth.height));
+                var meters = depth.GetPlane(0);
+                var floats = meters.data.Reinterpret<float>(1);
+                var row = meters.rowStride / sizeof(float);
+                var count = 0;
+                for (var v = Mathf.Max(0, y - k_AheadReach); v <= Mathf.Min(depth.height - 1, y + k_AheadReach); v++)
+                {
+                    for (var u = Mathf.Max(0, x - k_AheadReach); u <= Mathf.Min(depth.width - 1, x + k_AheadReach); u++)
+                    {
+                        var d = floats[v * row + u];
+                        if (d > 0.1f && d < 12f)
+                            m_Ahead[count++] = d;
+                    }
+                }
+                if (count == 0)
+                    return;
+                var there = toWorld.position + toWorld.rotation * (pose.position + pose.rotation * (ahead / ahead.z * RoomAhead.Middle(m_Ahead, count)));
+                RoomAhead.See(Vector3.Dot(there - head.position, head.forward), now);
+            }
+        }
+
+        // What faces up in the depth image while the room is scanned, for the tables and seats ARKit's shape of it leaves out (RoomLevels).
+        const float k_LevelSeconds = 0.15f;
+        const int k_LevelSkip = 4;
+        const float k_LevelNearest = 0.3f;
+        const float k_LevelFarthest = 3.5f;
+        Vector3[] m_LevelPoints;
+        float m_NextLevels;
+
+        void LookForLevels(float now)
+        {
+            if (!m_Room.IsScanning || now < m_NextLevels || !Stability.IsTracking)
+                return;
+            if (!m_HasDisplay || m_Occlusion == null || !m_Occlusion.isActiveAndEnabled || !m_PoseSource.TryGetLatest(out var pose) ||
+                !m_CameraManager.TryGetIntrinsics(out var camera) || !m_Occlusion.TryAcquireEnvironmentDepthCpuImage(out var depth))
+                return;
+            using (depth)
+            {
+                if (depth.format != XRCpuImage.Format.DepthFloat32 || Math.Abs((long)Math.Round(depth.timestamp * 1e9) - pose.timestampNs) > k_MatchNs ||
+                    !m_Occlusion.TryAcquireEnvironmentDepthConfidenceCpuImage(out var confidence))
+                    return;
+                m_NextLevels = now + k_LevelSeconds;
+                using (confidence)
+                {
+                    if (confidence.width != depth.width || confidence.height != depth.height || confidence.format != XRCpuImage.Format.OneComponent8)
+                        return;
+                    AxesOnScreen(m_Display, out var across, out var down);
+                    var meters = depth.GetPlane(0);
+                    var floats = meters.data.Reinterpret<float>(1);
+                    var row = meters.rowStride / sizeof(float);
+                    var sure = confidence.GetPlane(0);
+                    int wide = depth.width / k_LevelSkip, high = depth.height / k_LevelSkip;
+                    if (m_LevelPoints == null || m_LevelPoints.Length != wide * high)
+                        m_LevelPoints = new Vector3[wide * high];
+                    for (var j = 0; j < high; j++)
+                        for (var i = 0; i < wide; i++)
+                        {
+                            int x = i * k_LevelSkip + k_LevelSkip / 2, y = j * k_LevelSkip + k_LevelSkip / 2;
+                            var d = floats[y * row + x];
+                            // What it's only fairly sure of too: that's how it sees a dark or shiny top. It has to be seen there again and again anyway.
+                            if (!(d > k_LevelNearest && d < k_LevelFarthest) || sure.data[y * sure.rowStride + x] < 1)
+                            {
+                                m_LevelPoints[j * wide + i] = new Vector3(float.NaN, 0f, 0f);
+                                continue;
+                            }
+                            var inImage = new Vector2((x + 0.5f) / depth.width * camera.resolution.x, (y + 0.5f) / depth.height * camera.resolution.y);
+                            m_LevelPoints[j * wide + i] = pose.position + pose.rotation * FromCamera(inImage, d, camera.principalPoint, camera.focalLength, across, down);
+                        }
+                    m_Room.Levels.Add(m_LevelPoints, wide, pose.position);
+                }
+            }
+        }
+
+        // Which of the camera image's pixels a way in the AR camera's axes goes through: FromCamera the other way around. False if that's behind it. Public, for testing.
+        public static bool TryToPixel(Vector3 way, Vector2 center, Vector2 focalLength, Vector2 across, Vector2 down, out Vector2 pixel)
+        {
+            pixel = default;
+            if (way.z < 0.1f)
+                return false;
+            var onScreen = new Vector2(way.x, way.y) / way.z;
+            pixel = center + new Vector2(Vector2.Dot(onScreen, across) * focalLength.x, Vector2.Dot(onScreen, down) * focalLength.y);
+            return true;
         }
 
         void Look(float now)

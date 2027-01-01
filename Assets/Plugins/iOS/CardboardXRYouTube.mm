@@ -18,6 +18,8 @@
 #import <UIKit/UIKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <WebKit/WebKit.h>
+#include <algorithm>
+#include <atomic>
 #include <deque>
 #include <mutex>
 
@@ -110,6 +112,8 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     // The least that a picture was late by, which creeps up again in case the phone's and the page's clocks drift.
     double _late;
     BOOL _began;
+    // Whether the video is an upright one, which the page tells.
+    std::atomic<bool> _upright;
 }
 
 static const size_t k_FilmLine = 5;
@@ -144,13 +148,29 @@ static const double k_FilmWait = 0.035;
     _began = NO;
 }
 
+// The largest a picture goes in the window's without changing its shape, in even numbers.
+static void FitFilm(int width, int height, bool upright, int* fitWidth, int* fitHeight)
+{
+    const double roomWidth = upright ? k_VideoHeight : k_VideoWidth, roomHeight = upright ? k_VideoWidth : k_VideoHeight;
+    const double scale = MIN(roomWidth / MAX(1, width), roomHeight / MAX(1, height));
+    *fitWidth = MIN((int)roomWidth, MAX(2, (int)lround(width * scale / 2) * 2));
+    *fitHeight = MIN((int)roomHeight, MAX(2, (int)lround(height * scale / 2) * 2));
+}
+
+// The chip makes its pictures the window's size as it reads them.
 - (BOOL)open:(NSData*)how width:(int)width height:(int)height
 {
     [self endSession];
+    int fitWidth, fitHeight;
+    FitFilm(width, height, _upright, &fitWidth, &fitHeight);
     NSDictionary* more = @{ (id)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms : @{ @"avcC" : how } };
     if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_H264, width, height, (__bridge CFDictionaryRef)more, &_format) != noErr)
         return NO;
-    NSDictionary* into = @{ (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA) };
+    NSDictionary* into = @{
+        (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+        (id)kCVPixelBufferWidthKey : @(fitWidth),
+        (id)kCVPixelBufferHeightKey : @(fitHeight),
+    };
     return VTDecompressionSessionCreate(kCFAllocatorDefault, _format, NULL, (__bridge CFDictionaryRef)into, NULL, &_session) == noErr;
 }
 
@@ -163,6 +183,8 @@ static const double k_FilmWait = 0.035;
     NSData* data = [[NSData alloc] initWithBase64EncodedString:film options:0];
     if (data.length == 0)
         return NO;
+    if ([piece[@"upright"] isKindOfClass:[NSNumber class]])
+        _upright = [piece[@"upright"] boolValue];
     if ([how isKindOfClass:[NSString class]])
     {
         NSData* description = [[NSData alloc] initWithBase64EncodedString:how options:0];
@@ -194,7 +216,9 @@ static const double k_FilmWait = 0.035;
             });
         if (status == kVTInvalidSessionErr)
             [self endSession];
-        read = status == noErr && picture != NULL;
+        // One that's larger than the window's picture after all can't be shown, and the page is told so.
+        const int most = MAX(k_VideoWidth, k_VideoHeight), least = MIN(k_VideoWidth, k_VideoHeight);
+        read = status == noErr && picture != NULL && (int)CVPixelBufferGetWidth(picture) <= (_upright ? least : most) && (int)CVPixelBufferGetHeight(picture) <= (_upright ? most : least);
         if (read)
             [self add:picture at:at.doubleValue];
         else if (picture != NULL)
@@ -238,19 +262,29 @@ static const double k_FilmWait = 0.035;
     if (picture == NULL)
         return 0;
     int width = (int)CVPixelBufferGetWidth(picture), height = (int)CVPixelBufferGetHeight(picture), got = 0;
-    BOOL upright = height > width;
-    if (width == (upright ? k_VideoHeight : k_VideoWidth) && height == (upright ? k_VideoWidth : k_VideoHeight) && capacity >= width * height * 4 &&
-        CVPixelBufferLockBaseAddress(picture, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess)
+    const BOOL upright = _upright;
+    const int across = upright ? k_VideoHeight : k_VideoWidth, down = upright ? k_VideoWidth : k_VideoHeight;
+    if (width <= across && height <= down && capacity >= across * down * 4 && CVPixelBufferLockBaseAddress(picture, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess)
     {
         const uint8_t* from = (const uint8_t*)CVPixelBufferGetBaseAddress(picture);
-        size_t row = CVPixelBufferGetBytesPerRow(picture);
+        const size_t row = CVPixelBufferGetBytesPerRow(picture);
+        const int left = (across - width) / 2, top = (down - height) / 2;
         uint32_t* out = (uint32_t*)into;
-        for (int y = 0; y < height; y++, out += width)
+        for (int y = 0; y < down; y++, out += across)
         {
-            const uint32_t* line = (const uint32_t*)(from + y * row);
+            // Black around a video of another shape.
+            if (y < top || y >= top + height)
+            {
+                std::fill_n(out, across, 0xff000000u);
+                continue;
+            }
+            const uint32_t* line = (const uint32_t*)(from + (y - top) * row);
+            uint32_t* to = out + left;
+            std::fill_n(out, left, 0xff000000u);
             // Red and blue the other way around.
             for (int x = 0; x < width; x++)
-                out[x] = (line[x] & 0xff00ff00u) | (line[x] >> 16 & 0xffu) | (line[x] & 0xffu) << 16;
+                to[x] = (line[x] & 0xff00ff00u) | (line[x] >> 16 & 0xffu) | (line[x] & 0xffu) << 16;
+            std::fill_n(to + width, across - left - width, 0xff000000u);
         }
         CVPixelBufferUnlockBaseAddress(picture, kCVPixelBufferLock_ReadOnly);
         got = upright ? 2 : 1;

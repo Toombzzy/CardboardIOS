@@ -65,16 +65,17 @@ namespace CardboardXR.Demos.Bramble
         // How far from where it should be a paw may stay on the ground, in meters, as in a sharp turn.
         const float k_MostOff = 0.07f;
         static readonly int k_ShellId = Shader.PropertyToID("_Shell");
-        static readonly int k_Shells = 10;
+        public const int k_Shells = 8;
 
         readonly Transform m_Root;
         readonly Transform[] m_Bones = new Transform[(int)Bone.Count];
         readonly Material[] m_Fur = new Material[k_Shells + 1];
         readonly Mesh m_Mesh;
-        readonly Mesh m_Ball, m_Whiskers;
+        readonly Mesh m_Ball, m_LidBall, m_Whiskers, m_NoseMesh, m_MouthMesh;
         readonly Texture2D m_Iris;
-        readonly Material m_Eye, m_Lid, m_Whisker;
-        readonly Transform[] m_Lids = new Transform[2];
+        readonly Material m_Eye, m_Lid, m_Whisker, m_NoseMaterial, m_Line, m_Mouth;
+        // Of each eye: the upper lid and the dark rim along it, which move together.
+        readonly Transform[] m_Lids = new Transform[4];
         readonly SkinnedMeshRenderer m_Skin;
         readonly System.Random m_Random = new(11);
         int m_Showing = -1;
@@ -165,21 +166,45 @@ namespace CardboardXR.Demos.Bramble
             m_Skin.localBounds = new Bounds(new Vector3(0f, 0f, 0f), new Vector3(0.9f, 0.9f, 1f));
             ShowFur(k_Shells);
 
-            m_Ball = MakeBall();
+            m_Ball = MakeBall(100f);
+            m_LidBall = MakeBall(k_LidReach);
             m_Iris = MakeIris();
             m_Eye = new Material(solid) { name = "Bramble Eye", mainTexture = m_Iris, renderQueue = 2005 };
             m_Eye.SetFloat("_Smoothness", 0.95f);
             m_Lid = new Material(solid) { name = "Bramble Lid", color = BrambleShape.Lid, renderQueue = 2005 };
             m_Lid.SetFloat("_Smoothness", 0f);
+            m_Line = new Material(solid) { name = "Bramble Line", color = BrambleShape.Line, renderQueue = 2005 };
+            m_Line.SetFloat("_Smoothness", 0.3f);
             for (var side = 0; side < 2; side++)
             {
                 var x = side == 0 ? -1f : 1f;
                 var at = Vector3.Scale(BrambleShape.Eye, new Vector3(x, 1f, 1f)) - BrambleShape.Rest[(int)Bone.Head];
                 var eye = Ball($"Eye {side}", m_Eye, BrambleShape.k_EyeRadius);
                 eye.localPosition = at;
-                eye.localRotation = Quaternion.Euler(-4f, x * 17f, 0f);
-                m_Lids[side] = Ball($"Lid {side}", m_Lid, BrambleShape.k_EyeRadius + 0.0009f);
-                m_Lids[side].localPosition = at;
+                eye.localRotation = Quaternion.Euler(-2f, x * k_EyesOut, 0f);
+                // Two edges that cross at the corners make the eye's shape, the outer corner a little higher.
+                for (var rim = 0; rim < 2; rim++)
+                {
+                    var upper = m_Lids[2 * side + rim] = Ball(rim == 0 ? $"Lid {side}" : $"Rim {side}", rim == 0 ? m_Lid : m_Line, BrambleShape.k_EyeRadius + (rim == 0 ? 0.0007f : 0.0003f));
+                    var lower = Ball(rim == 0 ? $"Lower Lid {side}" : $"Lower Rim {side}", rim == 0 ? m_Lid : m_Line, BrambleShape.k_EyeRadius + (rim == 0 ? 0.0006f : 0.0002f));
+                    upper.localPosition = lower.localPosition = at;
+                    upper.GetComponent<MeshFilter>().sharedMesh = lower.GetComponent<MeshFilter>().sharedMesh = m_LidBall;
+                    upper.localRotation = LidTurn(side, k_LidOpen + rim * k_Rim);
+                    lower.localRotation = LidTurn(side, k_LidReach - k_LowerLid - rim * k_Rim);
+                }
+            }
+
+            m_NoseMesh = MakeNose();
+            m_NoseMaterial = new Material(solid) { name = "Bramble Nose", color = BrambleShape.Nose, renderQueue = 2005 };
+            m_NoseMaterial.SetFloat("_Smoothness", 0.45f);
+            m_MouthMesh = MakeMouth();
+            m_Mouth = new Material(solid) { name = "Bramble Mouth", color = new Color(0.38f, 0.31f, 0.31f), renderQueue = 2005 };
+            m_Mouth.SetFloat("_Smoothness", 0f);
+            foreach (var (mesh, material) in new[] { (m_NoseMesh, m_NoseMaterial), (m_MouthMesh, m_Mouth) })
+            {
+                var part = Ball(mesh.name, material, 1f);
+                part.GetComponent<MeshFilter>().sharedMesh = mesh;
+                part.localPosition = -BrambleShape.Rest[(int)Bone.Head];
             }
 
             m_Whiskers = MakeWhiskers();
@@ -202,7 +227,13 @@ namespace CardboardXR.Demos.Bramble
         }
 
         // How many layers of fur are drawn for an animal this far from the eyes: far off they can't be told apart.
-        public static int ShellsAt(float meters) => meters < 1.2f ? k_Shells : meters < 2f ? 7 : meters < 3.5f ? 4 : 2;
+        public static int ShellsAt(float meters) => meters < 1f ? k_Shells : meters < 1.6f ? 6 : meters < 2.6f ? 4 : 2;
+
+        // While the phone can't keep up, the outline of a hand in front of it is a coarser one.
+        public bool IsRough
+        {
+            set => m_Fur[0].SetFloat("_Rough", value ? 1f : 0f);
+        }
 
         public void ShowFur(int shells)
         {
@@ -546,14 +577,27 @@ namespace CardboardXR.Demos.Bramble
                 var flick = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(m_Time * (0.83f + 0.21f * side) + 2f * side)), 40f) * Mathf.Sin(m_Time * 38f) * 16f;
                 var back = m_Act == Act.Leap ? -22f : 0f;
                 Child(ear, Bone.Head, Quaternion.Euler(back, flick, 0f));
-                var lid = m_Lids[side];
-                // From up in the head to over the eye.
-                lid.localRotation = Quaternion.Euler(Mathf.Lerp(-150f, -6f, pose.Lids), side == 0 ? -17f : 17f, 0f);
+                // From up in the head to over the eye, the rim a little ahead.
+                var lid = Mathf.Lerp(k_LidOpen, k_LidShut, pose.Lids);
+                m_Lids[2 * side].localRotation = LidTurn(side, lid);
+                m_Lids[2 * side + 1].localRotation = LidTurn(side, lid + k_Rim);
             }
             Tail(pose, hips);
             for (var paw = 0; paw < 4; paw++)
                 Leg(pose, paw, paw < 2 ? chest : hips);
         }
+
+        // In degrees: how far an eyelid reaches around the eye from its middle, how far up the lower one comes, where the upper one's middle is with the eye open and shut, how wide the dark
+        // rim along them is, how far out the eyes look, and how much higher their outer corners are.
+        const float k_LidReach = 118f;
+        const float k_LowerLid = -37f;
+        const float k_LidOpen = -(k_LidReach + 42f);
+        const float k_LidShut = -(k_LidReach - 42f);
+        const float k_Rim = 5f;
+        const float k_EyesOut = 13f;
+        const float k_Slant = 22f;
+
+        static Quaternion LidTurn(int side, float turn) => Quaternion.Euler(0f, side == 0 ? -k_EyesOut : k_EyesOut, side == 0 ? -k_Slant : k_Slant) * Quaternion.Euler(turn, 0f, 0f);
 
         void Bone_(Bone bone, Vector3 at, Quaternion turn)
         {
@@ -636,7 +680,7 @@ namespace CardboardXR.Demos.Bramble
                 for (var i = 0; i < 5; i++)
                 {
                     var from = new Vector3(side * 0.0175f, 0.2865f + 0.0028f * (i % 3), 0.2475f - 0.0035f * (i / 2));
-                    var way = Quaternion.Euler(0f, side * (4f + 9f * i), side * (i * 9f - 20f)) * new Vector3(side, 0f, 0f);
+                    var way = Quaternion.Euler(0f, side * (2f + 6f * i), side * (i * 9f - 20f)) * new Vector3(side, 0f, 0f);
                     const int parts = 5;
                     for (var part = 0; part <= parts; part++)
                     {
@@ -660,12 +704,87 @@ namespace CardboardXR.Demos.Bramble
             return mesh;
         }
 
+        // ---- Its nose and mouth
+
+        // A small cushion with three rounded corners, the lowest in the middle.
+        static Mesh MakeNose()
+        {
+            const int around = 30, rings = 6;
+            var middle = BrambleShape.OnFace(0f, 0.2995f);
+            var points = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            for (var r = 0; r <= rings; r++)
+                for (var i = 0; i < around; i++)
+                {
+                    float turn = 2f * Mathf.PI * i / around, far = (float)r / rings;
+                    // Three corners: two above and one below.
+                    var reach = 1f + 0.2f * Mathf.Sin(3f * turn) * -1f;
+                    var x = far * reach * 0.0063f * Mathf.Cos(turn);
+                    var y = far * reach * 0.0045f * Mathf.Sin(turn);
+                    var skin = BrambleShape.OnFace(x, middle.y + y);
+                    points.Add(new Vector3(x, middle.y + y, skin.z - 0.0008f + 0.0026f * Mathf.Sqrt(Mathf.Max(0f, 1f - far * far))));
+                    if (r == 0)
+                        continue;
+                    int at = r * around + i, next = r * around + (i + 1) % around;
+                    triangles.AddRange(new[] { at - around, next, at, at - around, next - around, next });
+                }
+            return Finished("Bramble Nose", points, triangles);
+        }
+
+        // The line down from its nose and the two that curve away under the muzzle, and its nostrils.
+        static Mesh MakeMouth()
+        {
+            var points = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            Stroke(t => new Vector2(0f, Mathf.Lerp(0.2965f, 0.2855f, t)), 0.0003f, 0.0011f);
+            for (var side = -1; side <= 1; side += 2)
+            {
+                var s = side;
+                Stroke(t => new Vector2(s * 0.0135f * t, 0.2855f - 0.0055f * Mathf.Sin(Mathf.PI * 0.55f * t)), 0.0004f, 0.0011f);
+                Stroke(t => new Vector2(s * Mathf.Lerp(0.0019f, 0.0044f, t), 0.2982f + 0.0011f * Mathf.Sin(Mathf.PI * t)), 0.00055f, 0.0021f);
+            }
+            return Finished("Bramble Mouth", points, triangles);
+
+            // wide: half of it. out_: how far before the skin, as the fur there is a little longer.
+            void Stroke(System.Func<float, Vector2> line, float wide, float out_)
+            {
+                const int parts = 10;
+                for (var i = 0; i <= parts; i++)
+                {
+                    var t = (float)i / parts;
+                    var way = (line(Mathf.Min(1f, t + 0.02f)) - line(Mathf.Max(0f, t - 0.02f))).normalized;
+                    var half = wide * (0.35f + 0.65f * Mathf.Sin(Mathf.PI * Mathf.Clamp(t, 0.08f, 0.92f))) * new Vector2(-way.y, way.x);
+                    foreach (var p in new[] { line(t) + half, line(t) - half })
+                        points.Add(BrambleShape.OnFace(p.x, p.y) + out_ * Vector3.forward);
+                    if (i == 0)
+                        continue;
+                    int d = points.Count - 1, c = d - 1, b = d - 2, a = d - 3;
+                    triangles.AddRange(new[] { a, b, c, b, d, c });
+                }
+            }
+        }
+
+        // Every side of it towards the front.
+        static Mesh Finished(string name, System.Collections.Generic.List<Vector3> points, System.Collections.Generic.List<int> triangles)
+        {
+            for (var i = 0; i < triangles.Count; i += 3)
+                if (Vector3.Cross(points[triangles[i + 1]] - points[triangles[i]], points[triangles[i + 2]] - points[triangles[i]]).z < 0f)
+                    (triangles[i + 1], triangles[i + 2]) = (triangles[i + 2], triangles[i + 1]);
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(points);
+            mesh.SetUVs(0, points.ConvertAll(_ => Vector2.zero));
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         // ---- Its eyes
 
-        // Half a ball that faces z, its texture seen from the front.
-        static Mesh MakeBall()
+        // A part of a ball around z, this many degrees from there to its edge, its texture seen from the front.
+        static Mesh MakeBall(float reach)
         {
-            const int around = 24, rings = 9;
+            const int around = 32, rings = 12;
             var points = new Vector3[around * rings + 1];
             var uvs = new Vector2[points.Length];
             var triangles = new System.Collections.Generic.List<int>();
@@ -674,7 +793,7 @@ namespace CardboardXR.Demos.Bramble
             for (var r = 0; r < rings; r++)
                 for (var i = 0; i < around; i++)
                 {
-                    float far = (r + 1f) / rings * 100f * Mathf.Deg2Rad, turn = 2f * Mathf.PI * i / around;
+                    float far = (r + 1f) / rings * reach * Mathf.Deg2Rad, turn = 2f * Mathf.PI * i / around;
                     var p = new Vector3(Mathf.Sin(far) * Mathf.Cos(turn), Mathf.Sin(far) * Mathf.Sin(turn), Mathf.Cos(far));
                     var at = 1 + r * around + i;
                     points[at] = p;
@@ -701,7 +820,7 @@ namespace CardboardXR.Demos.Bramble
             return mesh;
         }
 
-        // A green iris, golden near the upright pupil.
+        // A muted green iris, golden near the upright pupil, and darker above, under the lid.
         static Texture2D MakeIris()
         {
             const int size = 128;
@@ -711,12 +830,13 @@ namespace CardboardXR.Demos.Bramble
                 float x = (i % size + 0.5f) / size * 2f - 1f, y = (i / size + 0.5f) / size * 2f - 1f;
                 var far = Mathf.Sqrt(x * x + y * y);
                 var fibre = 0.5f + 0.5f * Mathf.Sin(Mathf.Atan2(y, x) * 46f + 3f * Mathf.Sin(far * 19f));
-                var color = Color.Lerp(new Color(0.86f, 0.80f, 0.42f), new Color(0.38f, 0.56f, 0.30f), Mathf.SmoothStep(0f, 1f, (far - 0.2f) / 0.55f)) * (0.86f + 0.14f * fibre);
+                var color = Color.Lerp(new Color(0.72f, 0.62f, 0.30f), new Color(0.44f, 0.50f, 0.27f), Mathf.SmoothStep(0f, 1f, (far - 0.2f) / 0.5f)) * (0.9f + 0.1f * fibre);
+                color *= Mathf.Lerp(1f, 0.5f, Mathf.SmoothStep(0f, 1f, (y - 0.05f) / 0.5f));
                 color = Color.Lerp(color, new Color(0.03f, 0.05f, 0.07f), Mathf.SmoothStep(0f, 1f, (far - 0.74f) / 0.1f));
-                var pupil = Mathf.Sqrt(x * x / 0.085f + y * y / 0.27f);
+                var pupil = Mathf.Sqrt(x * x / 0.06f + y * y / 0.3f);
                 color = Color.Lerp(new Color(0.01f, 0.01f, 0.015f), color, Mathf.SmoothStep(0f, 1f, (pupil - 0.9f) / 0.2f));
                 // The light of a window in it, which makes it look alive.
-                color = Color.Lerp(color, Color.white, Mathf.SmoothStep(0f, 1f, (0.13f - new Vector2(x + 0.26f, y - 0.3f).magnitude) / 0.05f));
+                color = Color.Lerp(color, Color.white, Mathf.SmoothStep(0f, 1f, (0.085f - new Vector2(x + 0.2f, y - 0.24f).magnitude) / 0.04f));
                 color.a = 1f;
                 pixels[i] = color;
             }
@@ -730,7 +850,7 @@ namespace CardboardXR.Demos.Bramble
         {
             foreach (var material in m_Fur)
                 Free(material);
-            foreach (var made in new Object[] { m_Eye, m_Lid, m_Whisker, m_Mesh, m_Ball, m_Whiskers, m_Iris })
+            foreach (var made in new Object[] { m_Eye, m_Lid, m_Whisker, m_NoseMaterial, m_Line, m_Mouth, m_Mesh, m_Ball, m_LidBall, m_Whiskers, m_NoseMesh, m_MouthMesh, m_Iris })
                 Free(made);
 
             static void Free(Object made)

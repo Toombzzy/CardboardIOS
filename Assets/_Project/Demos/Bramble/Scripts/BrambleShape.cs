@@ -20,24 +20,24 @@ namespace CardboardXR.Demos.Bramble
         // As in Fur.shader.
         public const float k_LongestFur = 0.03f;
         public const int k_TailBones = 6;
-        const float k_Cell = 0.006f;
+        const float k_Cell = 0.0054f;
         const float k_Blend = 0.011f;
 
         // Where each bone turns, standing.
         public static readonly Vector3[] Rest = MakeRest();
 
         // A shorthair, blue-gray and white.
-        static readonly Color k_Gray = new(0.47f, 0.51f, 0.58f);
-        static readonly Color k_DeepGray = new(0.35f, 0.385f, 0.45f);
-        static readonly Color k_Line = new(0.15f, 0.155f, 0.18f);
+        static readonly Color k_Gray = new(0.45f, 0.475f, 0.515f);
+        static readonly Color k_DeepGray = new(0.315f, 0.335f, 0.375f);
         static readonly Color k_White = new(0.95f, 0.94f, 0.925f);
-        static readonly Color k_Ear = new(0.86f, 0.67f, 0.65f);
-        static readonly Color k_Nose = new(0.78f, 0.47f, 0.47f);
+        static readonly Color k_Ear = new(0.74f, 0.57f, 0.54f);
+        public static readonly Color Nose = new(0.69f, 0.47f, 0.45f);
+        public static readonly Color Line = new(0.13f, 0.12f, 0.125f);
         // The right eye's middle and how large it is; the left one is across from it.
-        public static readonly Vector3 Eye = new(0.0225f, 0.3165f, 0.2315f);
-        public const float k_EyeRadius = 0.0145f;
+        public static readonly Vector3 Eye = new(0.0198f, 0.3135f, 0.2258f);
+        public const float k_EyeRadius = 0.0127f;
         // Of its eyelids, which have no fur.
-        public static Color Lid => Color.Lerp(k_Gray, k_DeepGray, 0.35f);
+        public static Color Lid => 0.8f * k_DeepGray;
 
         struct Piece
         {
@@ -86,6 +86,28 @@ namespace CardboardXR.Demos.Bramble
             return rest;
         }
 
+        static Vector3 EarFoot(int side) => new(side * 0.0265f, 0.332f, 0.186f);
+        static Vector3 EarTip(int side) => new(side * 0.0405f, 0.378f, 0.183f);
+        const float k_EarFoot = 0.0245f;
+        const float k_EarTip = 0.0055f;
+
+        // How far out its skin is at a place of its face, seen from the front.
+        public static Vector3 OnFace(float x, float y)
+        {
+            s_Face ??= Pieces();
+            var z = 0.29f;
+            for (var step = 0; step < 60; step++)
+            {
+                var off = Off(s_Face, new Vector3(x, y, z));
+                if (off < 0.0001f)
+                    break;
+                z -= 0.8f * off;
+            }
+            return new Vector3(x, y, z);
+        }
+
+        static List<Piece> s_Face;
+
         static List<Piece> Pieces()
         {
             var pieces = new List<Piece>();
@@ -100,21 +122,22 @@ namespace CardboardXR.Demos.Bramble
             Add(Bone.Chest, Bone.Neck, new Vector3(0f, 0.185f, 0.14f), new Vector3(0f, 0.23f, 0.168f), 0.034f, 0.036f, k_White, 0.34f);
             Add(Bone.Neck, Bone.Head, new Vector3(0f, 0.242f, 0.15f), new Vector3(0f, 0.285f, 0.178f), 0.04f, 0.04f, k_Gray, 0.26f);
             // The head: skull, cheeks, brow, muzzle and chin.
-            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.31f, 0.183f), new Vector3(0f, 0.308f, 0.2f), 0.048f, 0.047f, k_Gray, 0.15f);
+            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.311f, 0.178f), new Vector3(0f, 0.306f, 0.199f), 0.0465f, 0.0435f, k_Gray, 0.15f);
             for (var side = -1; side <= 1; side += 2)
             {
-                Add(Bone.Head, Bone.Head, new Vector3(side * 0.027f, 0.294f, 0.19f), new Vector3(side * 0.022f, 0.29f, 0.208f), 0.0265f, 0.025f, k_White, 0.2f);
-                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0095f, 0.2895f, 0.232f), new Vector3(side * 0.0085f, 0.289f, 0.245f), 0.013f, 0.012f, k_White, 0.07f, 0.006f);
+                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0275f, 0.295f, 0.19f), new Vector3(side * 0.02f, 0.288f, 0.214f), 0.0255f, 0.0205f, k_Gray, 0.2f);
+                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0105f, 0.2885f, 0.23f), new Vector3(side * 0.0088f, 0.2872f, 0.2445f), 0.0135f, 0.0118f, k_White, 0.07f, 0.006f);
             }
-            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.315f, 0.213f), new Vector3(0f, 0.3f, 0.244f), 0.016f, 0.0105f, k_White, 0.07f, 0.012f);
-            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.279f, 0.215f), new Vector3(0f, 0.279f, 0.234f), 0.012f, 0.009f, k_White, 0.12f, 0.008f);
-            Add(Bone.Head, Bone.Head, new Vector3(-0.0038f, 0.3f, 0.2545f), new Vector3(0.0038f, 0.3f, 0.2545f), 0.0052f, 0.0052f, k_Nose, 0f, 0.002f);
+            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.319f, 0.212f), new Vector3(0f, 0.3005f, 0.2455f), 0.0175f, 0.0088f, k_Gray, 0.06f, 0.014f);
+            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.2765f, 0.215f), new Vector3(0f, 0.2755f, 0.2375f), 0.0125f, 0.0088f, k_White, 0.1f, 0.008f);
             for (var side = -1; side <= 1; side += 2)
             {
                 var ear = side < 0 ? Bone.EarLeft : Bone.EarRight;
-                Add(ear, ear, new Vector3(side * 0.031f, 0.337f, 0.186f), new Vector3(side * 0.042f, 0.366f, 0.184f), 0.026f, 0.0085f, k_Gray, 0.07f, 0.008f, 0.42f);
-                // To a point, no thinner than the squares of its skin.
-                Add(ear, ear, new Vector3(side * 0.0415f, 0.364f, 0.184f), new Vector3(side * 0.0445f, 0.383f, 0.183f), 0.0065f, 0.0034f, k_Gray, 0.07f, 0.006f);
+                // Its brow, out over the eye, and the edge of the cheek under it: the eye lies in between.
+                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0105f, 0.3245f, 0.2255f), new Vector3(side * 0.029f, 0.3265f, 0.2125f), 0.0088f, 0.0085f, k_Gray, 0.05f, 0.01f);
+                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0125f, 0.3005f, 0.2275f), new Vector3(side * 0.0285f, 0.3025f, 0.2155f), 0.007f, 0.007f, k_Gray, 0.06f, 0.01f);
+                // One smooth cone, no thinner at its tip than the squares of its skin.
+                Add(ear, ear, EarFoot(side), EarTip(side), k_EarFoot, k_EarTip, k_Gray, 0.06f, 0.008f, 0.52f);
             }
             for (var i = 0; i < k_TailBones; i++)
             {
@@ -193,8 +216,24 @@ namespace CardboardXR.Demos.Bramble
             }
             var shape = new BrambleShape();
             shape.Surround(field, from, nx, ny, nz);
+            shape.Smooth(pieces);
             shape.Dress(pieces);
             return shape;
+        }
+
+        // Onto the surface itself: in the middle of their cubes the points make steps along the edge of an ear.
+        void Smooth(List<Piece> pieces)
+        {
+            const float little = 0.0005f;
+            for (var i = 0; i < Points.Length; i++)
+            {
+                var p = Points[i];
+                var off = Off(pieces, p);
+                var way = new Vector3(Off(pieces, p + little * Vector3.right), Off(pieces, p + little * Vector3.up), Off(pieces, p + little * Vector3.forward)) - off * Vector3.one;
+                var steep = way.magnitude / little;
+                if (steep > 0.2f)
+                    Points[i] = p - Mathf.Clamp(off / steep, -0.4f * k_Cell, 0.4f * k_Cell) * way.normalized;
+            }
         }
 
         // One point in every small cube the surface goes through, and a square across every step from inside to outside.
@@ -298,8 +337,10 @@ namespace CardboardXR.Demos.Bramble
                 fur /= colors;
                 // Short around the eyes, with a dark line along them.
                 var toEye = Vector3.Distance(new Vector3(Mathf.Abs(p.x), p.y, p.z), Eye);
-                fur *= Mathf.SmoothStep(0.03f, 1f, (toEye - 0.017f) / 0.02f);
-                color = Color.Lerp(color, k_Line, 0.85f * Mathf.SmoothStep(0f, 1f, (0.0166f - toEye) / 0.002f));
+                fur *= Mathf.SmoothStep(0.03f, 1f, (toEye - k_EyeRadius - 0.001f) / 0.02f);
+                color = Color.Lerp(color, Line, 0.8f * Mathf.SmoothStep(0f, 1f, (k_EyeRadius + 0.0005f - toEye) / 0.002f));
+                // And none under its nose.
+                fur *= Mathf.SmoothStep(0.1f, 1f, (Vector3.Distance(p, new Vector3(0f, 0.2995f, 0.2545f)) - 0.005f) / 0.006f);
                 // Linear, as the shader takes it.
                 Colors[i] = new Color(Mathf.GammaToLinearSpace(color.r), Mathf.GammaToLinearSpace(color.g), Mathf.GammaToLinearSpace(color.b), fur);
                 // Backwards and a little down; on the legs, down; on the face, away from the nose.
@@ -334,12 +375,27 @@ namespace CardboardXR.Demos.Bramble
                 if (p.z > 0.09f)
                     color = Color.Lerp(color, k_White, isGray * middle * Mathf.SmoothStep(0f, 1f, (way.z - 0.5f + edge) / 0.14f));
             }
-            // Narrower toward the top of its head.
-            if (p.z > 0.19f && p.y > 0.29f && p.y < 0.352f)
-                color = Color.Lerp(color, k_White, isGray * Mathf.SmoothStep(0f, 1f, 1f - Mathf.Abs(p.x) / (0.3f * (0.352f - p.y) + 0.001f)));
-            if (way.z > 0.25f && p.y > 0.345f)
-                color = Color.Lerp(color, k_Ear, Mathf.Clamp01((way.z - 0.25f) * 2.5f) * Mathf.Clamp01((p.y - 0.345f) / 0.005f) * Mathf.Clamp01((0.374f - p.y) / 0.006f) *
-                                                 Mathf.Clamp01((0.0125f - Mathf.Abs(Mathf.Abs(p.x) - 0.038f)) / 0.004f));
+            // Its coat has faint bands, as most gray ones do: around the tail and down its sides, and over the brow.
+            var band = p.z < -0.2f ? Mathf.Sin(230f * p.z) : p.y > 0.325f && p.z > 0.16f ? Mathf.Sin(620f * Mathf.Abs(p.x) + 1.2f) : Mathf.Sin(170f * p.z + 26f * p.y + 1.5f * uneven);
+            color = Color.Lerp(color, k_DeepGray, isGray * Mathf.Clamp01(1f - 4f * (color.g - k_Gray.g)) * 0.3f * Mathf.SmoothStep(0f, 1f, 0.5f + 0.9f * band));
+            // White from its chin up over the cheeks, and up between its eyes to a soft point.
+            if (p.z > 0.185f && p.y < 0.345f && p.y > 0.25f)
+            {
+                var x = Mathf.Abs(p.x) + 0.0012f * uneven;
+                var wide = p.y > 0.307f ? Mathf.Lerp(0.0075f, 0.0005f, (p.y - 0.307f) / 0.034f) : Mathf.Lerp(0.0075f, 0.034f, Mathf.Pow((0.307f - p.y) / 0.022f, 1.4f));
+                color = Color.Lerp(color, k_White, isGray * Mathf.SmoothStep(0f, 1f, 0.5f + (wide - x) / 0.006f));
+            }
+            // The insides of its ears, darker deep down, within a rim of fur.
+            var side = p.x < 0f ? -1 : 1;
+            Vector3 foot = EarFoot(side), up = EarTip(side) - foot;
+            var share = Vector3.Dot(p - foot, up) / up.sqrMagnitude;
+            if (way.z > 0.2f && share > 0.12f)
+            {
+                var off = p - foot - share * up;
+                var inner = 0.66f * Mathf.Lerp(k_EarFoot, k_EarTip, share) - 0.0008f;
+                var inIt = Mathf.Clamp01((way.z - 0.2f) * 3f) * Mathf.SmoothStep(0f, 1f, (inner - Mathf.Abs(off.x)) / 0.005f) * Mathf.SmoothStep(0f, 1f, (share - 0.2f) / 0.2f) * Mathf.SmoothStep(0f, 1f, (0.98f - share) / 0.12f);
+                color = Color.Lerp(color, Color.Lerp(0.72f * k_Ear, k_Ear, share), inIt);
+            }
             return color;
         }
 

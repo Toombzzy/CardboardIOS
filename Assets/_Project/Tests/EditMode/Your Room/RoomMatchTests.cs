@@ -240,6 +240,42 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void WalkingOutOfTheScannedRoomDoesntTakeTheWindowsAlongOverAndOver()
+        {
+            var fix = new RoomFix();
+            fix.Set(k_Room);
+            var eyes = new Vector3(0.4f, 0f, 1f);
+            // The scan seems to fit somewhere else every few seconds, as a room that wasn't scanned does.
+            var jumps = 0;
+            for (var second = 0; second < 40; second++)
+                jumps += fix.Add(new Pose(k_Room.position + Vector3.right * (0.5f * (1 + second / 5)), k_Room.rotation), 0.9f, eyes) ? 1 : 0;
+            Assert.AreEqual(1, jumps, "once may be right, and again and again isn't");
+            // One that stays is still believed.
+            var there = new Pose(k_Room.position + Vector3.back * 2f, k_Room.rotation);
+            var tries = 0;
+            while (!fix.Add(there, 0.9f, eyes) && tries < 30)
+                tries++;
+            Assert.Less(tries, 30);
+            AssertNear(there, fix.Room, 1e-3f, 0.05f);
+        }
+
+        [Test]
+        public void TheDotGoesAsFarAsTheRoomIsThere()
+        {
+            // A pixel's way through the camera and back.
+            var (center, focal, across, down) = (new Vector2(960f, 720f), new Vector2(1400f, 1400f), new Vector2(-1f, 0f), new Vector2(0f, 1f));
+            var pixel = new Vector2(1100f, 500f);
+            Assert.IsTrue(RoomFinder.TryToPixel(RoomFinder.FromCamera(pixel, 2.5f, center, focal, across, down), center, focal, across, down, out var back));
+            Assert.AreEqual(0f, Vector2.Distance(pixel, back), 0.01f);
+            Assert.IsFalse(RoomFinder.TryToPixel(Vector3.back, center, focal, across, down, out _));
+            // At an edge it's one of the two and not in between, and a surface's own wavering doesn't move it.
+            Assert.AreEqual(3f, RoomAhead.Middle(new[] { 3f, 1f, 3.01f, 1.01f, 3f, 99f, 99f }, 5), 0.02f);
+            Assert.AreEqual(2f, RoomAhead.Steady(2f, 2.05f));
+            Assert.AreEqual(2.2f, RoomAhead.Steady(2f, 2.2f));
+            Assert.AreEqual(2f, RoomAhead.Steady(0f, 2f));
+        }
+
+        [Test]
         public void JustFoundItIsPutRightWithinASecond()
         {
             var shape = Bedroom().Shape("bedroom");

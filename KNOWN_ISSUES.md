@@ -132,6 +132,47 @@ it's played (`Ease` in `CardboardXRConsoles.cpp`): less sharp when it waits for 
 That may make a game that needs all of it move slower. `[Games]` in the log says which it was. None of that has been on the phone. Its 3D is off, and so are motion controls. If the
 emulator stops with an error, the app has to be opened again before another 3DS game.
 
+### A hot phone halves the camera
+
+From iOS's "serious" heat on, AR gave 30 pictures a second instead of 60, each 80 ms old instead of 45 (log of 2027-01-01, hot after a minute and a half). The room then follows the head less
+closely, which looks like shifting. Nothing in the app can ask for more, so what it does is work less: hands are looked for 10 times a second while a game is played with a controller
+(`HandTracker.k_PlayingInterval`), a room that isn't found is looked for once a minute in the end, a 3DS game that only just keeps up gets lighter within half a minute, and the recorder copies
+its pictures away from the main thread.
+
+### YouTube beside a game
+
+Each picture for the window was drawn on a canvas first, 27 ms of the page's time, and the window got 12 to 22 a second. `eyes.txt` now gives the encoder the video's own pictures, in the video's
+size, and the decoder makes them the window's. It goes back to drawing them for captions, and for good if the phone won't. `[YouTube] The video itself for the window` in the log says it works.
+
+### Walking into a room that wasn't scanned
+
+It seems to fit the scan somewhere else every few seconds, and the windows went along seven times in half a minute. Each time takes twice as many comparisons that agree now (`RoomFix`).
+
+### Bramble up close
+
+Ten blended layers of fur, each lit and shadowed for every pixel, took 60 to 130 ms a picture when the cat was near (two logs of 2027-01-01): 26 pictures a second and black flashes. The light is
+worked out at the skin's points now, and there are eight layers at most. On a PC that's about half the time; what it is on the iPhone isn't known yet. `FurBudget` takes layers away within a
+tenth of a second when pictures come late. `[Bramble] Room for … layers of fur` in the log says how many it got, and `[Camera] … pictures came out dark` whether any flash is the camera's own.
+
+### Tables and chairs in a scan
+
+ARKit's shape of a room leaves out much of thin, dark or shiny tops and of seats. While scanning, `RoomLevels` also collects what faces up in LiDAR's own depth images, and adds what was seen
+at least four times and isn't in the scan. Tried with made-up depth images only. A scan of only a part of a room is no longer closed into a tiny one: if less than 70% of it fits in the model,
+it's made flat as it is, with its tables whole (`RoomModel.WithTops`). Rooms saved before have to be scanned again for the tables; the rest is built anew by itself.
+
+### Steam hasn't met a real PC yet
+
+Finding a PC, pairing and its list of apps (`Native/Steam/pc.m`) were written without a Mac, an iPhone or a PC with Sunshine to try them on: the library and that file compile, and everything they
+need is there to link, but they've never run. The first thing to look at is `[Steam]` in `session.log`. `Failed: Keys` with -34018 means the signing left the app without a Keychain; `NotAllowed` is iOS's
+Local Network switch. iOS gives the same answer, "not connected", for that switch and for no internet, so the two are told apart by whether the phone has an address at all.
+
+iOS normally stops an app from opening plain `http` and certificates nobody vouches for. Sunshine uses both, at an address only the user knows, so that's switched off for the app
+(`NSAllowsArbitraryLoads`), as Moonlight does. Sites in the app's web windows still have their certificates checked, and for the PC the app checks that it has the very key it was paired with.
+
+### The dot seen double
+
+Over a bare wall nothing said how far away the dot should be, and it stayed as far as the last window. It goes by LiDAR there now (`RoomAhead`).
+
 ### A sign the font doesn't have once froze the picture
 
 A video's title with a pair of scissors in it stopped the app for half a second as the palm menu opened with it (2026-12-31): TextMesh Pro looks for such a sign in every other font it

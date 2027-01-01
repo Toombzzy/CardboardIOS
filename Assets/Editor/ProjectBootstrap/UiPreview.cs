@@ -740,6 +740,30 @@ namespace ProjectBootstrap
                 Render(camera, Path.Combine(folder, "bramble.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
+            var steam = Demo("CardboardXR.Demos.Steam.SteamDemo, CardboardXR.Demos.Steam");
+            if (steam != null)
+            {
+                Call(steam, "BuildPanel");
+                made?.Invoke();
+                Set(steam, "m_IsReady", true);
+                CardboardXR.Demos.Steam.PcAddress.TryParse("100.101.102.103", out var address);
+                var panel = Show(steam, "m_Panel", 1.5f, 0f);
+                void As(string file, CardboardXR.Demos.Steam.SteamState state, CardboardXR.Demos.Steam.SteamProblem problem, string pin, string apps)
+                {
+                    Call(steam, "Show", state, problem, pin, "GAMING-PC", CardboardXR.Demos.Steam.PcApp.Parse(apps));
+                    Render(camera, Path.Combine(folder, file), 0f, 0f, scene);
+                }
+                As("steam-first.png", CardboardXR.Demos.Steam.SteamState.Off, CardboardXR.Demos.Steam.SteamProblem.None, "", "");
+                Set(steam, "m_Address", address);
+                As("steam-pin.png", CardboardXR.Demos.Steam.SteamState.Pairing, CardboardXR.Demos.Steam.SteamProblem.None, "1234", "");
+                ((TMP_Text)Get(steam, "m_Speed")).text = CardboardXR.Demos.Steam.SteamWords.Speed(62, 140);
+                As("steam-apps.png", CardboardXR.Demos.Steam.SteamState.Ready, CardboardXR.Demos.Steam.SteamProblem.None, "", "1\tDesktop\n2\tLow Res Desktop\n3\tSteam Big Picture");
+                ((TMP_Text)Get(steam, "m_Speed")).text = "";
+                As("steam-asleep.png", CardboardXR.Demos.Steam.SteamState.Failed, CardboardXR.Demos.Steam.SteamProblem.NoAnswer, "", "");
+                Call(steam, "Type");
+                Render(camera, Path.Combine(folder, "steam-address.png"), 0f, 0f, scene);
+                panel.gameObject.SetActive(false);
+            }
         }
 
         // Detected surfaces as a scan shows them: a floor and a table-height patch, mid-wave and after.

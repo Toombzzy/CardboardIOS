@@ -42,8 +42,32 @@ namespace CardboardXR.Stereo
         int m_Swings;
         float m_MostSwing;
 
+        readonly DarkPictures m_Dark = new();
+        // Only for so long before each line of the log: flashing goes on, and every picture has to be fetched for it.
+        const float k_DarkSeconds = 5f;
+
+        // By a few places in its gray half.
+        void CountDark()
+        {
+            if (m_Failed || Time.unscaledTime < m_NextLog - k_DarkSeconds || !m_Manager.TryAcquireLatestCpuImage(out var image))
+                return;
+            using (image)
+            {
+                if (image.planeCount < 1)
+                    return;
+                var gray = image.GetPlane(0);
+                var sum = 0;
+                const int across = 12, down = 9;
+                for (var y = 0; y < down; y++)
+                    for (var x = 0; x < across; x++)
+                        sum += gray.data[(2 * y + 1) * image.height / (2 * down) * gray.rowStride + (2 * x + 1) * image.width / (2 * across) * gray.pixelStride];
+                m_Dark.Add(sum / (255f * across * down));
+            }
+        }
+
         void OnFrame(ARCameraFrameEventArgs args)
         {
+            CountDark();
             if (!args.exposureOffset.HasValue)
                 return;
             var offset = (float)args.exposureOffset.Value;
@@ -161,7 +185,8 @@ namespace CardboardXR.Stereo
                 if (Time.unscaledTime < m_NextLog)
                     return;
                 m_NextLog = Time.unscaledTime + k_LogSeconds;
-                Debug.Log($"[Camera] An image takes {now * 1000.0:F1} ms at gain {gain:F0}, {under:F1} stops too dark, at most {Limit * 1000f:F1} ms; its brightness swung {m_Swings} times since the last line, by {m_MostSwing:F1} stops at most");
+                Debug.Log($"[Camera] An image takes {now * 1000.0:F1} ms at gain {gain:F0}, {under:F1} stops too dark, at most {Limit * 1000f:F1} ms; its brightness swung {m_Swings} times since the last line, by {m_MostSwing:F1} stops at most; {m_Dark.Count} of the last {m_Dark.All} pictures came out dark");
+                m_Dark.Restart();
                 m_Swings = 0;
                 m_MostSwing = 0f;
             }
