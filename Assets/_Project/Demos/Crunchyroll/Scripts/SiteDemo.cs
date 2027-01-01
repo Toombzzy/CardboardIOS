@@ -83,8 +83,7 @@ namespace CardboardXR.Demos.Crunchyroll
         float m_NoneSince = float.NegativeInfinity;
         const float k_LeaveSeconds = 0.6f;
         RawImage m_Image;
-        Texture2D m_Texture;
-        byte[] m_Pixels;
+        PagePicture m_Picture;
         protected TMP_Text m_Words;
 
         public override AppView View => m_ByTouch ? AppView.Alone : AppView.Window;
@@ -151,8 +150,7 @@ namespace CardboardXR.Demos.Crunchyroll
         void OnDestroy()
         {
             Application.onBeforeRender -= Place;
-            if (m_Texture != null)
-                Destroy(m_Texture);
+            m_Picture?.Dispose();
         }
 
         public override Loudness Loudness => Loudness.Switch;
@@ -199,22 +197,12 @@ namespace CardboardXR.Demos.Crunchyroll
         {
             if (m_Over || m_Core.Demos.IsAsleep(this) || !m_Page.gameObject.activeInHierarchy)
                 return;
-            m_Pixels ??= new byte[SitePage.k_PictureWidth * SitePage.k_PictureHeight * 4];
-            if (!Site.Picture(m_Pixels))
+            m_Picture ??= new PagePicture("Site", SitePage.k_PictureWidth, SitePage.k_PictureHeight);
+            if (!Site.Picture(m_Picture.Pixels, m_Picture.Size))
                 return;
-            if (m_Texture == null)
-            {
-                m_Texture = new Texture2D(SitePage.k_PictureWidth, SitePage.k_PictureHeight, TextureFormat.RGBA32, false)
-                {
-                    name = "Site",
-                    wrapMode = TextureWrapMode.Clamp,
-                };
-                m_Image.texture = m_Texture;
-                // Its top row comes first, where Unity's textures start at the bottom.
-                m_Image.uvRect = new Rect(0f, 1f, 1f, -1f);
-            }
-            m_Texture.LoadRawTextureData(m_Pixels);
-            m_Texture.Apply(false);
+            m_Picture.Show();
+            m_Image.texture = m_Picture.Texture;
+            m_Image.uvRect = PagePicture.k_UpsideDown;
             m_Image.color = Color.white;
             m_Words.enabled = false;
         }

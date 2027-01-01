@@ -211,6 +211,16 @@ namespace CardboardXR.Stereo
             return stream.ToArray();
         }
 
+        // As an OBJ file, which 3D and CAD programs open: in meters, with Y up, and mirrored back, as Unity's axes are left-handed and theirs aren't.
+        public void WriteObj(TextWriter into)
+        {
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (var p in Points)
+                into.Write(string.Format(culture, "v {0:F4} {1:F4} {2:F4}\n", -p.x, p.y, p.z));
+            for (var i = 0; i < Triangles.Length; i += 3)
+                into.Write(string.Format(culture, "f {0} {1} {2}\n", Triangles[i] + 1, Triangles[i + 2] + 1, Triangles[i + 1] + 1));
+        }
+
         // Null if it isn't this room's, or is damaged.
         public static RoomMesh FromBytes(byte[] bytes, string id)
         {

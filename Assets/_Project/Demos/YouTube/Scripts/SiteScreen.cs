@@ -18,8 +18,7 @@ namespace CardboardXR.Demos.YouTube
 
         Transform m_Eyes;
         RawImage m_Image;
-        Texture2D m_Texture;
-        byte[] m_Pixels;
+        PagePicture m_Picture;
         Vector2 m_PressedAt;
         readonly PinchPull m_Pull = new();
         float m_Unsent;
@@ -36,8 +35,7 @@ namespace CardboardXR.Demos.YouTube
 
         void OnDestroy()
         {
-            if (m_Texture != null)
-                Destroy(m_Texture);
+            m_Picture?.Dispose();
         }
 
         // The picture is only taken now and then while another app is in use.
@@ -53,23 +51,15 @@ namespace CardboardXR.Demos.YouTube
             if (IsAsleep || !IsInUse && Time.unscaledTime < m_NextPicture)
                 return;
             m_NextPicture = Time.unscaledTime + k_BackgroundSeconds;
-            m_Pixels ??= new byte[YouTubeNative.k_PictureWidth * YouTubeNative.k_PictureHeight * 4];
-            if (!YouTubeNative.SitePicture(m_Pixels))
+            m_Picture ??= new PagePicture("YouTube Site", YouTubeNative.k_PictureWidth, YouTubeNative.k_PictureHeight);
+            if (!YouTubeNative.SitePicture(m_Picture.Pixels, m_Picture.Size))
                 return;
-            if (m_Texture == null)
-            {
-                m_Texture = new Texture2D(YouTubeNative.k_PictureWidth, YouTubeNative.k_PictureHeight, TextureFormat.RGBA32, false)
-                {
-                    name = "YouTube Site",
-                    wrapMode = TextureWrapMode.Clamp,
-                };
-                m_Image.texture = m_Texture;
-                m_Image.color = Color.white;
-                // Its top row comes first, where Unity's textures start at the bottom.
-                m_Image.uvRect = new Rect(0f, 1f, 1f, -1f);
-            }
-            m_Texture.LoadRawTextureData(m_Pixels);
-            m_Texture.Apply(false);
+            m_Picture.Show();
+            if (m_Image.texture == m_Picture.Texture)
+                return;
+            m_Image.texture = m_Picture.Texture;
+            m_Image.color = Color.white;
+            m_Image.uvRect = PagePicture.k_UpsideDown;
         }
 
         void OnDisable()

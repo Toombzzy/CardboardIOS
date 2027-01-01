@@ -184,7 +184,7 @@ namespace CardboardXR.Stereo
         // Where the camera is from the eyes, which is as much the viewer's doing as the phone's. The defaults suit a phone
         // with its camera at the left end, in a Cardboard viewer.
         public static readonly VisionSetting SideView = Percent(VisionPage.Camera, "sideView", "Real viewpoint",
-            "Higher puts your hands exactly where they are, but blurs more beside near things", 0f, 100f, 10f, 0f);
+            "Higher puts your hands exactly where they are and as large, but bends the room more beside them", 0f, 100f, 10f, 0f);
         public static readonly VisionSetting CameraAside = Range(VisionPage.Camera, "cameraAside", "Camera to the left",
             "How far left of your nose the camera is. Change it if your hands look off to one side", -100f, 100f, 2f,
             () => 62f, v => Signed(v, "0", " mm"));

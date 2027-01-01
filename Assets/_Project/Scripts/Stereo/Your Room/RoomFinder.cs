@@ -35,6 +35,9 @@ namespace CardboardXR.Stereo
         const float k_HurryCheckSeconds = 0.15f;
         const float k_HurrySearchSeconds = 0.5f;
         float m_Hurried;
+        // While nobody waits a search has one core, and then rests for this many times as long as it took: without a room to find, as in a dark one, searches once kept
+        // three cores of a hot phone busy for a sixth of the time, and half of the frames that came late came in them.
+        const float k_RestTimes = 3f;
         const float k_LogSeconds = 15f;
         // One in this many of the depth image's pixels each way.
         const int k_Skip = 5;
@@ -62,6 +65,8 @@ namespace CardboardXR.Stereo
         string m_FixedRoom;
         RoomState m_LastState;
         bool m_Busy;
+        // Whether every scan is being compared with what's seen, for the log of slow frames.
+        public static bool IsSearching { get; private set; }
         int m_Searches;
         int m_Quick;
         float m_LinesUpUntil;
@@ -333,7 +338,7 @@ namespace CardboardXR.Stereo
 
         async void Search(List<Vector3> points)
         {
-            m_Busy = true;
+            m_Busy = IsSearching = true;
             var space = m_Space;
             var moves = m_Moves;
             var state = m_Room.State;
@@ -345,6 +350,7 @@ namespace CardboardXR.Stereo
                     ids.Add(room.id);
             }
             var began = Time.realtimeSinceStartup;
+            var cores = m_Room.Hurries ? 3 : 1;
             try
             {
                 await Awaitable.BackgroundThreadAsync();
@@ -353,7 +359,7 @@ namespace CardboardXR.Stereo
                 var shapes = ids.ConvertAll(ShapeOf);
                 shapes.RemoveAll(shape => shape == null);
                 var each = new List<RoomMatch.Result>[shapes.Count];
-                System.Threading.Tasks.Parallel.For(0, shapes.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 3 },
+                System.Threading.Tasks.Parallel.For(0, shapes.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = cores },
                     i => each[i] = RoomMatch.Search(shapes[i], points));
                 foreach (var found in each)
                     results.AddRange(found);
@@ -361,13 +367,16 @@ namespace CardboardXR.Stereo
                 await Awaitable.MainThreadAsync();
                 if (this == null)
                     return;
-                Debug.Log($"[Room] Compared {points.Count} points with {ids.Count} scans in {Time.realtimeSinceStartup - began:F1} s: {why}");
+                var took = Time.realtimeSinceStartup - began;
+                Debug.Log($"[Room] Compared {points.Count} points with {ids.Count} scans in {took:F1} s: {why}");
+                var rest = m_Room.Hurries ? 0f : took * k_RestTimes;
+                m_NextSearch = Mathf.Max(m_NextSearch, Time.unscaledTime + rest);
                 if (!sure || space != m_Room.Space || m_Room.State != state || m_Room.IsScanning || moves != m_Moves)
                     return;
                 if (!IsCertain(best.Share, state == RoomState.Recognized && was == best.Id && !m_Fusion.IsCovered, m_Uncertain))
                 {
                     m_Uncertain++;
-                    m_NextSearch = Time.unscaledTime + k_HurrySearchSeconds;
+                    m_NextSearch = Time.unscaledTime + Mathf.Max(k_HurrySearchSeconds, rest);
                     return;
                 }
                 m_Uncertain = 0;
@@ -386,7 +395,7 @@ namespace CardboardXR.Stereo
             }
             finally
             {
-                m_Busy = false;
+                m_Busy = IsSearching = false;
             }
         }
 

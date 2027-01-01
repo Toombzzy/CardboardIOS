@@ -45,8 +45,8 @@ namespace CardboardXR.Stereo
         const float k_HandStep = 0.4f;
         const float k_LikelyHandStep = 1f;
         // The grid's cells across and down: the sheet it's laid on is smooth (PictureSheet).
-        const int k_GridWidth = 128;
-        const int k_GridHeight = 96;
+        public const int k_GridWidth = PictureSheet.k_Width;
+        public const int k_GridHeight = PictureSheet.k_Height;
         // How far away the remembered room around the image is, with the eyes apart and together, in meters.
         const float k_RoomDistance = 3f;
         const float k_FarDistance = 50f;
@@ -507,11 +507,11 @@ namespace CardboardXR.Stereo
                 m_Rig.MonoEyes = m_On && !real && !ExpectsDepth;
         }
 
-        // Where the room is seen from, from the camera, with its depth measured: as far back as the eyes are, so everything is as large as it should be,
-        // but level with the camera, or only some of the way (share) to the eyes. What's wrong with the picture there grows with the way each eye is from the
-        // camera: with the camera at the phone's end one eye was three times as far off as the other, and what it saw beside near things, which the camera
-        // hadn't, was a wide blur. From here both are as near as they can be. Public, for testing.
-        public static Vector3 ViewFrom(Vector3 cameraToEyes, float share) => new(cameraToEyes.x * share, cameraToEyes.y * share, cameraToEyes.z);
+        // Where the room is seen from, from the camera, with its depth measured: from the camera itself, with an eye to either side of it, or some of the way
+        // (share) to the real eyes. What's wrong with the picture grows with the way each eye is from the camera: it's what the room has to bend by around near
+        // things. From as far back as the eyes are it bent above and below them too, and out from the middle. From here it only bends to the side, by what makes
+        // it 3D, and what's near is a little larger than it should be: a hand at 40 cm by a sixth. Public, for testing.
+        public static Vector3 ViewFrom(Vector3 cameraToEyes, float share) => cameraToEyes * share;
 
         // Where a point of the image goes, in the camera's x and y at unit distance, for an image with this
         // frustum that reaches 1 + spread times as far as the camera saw: the middle where it was seen, and

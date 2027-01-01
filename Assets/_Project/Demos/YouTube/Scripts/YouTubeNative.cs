@@ -97,7 +97,7 @@ namespace CardboardXR.Demos.YouTube
         // Whether it plays, how far it is, how long it is and how it's laid out.
         public static void Status(float[] into) => CardboardXR_YouTubeStatus(into);
         // 0 without a new one, 1 for one lying down, and 2 for an upright one, whose width and height are the other way around.
-        public static int VideoPicture(byte[] pixels) => CardboardXR_YouTubeVideoPicture(pixels, pixels.Length);
+        public static int VideoPicture(System.IntPtr pixels, int size) => CardboardXR_YouTubeVideoPicture(pixels, size);
         public static void Browse(string settings) => CardboardXR_YouTubeBrowse(settings);
         public static int State() => CardboardXR_YouTubeState();
         public static void Hand(float[] fingers, bool pinching) => CardboardXR_YouTubeHand(fingers, pinching ? 1 : 0);
@@ -125,7 +125,7 @@ namespace CardboardXR.Demos.YouTube
         public static void SitePress() => CardboardXR_YouTubeSitePress();
         // Once after a step with nothing that way.
         public static bool TakeSiteEdge() => CardboardXR_YouTubeTakeSiteEdge() != 0;
-        public static bool SitePicture(byte[] pixels) => CardboardXR_YouTubeSitePicture(pixels, pixels.Length) != 0;
+        public static bool SitePicture(System.IntPtr pixels, int size) => CardboardXR_YouTubeSitePicture(pixels, size) != 0;
         public static void VoiceStart() => CardboardXR_VoiceStart();
         public static void VoiceStop() => CardboardXR_VoiceStop();
         public static VoiceState Voice() => (VoiceState)CardboardXR_VoiceState();
@@ -139,7 +139,7 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeClose();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeSeek(float share);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeStatus([Out] float[] into);
-        [DllImport("__Internal")] static extern int CardboardXR_YouTubeVideoPicture([Out] byte[] pixels, int capacity);
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeVideoPicture(System.IntPtr pixels, int capacity);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeBrowse(string settings);
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeState();
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeHand(float[] fingers, int pinching);
@@ -163,7 +163,7 @@ namespace CardboardXR.Demos.YouTube
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeSiteStep(int right, int down);
         [DllImport("__Internal")] static extern void CardboardXR_YouTubeSitePress();
         [DllImport("__Internal")] static extern int CardboardXR_YouTubeTakeSiteEdge();
-        [DllImport("__Internal")] static extern int CardboardXR_YouTubeSitePicture([Out] byte[] pixels, int capacity);
+        [DllImport("__Internal")] static extern int CardboardXR_YouTubeSitePicture(System.IntPtr pixels, int capacity);
         [DllImport("__Internal")] static extern void CardboardXR_VoiceStart();
         [DllImport("__Internal")] static extern void CardboardXR_VoiceStop();
         [DllImport("__Internal")] static extern int CardboardXR_VoiceState();
@@ -178,7 +178,7 @@ namespace CardboardXR.Demos.YouTube
         public static void Close() { }
         public static void Seek(float share) { }
         public static void Status(float[] into) { }
-        public static int VideoPicture(byte[] pixels) => 0;
+        public static int VideoPicture(System.IntPtr pixels, int size) => 0;
         public static void Browse(string settings) { }
         public static int State() => 0;
         public static void Hand(float[] fingers, bool pinching) { }
@@ -202,7 +202,7 @@ namespace CardboardXR.Demos.YouTube
         public static void SiteStep(int right, int down) { }
         public static void SitePress() { }
         public static bool TakeSiteEdge() => false;
-        public static bool SitePicture(byte[] pixels) => false;
+        public static bool SitePicture(System.IntPtr pixels, int size) => false;
         public static void VoiceStart() { }
         public static void VoiceStop() { }
         public static VoiceState Voice() => VoiceState.Off;

@@ -471,7 +471,7 @@ namespace ProjectBootstrap
             var screen = new GameObject("Screen", typeof(MeshFilter), typeof(MeshRenderer));
             SceneManager.MoveGameObjectToScene(screen, scene);
             screen.transform.rotation = tilt;
-            screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(128, 96);
+            screen.GetComponent<MeshFilter>().sharedMesh = CardboardXR.Stereo.PassthroughController.CreateGrid(CardboardXR.Stereo.PassthroughController.k_GridWidth, CardboardXR.Stereo.PassthroughController.k_GridHeight);
             screen.GetComponent<MeshRenderer>().sharedMaterial = material;
             var from = camera.transform.position;
             camera.transform.position = new Vector3(0.05f, 0.03f, -0.07f);

@@ -33,6 +33,16 @@ float2 RealPlace(float3 at)
     return 0.5 * fromMiddle + 0.5;
 }
 
+// One over the nearest there is (PassthroughFill's 0.3 m), and how many steps to look for the sheet in: a finger at arm's length is several wide.
+#define REAL_NEAREST 3.4
+#define REAL_STEPS 14
+
+// One over how far out the picture is drawn where a line of sight is at this, in one over the depth.
+float SheetAt(float3 eye, float3 way, float nearness)
+{
+    return SAMPLE_TEXTURE2D_LOD(_RealThingsSheet, sampler_LinearClamp, RealPlace(eye + way * (1.0 / nearness - eye.z)), 0).r;
+}
+
 // How much of a part of the picture is something real nearer than this, in meters from the camera, from 0 to 1. The sensor's outlines are coarse, up to a finger's
 // width off and mixed over the edge, and the picture's aren't: so of the depths measured around, those count the most whose part of the picture has the
 // same color as this one. That puts the outline where the picture has it, and it doesn't crawl with the sensor's noise.
@@ -71,15 +81,30 @@ float RealCover(float3 positionWS)
     if (_RealThings > 1.5)
     {
         // The picture is drawn at the depth of its sheet (Passthrough.shader), from the eye rather than the camera: which part of it is in this very pixel.
-        // Found by going to where the sheet is along the line of sight, a few times over. So what covers ends exactly where the picture of it does.
+        // Found by going along the line of sight, from as near as anything is to the virtual thing, until the sheet is met: beside near things it's folded, and only the first
+        // part met is seen. So what covers ends exactly where the picture of it does. In one over the depth the steps are even ones across the picture.
         float3 eye = mul(_RealThingsFrom, float4(GetCameraPositionWS(), 1.0)).xyz;
         float3 way = (thing - eye) / max(thing.z - eye.z, 0.01);
-        [unroll]
-        for (int i = 0; i < 4; i++)
+        float there = 1.0 / max(thing.z, 0.01), before = max(REAL_NEAREST, there), now = before;
+        float each = (before - there) / REAL_STEPS;
+        bool met = false;
+        [loop]
+        for (int i = 0; i < REAL_STEPS && !met; i++)
         {
-            float out_ = 1.0 / max(SAMPLE_TEXTURE2D_LOD(_RealThingsSheet, sampler_LinearClamp, uv, 0).r, 0.02);
-            uv = RealPlace(eye + way * (out_ - eye.z));
+            before = now;
+            now -= each;
+            met = SheetAt(eye, way, now) >= now;
         }
+        // Between the last two, closer and closer. Nothing in front of it: what's right at the thing decides, as a table does that it stands on.
+        [loop]
+        for (int j = 0; j < 4 && met; j++)
+        {
+            float middle = 0.5 * (before + now);
+            bool isPast = SheetAt(eye, way, middle) >= middle;
+            before = isPast ? before : middle;
+            now = isPast ? middle : now;
+        }
+        uv = RealPlace(eye + way * (1.0 / now - eye.z));
     }
     if (any(uv < 0.0) || any(uv > 1.0))
         return 1.0;

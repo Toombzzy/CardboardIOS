@@ -172,6 +172,37 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AShrunkImageIsTheSameAsTakingEverySampleOfItByItself()
+        {
+            const int width = 64, height = 48, size = 20;
+            var random = new System.Random(8);
+            var pixels = new byte[width * height * 4];
+            random.NextBytes(pixels);
+            using var image = new NativeArray<byte>(pixels, Allocator.TempJob);
+            var output = new float[size * size * 3];
+            float At(int x, int y, int c) => x < 0 || y < 0 || x >= width || y >= height ? 0f : pixels[(y * width + x) * 4 + c] / 255f;
+            // The whole image, a part of it with a side that goes past its edge, and one that's larger than it is.
+            foreach (var letterbox in new[] { Letterbox.Fit(width, height, size), Letterbox.Part(new Vector2(30.3f, 11.7f), 41f, size), Letterbox.Part(new Vector2(5f, 6.5f), 13f, size) })
+            {
+                Assert.AreEqual(1f, ImageSampler.SampleLetterbox(image, width, height, letterbox, output), 1e-4f);
+                var step = 1f / letterbox.scale;
+                var average = Mathf.Clamp(Mathf.CeilToInt(step - 0.01f), 1, 3);
+                for (var i = 0; i < output.Length; i++)
+                {
+                    int c = i % 3, x = i / 3 % size, y = i / 3 / size;
+                    var sum = 0f;
+                    for (var s = 0; s < average * average; s++)
+                    {
+                        var at = (new Vector2(x + (s % average + 0.5f) / average, y + (s / average + 0.5f) / average) - letterbox.offset) * step - Vector2.one / 2f;
+                        int x0 = Mathf.FloorToInt(at.x), y0 = Mathf.FloorToInt(at.y);
+                        sum += Mathf.Lerp(Mathf.Lerp(At(x0, y0, c), At(x0 + 1, y0, c), at.x - x0), Mathf.Lerp(At(x0, y0 + 1, c), At(x0 + 1, y0 + 1, c), at.x - x0), at.y - y0);
+                    }
+                    Assert.AreEqual(sum / average / average, output[i], 1e-3f, $"{x}, {y}");
+                }
+            }
+        }
+
+        [Test]
         public void LetterboxSampling_PadsAboveAndBelow()
         {
             var pixels = new byte[4 * 2 * 4];

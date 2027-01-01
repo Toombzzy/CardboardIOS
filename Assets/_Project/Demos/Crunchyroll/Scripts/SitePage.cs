@@ -31,7 +31,7 @@ namespace CardboardXR.Demos.Crunchyroll
         [DllImport("__Internal")] static extern int CardboardXR_WebSiteCanBend();
         [DllImport("__Internal")] static extern void CardboardXR_WebSiteBend(int site, float[] points, int[] rows, float dotX, float dotY);
         [DllImport("__Internal")] static extern void CardboardXR_WebSiteOver(int site, int on);
-        [DllImport("__Internal")] static extern int CardboardXR_WebSitePicture(int site, [Out] byte[] into, int capacity);
+        [DllImport("__Internal")] static extern int CardboardXR_WebSitePicture(int site, System.IntPtr into, int capacity);
         [DllImport("__Internal")] static extern void CardboardXR_WebSiteDo(int site, string what, float a, float b);
         [DllImport("__Internal")] static extern void CardboardXR_WebSiteOpen(int site, string address);
         [DllImport("__Internal")] static extern void CardboardXR_WebSiteBack(int site);
@@ -51,7 +51,7 @@ namespace CardboardXR.Demos.Crunchyroll
         static int CardboardXR_WebSiteCanBend() => 0;
         static void CardboardXR_WebSiteBend(int site, float[] points, int[] rows, float dotX, float dotY) { }
         static void CardboardXR_WebSiteOver(int site, int on) { }
-        static int CardboardXR_WebSitePicture(int site, byte[] into, int capacity) => 0;
+        static int CardboardXR_WebSitePicture(int site, System.IntPtr into, int capacity) => 0;
         static void CardboardXR_WebSiteDo(int site, string what, float a, float b) { }
         static void CardboardXR_WebSiteOpen(int site, string address) { }
         static void CardboardXR_WebSiteBack(int site) { }
@@ -76,7 +76,7 @@ namespace CardboardXR.Demos.Crunchyroll
         public void Bend(SheetMesh mesh, Vector2 dot) => CardboardXR_WebSiteBend(m_Site, mesh.Points, mesh.Rows, dot.x, dot.y);
         // Whether the page itself lies over Unity's picture, for an episode. Otherwise it's out of sight, and gives pictures of itself.
         public void Over(bool on) => CardboardXR_WebSiteOver(m_Site, on ? 1 : 0);
-        public bool Picture(byte[] into) => CardboardXR_WebSitePicture(m_Site, into, into.Length) != 0;
+        public bool Picture(System.IntPtr into, int size) => CardboardXR_WebSitePicture(m_Site, into, size) != 0;
         public void Press(Vector2 at) => CardboardXR_WebSiteDo(m_Site, "press", at.x, at.y);
         public void Scroll(float share) => CardboardXR_WebSiteDo(m_Site, "scroll", share, 0f);
         public void Play() => CardboardXR_WebSiteDo(m_Site, "play", 0f, 0f);

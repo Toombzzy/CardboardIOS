@@ -26,7 +26,8 @@ depth there comes from the last shape that fit.
 There's one camera. On an iPhone with LiDAR its image is drawn at the depth measured for each part
 of it, so each eye sees it from its own place. It's one unbroken sheet (`PictureSheet`), so every part of the image is
 drawn exactly once: nothing shows twice, and what only one eye would see, just past the edge of something near, is
-the background beside it stretched a little. Looking past a hand at something far, the hand itself is doubled, as in life.
+the background beside it stretched, in a strip a few pixels of the sensor wide. The eyes look from where the camera is, so what's
+very near is a little larger than it is: a hand at 40 cm by a sixth (*Real viewpoint* in the settings gives its real size, and bends more). Looking past a hand at something far, the hand itself is doubled, as in life.
 
 Without LiDAR the image is the same in both eyes, drawn at one distance. It gives no sense of
 depth, and how far the hand is from a virtual object can't be judged by eye. A cube turns cyan

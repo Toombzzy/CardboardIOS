@@ -12,6 +12,7 @@ namespace CardboardXR.Stereo
         const float k_Cell = 0.1f;
         // How far from a surface it's still known, in cells.
         const int k_Reach = 3;
+        const float k_Unknown = k_Cell * (k_Reach + 0.5f);
         // A scan through a window or a door can have stray points far off, which would only make this big.
         const float k_MostAcross = 14f;
 
@@ -19,9 +20,9 @@ namespace CardboardXR.Stereo
         readonly Vector3[] m_Normals;
         readonly Vector3 m_Corner;
         readonly int m_X, m_Y, m_Z;
-        // The nearest point to each cell, or -1, and how far it is.
+        // The nearest point to each cell, or -1, and how near it is: 1 on it, and 0 from k_Cell * (k_Reach + 0.5) away.
         readonly int[] m_Nearest;
-        readonly float[] m_Far;
+        readonly float[] m_Near;
 
         public string Id { get; }
         public float Floor { get; }
@@ -52,14 +53,17 @@ namespace CardboardXR.Stereo
             m_Y = Mathf.CeilToInt(size.y / k_Cell) + 2 * k_Reach + 1;
             m_Z = Mathf.CeilToInt(size.z / k_Cell) + 2 * k_Reach + 1;
             m_Nearest = new int[m_X * m_Y * m_Z];
-            m_Far = new float[m_Nearest.Length];
+            var far = new float[m_Nearest.Length];
             Array.Fill(m_Nearest, -1);
-            Array.Fill(m_Far, k_Cell * (k_Reach + 0.5f));
+            Array.Fill(far, k_Unknown);
             for (var i = 0; i < m_Points.Length; i++)
-                Spread(i);
+                Spread(i, far);
+            for (var i = 0; i < far.Length; i++)
+                far[i] = Mathf.Max(0f, 1f - far[i] / k_Unknown);
+            m_Near = far;
         }
 
-        void Spread(int point)
+        void Spread(int point, float[] fars)
         {
             var at = (m_Points[point] - m_Corner) / k_Cell;
             int cx = Mathf.FloorToInt(at.x), cy = Mathf.FloorToInt(at.y), cz = Mathf.FloorToInt(at.z);
@@ -72,9 +76,9 @@ namespace CardboardXR.Stereo
                         float dx = x + 0.5f - at.x, dy = y + 0.5f - at.y, dz = z + 0.5f - at.z;
                         var far = k_Cell * Mathf.Sqrt(dx * dx + dy * dy + dz * dz);
                         var cell = (z * m_Y + y) * m_X + x;
-                        if (far >= m_Far[cell])
+                        if (far >= fars[cell])
                             continue;
-                        m_Far[cell] = far;
+                        fars[cell] = far;
                         m_Nearest[cell] = point;
                     }
                 }
@@ -87,11 +91,28 @@ namespace CardboardXR.Stereo
             return p.x < m_Corner.x || p.y < m_Corner.y || p.z < m_Corner.z || x >= m_X || y >= m_Y || z >= m_Z ? -1 : (z * m_Y + y) * m_X + x;
         }
 
-        // About how far the surfaces are from here, to within a cell; at most a little over k_Reach cells.
-        public float FarFrom(Vector3 p)
+        // A way in the room, in cells.
+        public Vector3 ToCells(Vector3 way) => way / k_Cell;
+
+        // How near all of these are to the surfaces, to within a cell, with their middle at a place in the room: 1 for each that's on one. They're in cells
+        // (ToCells). 0 once it can't be more than toBeat.
+        public float Score(Vector3[] points, Vector3 at, float toBeat)
         {
-            var cell = CellAt(p);
-            return cell < 0 ? k_Cell * (k_Reach + 0.5f) : m_Far[cell];
+            var score = 0f;
+            var most = (float)points.Length;
+            var middle = (at - m_Corner) / k_Cell;
+            foreach (var p in points)
+            {
+                float x = p.x + middle.x, y = p.y + middle.y, z = p.z + middle.z;
+                var near = 0f;
+                if (x >= 0f && y >= 0f && z >= 0f && x < m_X && y < m_Y && z < m_Z)
+                    near = m_Near[((int)z * m_Y + (int)y) * m_X + (int)x];
+                score += near;
+                most -= 1f - near;
+                if (most <= toBeat)
+                    return 0f;
+            }
+            return score;
         }
 
         public bool TryNearest(Vector3 p, out Vector3 point, out Vector3 normal)

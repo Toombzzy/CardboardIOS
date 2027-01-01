@@ -45,7 +45,7 @@ namespace CardboardXR.Stereo
             if (deltaTime * 1000f > m_HitchMilliseconds && m_PendingHitch == null)
             {
                 m_PendingHitch = $"{deltaTime * 1000f:F1} ms at {DateTime.Now:HH:mm:ss.fff}, frame {Time.frameCount}, " +
-                                 $"GCs {collections}, heap {GC.GetTotalMemory(false) / 1e6:F1} MB";
+                                 $"GCs {collections}, heap {GC.GetTotalMemory(false) / 1e6:F1} MB{(RoomFinder.IsSearching ? ", while looking for the room" : "")}";
                 m_PendingFrames = k_TimingDelayFrames;
             }
             else if (m_PendingHitch != null && --m_PendingFrames <= 0)

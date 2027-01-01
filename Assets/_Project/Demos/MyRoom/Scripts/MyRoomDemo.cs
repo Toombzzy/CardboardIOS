@@ -31,6 +31,7 @@ namespace CardboardXR.Demos.MyRoom
         M3Button m_More;
         M3Button m_LineUp;
         M3Button m_Compare;
+        M3Button m_Save;
         readonly Row[] m_Rows = new Row[k_Rows];
         int m_Page;
         // Whether Compare went into the room itself, and so leaves it again.
@@ -88,7 +89,9 @@ namespace CardboardXR.Demos.MyRoom
             var room = m_Core.Room;
             var view = m_Core.RoomMesh;
             // The numbers a few times a second, as words made every frame are garbage.
-            if (!view.Compare || !view.IsLinedUp || Time.frameCount % 15 == 0)
+            if (Time.unscaledTime < m_ToldUntil)
+                Set(m_Status, m_Told);
+            else if (!view.Compare || !view.IsLinedUp || Time.frameCount % 15 == 0)
                 Set(m_Status, view.Compare && view.IsLinedUp
                 ? CompareStatus(view.IsTidy, view.IsChanging, room.LastCheck.share, room.LastCheck.off, Time.unscaledTime - room.LastCheck.at)
                 : Status(room.IsSupported, room.HasRoom, view.Viewed != null || room.MeshId != null, room.State, view.IsReady, view.IsLinedUp));
@@ -97,6 +100,7 @@ namespace CardboardXR.Demos.MyRoom
             var linedUp = m_Core.RoomMesh.IsLinedUp;
             m_LineUp.Interactable = room.MeshId != null && room.State != RoomState.Looking;
             m_Compare.Interactable = linedUp;
+            m_Save.Interactable = !m_IsSaving && (view.Viewed != null || room.MeshId != null);
             var next = CompareLabel(view.Compare, view.Tidy == true);
             if (m_Compare.Text != next)
                 m_Compare.Text = next;
@@ -167,6 +171,34 @@ namespace CardboardXR.Demos.MyRoom
             m_Core.RoomMesh.Viewed = row.Id == m_Core.Room.Id ? null : row.Id;
             Debug.Log("[MyRoom] Showing another scan");
         }
+
+        // For a CAD program, by way of the Files app.
+        async void SaveFile()
+        {
+            var id = m_Core.RoomMesh.Viewed ?? m_Core.Room.Id;
+            RoomStore.Info shown = null;
+            foreach (var room in m_Core.Room.Rooms)
+                if (room.id == id)
+                    shown = room;
+            if (m_IsSaving || shown == null)
+                return;
+            m_IsSaving = true;
+            Tell("Saving a 3D file of this room…");
+            var file = await m_Core.Room.SaveObj(shown.id, shown.name);
+            m_IsSaving = false;
+            Tell(file != null ? $"Saved as {file}. It's in the Files app: On My iPhone, Extruded Reality, Rooms." : "This room couldn't be saved as a 3D file.");
+        }
+
+        void Tell(string words)
+        {
+            m_Told = words;
+            m_ToldUntil = Time.unscaledTime + k_ToldSeconds;
+        }
+
+        const float k_ToldSeconds = 8f;
+        string m_Told;
+        float m_ToldUntil;
+        bool m_IsSaving;
 
         void Delete(Row row)
         {
@@ -266,6 +298,7 @@ namespace CardboardXR.Demos.MyRoom
             m_LineUp = M3.Button("Line up", m_Panel, "Line up", M3Button.Variant.Tonal, new Vector2(left - 80f, -4f), m_Core.Room.LookAgain, "my_location", 152f);
             m_Compare = M3.Button("Compare", m_Panel, "Tidy copy", M3Button.Variant.Tonal, new Vector2(left + 80f, -4f), NextCompare, "visibility", 152f);
             m_Scan = M3.Button("Scan", m_Panel, "Scan my room", M3Button.Variant.Tonal, new Vector2(left, -72f), OpenScan, "radar", 312f);
+            m_Save = M3.Button("Save 3D file", m_Panel, "Save a 3D file", M3Button.Variant.Tonal, new Vector2(165f, -72f), SaveFile, "view_in_ar", 354f);
             m_More = M3.Button("More", m_Panel, "More", M3Button.Variant.Tonal, new Vector2(165f, -140f), () => m_Page++, "chevron_right", 354f);
             m_Walk = M3.Button("Walk in", m_Panel, "Walk in", M3Button.Variant.Filled, new Vector2(left, -140f), () => Walk(!m_IsInside), "home", 312f);
         }

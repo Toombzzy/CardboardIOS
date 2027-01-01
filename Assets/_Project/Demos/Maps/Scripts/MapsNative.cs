@@ -19,7 +19,7 @@ namespace CardboardXR.Demos.Maps
         [DllImport("__Internal")] static extern void CardboardXR_MapsShutdown();
         [DllImport("__Internal")] static extern void CardboardXR_MapsSleep(int on);
         [DllImport("__Internal")] static extern void CardboardXR_MapsAskPicture();
-        [DllImport("__Internal")] static extern int CardboardXR_MapsTakePicture([Out] byte[] pixels, int capacity);
+        [DllImport("__Internal")] static extern int CardboardXR_MapsTakePicture(System.IntPtr pixels, int capacity);
         [DllImport("__Internal")] static extern void CardboardXR_MapsPlace(float[] maps, int eyes, float[] shape, int corners, float dotX, float dotY);
         [DllImport("__Internal")] static extern void CardboardXR_MapsResize(float width, float height, int fills);
         [DllImport("__Internal")] static extern void CardboardXR_MapsDo(string what, float a, float b, float c);
@@ -36,7 +36,7 @@ namespace CardboardXR.Demos.Maps
         static void CardboardXR_MapsShutdown() { }
         static void CardboardXR_MapsSleep(int on) { }
         static void CardboardXR_MapsAskPicture() { }
-        static int CardboardXR_MapsTakePicture(byte[] pixels, int capacity) => 0;
+        static int CardboardXR_MapsTakePicture(System.IntPtr pixels, int capacity) => 0;
         static void CardboardXR_MapsPlace(float[] maps, int eyes, float[] shape, int corners, float dotX, float dotY) { }
         static void CardboardXR_MapsResize(float width, float height, int fills) { }
         static void CardboardXR_MapsDo(string what, float a, float b, float c) { }
@@ -57,7 +57,7 @@ namespace CardboardXR.Demos.Maps
         public const int k_PictureWidth = 640;
         public const int k_PictureHeight = 360;
         public static void AskPicture() => CardboardXR_MapsAskPicture();
-        public static bool TakePicture(byte[] pixels) => CardboardXR_MapsTakePicture(pixels, pixels.Length) != 0;
+        public static bool TakePicture(System.IntPtr pixels, int size) => CardboardXR_MapsTakePicture(pixels, size) != 0;
         // Nine numbers for each eye (SheetPlace), the shape that shows and the dot, on the page; no eyes hides it.
         public static void Place(float[] maps, int eyes, float[] shape, int corners, Vector2 dot) =>
             CardboardXR_MapsPlace(maps, eyes, shape, corners, dot.x, dot.y);

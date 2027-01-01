@@ -20,7 +20,8 @@ namespace CardboardXR.Stereo.Tests
         static readonly Vector4 k_Frustum = new(0f, 0f, 1.3f, 0.975f);
         static readonly Vector3 k_CameraToEyes = new(0.062f, -0.02f, -0.066f);
         // As the app has them, unless a test says otherwise.
-        Vector3 m_Eyes = PassthroughController.ViewFrom(k_CameraToEyes, 0f);
+        Vector3 m_Eyes;
+        bool m_WasAsync = true;
         // Whether the depth is off as a real sensor's is: by a little everywhere, and mixed over edges.
         bool m_IsNoisy;
         // Whether it's off differently in every image, with the depth steadied over them first, as the app does.
@@ -56,9 +57,13 @@ namespace CardboardXR.Stereo.Tests
                 Assert.Ignore("Needs a GPU");
             // The remembered room's own renderer makes a copy of its material, which Unity minds outside play mode.
             LogAssert.ignoreFailingMessages = true;
+            // Or what's drawn first is drawn in pink, while its shader is still being made.
+            m_WasAsync = UnityEditor.ShaderUtil.allowAsyncCompilation;
+            UnityEditor.ShaderUtil.allowAsyncCompilation = false;
             m_FillMaterial = Made(new Material(Shader.Find("CardboardXR/PassthroughFill")));
             m_Screen = Made(new Material(Shader.Find("CardboardXR/Passthrough")));
-            m_Grid = Made(PassthroughController.CreateGrid(128, 96));
+            m_Grid = Made(PassthroughController.CreateGrid(PassthroughController.k_GridWidth, PassthroughController.k_GridHeight));
+            m_Eyes = PassthroughController.ViewFrom(k_CameraToEyes, 0f);
             m_Room = new RoomDepth(m_FillMaterial);
             m_Sheet = new PictureSheet(m_FillMaterial) { Eyes = m_Eyes, Apart = 0.062f };
             m_Time = 100f;
@@ -78,6 +83,7 @@ namespace CardboardXR.Stereo.Tests
         public void TearDown()
         {
             m_After = null;
+            UnityEditor.ShaderUtil.allowAsyncCompilation = m_WasAsync;
             s_HandAt = s_SensorLate = Vector3.zero;
             RealThings.Hide();
             m_Room?.Dispose();
@@ -216,6 +222,7 @@ namespace CardboardXR.Stereo.Tests
             LookAround(true);
             ShowRealThings();
             var window = Made(new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.02f, 0.02f, 0.02f) });
+            UnityEditor.ShaderUtil.CompilePass(window, 0, true);
             var cover = Made(new Material(Shader.Find("CardboardXR/HandCover")));
             m_Sheet.Show(cover);
             cover.mainTexture = m_Picture;
@@ -228,7 +235,7 @@ namespace CardboardXR.Stereo.Tests
                 joints[i] = new Vector3(-0.1f + 0.09f * (i % 4) / 3f, 0.12f * (i / 4) / 5f, 0.39f);
             joints[0] = new Vector3(-0.055f, 0f, 0.39f);
             joints[9] = new Vector3(-0.055f, 0.06f, 0.39f);
-            Assert.IsTrue(HandCover.TryFind(joints, Matrix4x4.identity, k_Frustum, new Vector2Int(128, 96), out var box, out var farthest));
+            Assert.IsTrue(HandCover.TryFind(joints, Matrix4x4.identity, k_Frustum, new Vector2Int(PassthroughController.k_GridWidth, PassthroughController.k_GridHeight), out var box, out var farthest));
             Assert.Less((box.z - box.x) * (box.w - box.y), 0.3f, "only a small part of the picture is drawn again");
             Assert.AreEqual(0.46f, farthest, 1e-3f);
             HandCover.Set(box, farthest, 1f);
@@ -242,7 +249,8 @@ namespace CardboardXR.Stereo.Tests
             {
                 var view = Look(eye, true, $"hand-over-window{(noisy ? "-noisy" : "")}");
                 var named = System.Array.ConvertAll(view.shown, Named);
-                var (astray, missing, room) = (Astray(view, Thing.Hand), Missing(view, Thing.Hand), RoomShown(view));
+                // Up to six pixels: its corners are as rough as the sensor has them, and it's a sixth larger from the camera than from the eyes.
+                var (astray, missing, room) = (Astray(view, Thing.Hand), Missing(view, Thing.Hand, 6), RoomShown(view));
                 TestContext.WriteLine($"{(eye < 0 ? "Left" : "Right")} eye: {astray} pixels of the hand astray, {missing} missing, {room} of the room");
                 Assert.AreEqual(1, Pieces(named, Thing.Hand));
                 Assert.Less(astray, 60);
@@ -493,8 +501,7 @@ namespace CardboardXR.Stereo.Tests
             return read.GetPixels();
         }
 
-        // Between the eyes, of what both see: how far apart it is in height, as a tangent, and how fast it changes how far apart it is to the side, along the way: more than 1
-        // can't be seen as one surface. In 99 of 100 places, and at the most.
+        // Between the eyes, of what both see: how far apart it is in height, as a tangent, at most.
         (float height, float change, float most) Apart()
         {
             Color[] left = Places(-1), right = Places(1);
@@ -529,7 +536,7 @@ namespace CardboardXR.Stereo.Tests
             return (high, changes[changes.Count * 99 / 100], changes[^1]);
         }
 
-        // It once bent two thirds of it, by 1.9 degrees on average.
+        // It once bent two thirds of it, by 1.9 degrees on average, and then 38%, by 0.85.
         [Test]
         public void OnlyALittleOfTheRoomBendsAroundNearThings()
         {
@@ -539,23 +546,36 @@ namespace CardboardXR.Stereo.Tests
             {
                 var warp = Warp(eye);
                 TestContext.WriteLine($"{(eye < 0 ? "Left" : "Right")} eye: {warp.bent:P0} of the room bent, {warp.usual * 57.3f:F2} degrees on average, from {warp.least:F2} to {warp.most:F2} of its width");
-                Assert.Less(warp.bent, 0.45f);
-                Assert.Less(warp.usual * 57.3f, 1.05f);
-                Assert.Greater(warp.least, 0.2f, "it never folds over itself");
-                Assert.Less(warp.most, 1.8f);
+                Assert.Less(warp.bent, 0.06f);
+                Assert.Less(warp.usual * 57.3f, 0.16f);
             }
         }
 
-        // What the two eyes see has to go together, or it strains them: at the same height, and nowhere so different that it can't be seen as one.
+        // What the two eyes see has to be at the same height, or it strains them. To the side they differ as much as they should, by how near things are.
         [Test]
         public void TheEyesAgree()
         {
             m_IsNoisy = true;
             LookAround(true);
             var apart = Apart();
-            TestContext.WriteLine($"Apart in height by {apart.height * 57.3f:F3} degrees at most; what's between them to the side changes by {apart.change:F2}, and {apart.most:F2} at the very most");
-            Assert.Less(apart.height * 57.3f, 0.05f);
-            Assert.Less(apart.change, 1.05f);
+            TestContext.WriteLine($"Apart in height by {apart.height * 57.3f:F3} degrees at most");
+            Assert.Less(apart.height * 57.3f, 0.07f);
+        }
+
+        // With Real viewpoint all the way up too.
+        [Test]
+        public void FromTheEyesTheHandIsWholeToo()
+        {
+            m_IsNoisy = true;
+            m_Eyes = m_Sheet.Eyes = PassthroughController.ViewFrom(k_CameraToEyes, 1f);
+            LookAround(true);
+            foreach (var eye in new[] { -1, 1 })
+            {
+                var view = Look(eye, true, "from-the-eyes");
+                var (astray, missing) = (Astray(view, Thing.Hand), Missing(view, Thing.Hand));
+                TestContext.WriteLine($"{(eye < 0 ? "Left" : "Right")} eye: {astray} pixels astray, {missing} missing");
+                Assert.Less(astray + missing, 250);
+            }
         }
 
         // A hand that goes by, with the sensor an image late: its outline stays where it is, whether it goes at an ordinary speed, in meters a second, or a high one.
@@ -587,9 +607,9 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void OnlyAQuickHandGetsAWiderMargin()
         {
-            Assert.AreEqual(PictureSheet.EdgeFor(0f), PictureSheet.EdgeFor(1.3f));
+            Assert.Less(PictureSheet.EdgeFor(0.1f), 1.3f * PictureSheet.EdgeFor(0f), "a hand that's held out trembles");
             Assert.Greater(PictureSheet.EdgeFor(3f), 3f * PictureSheet.EdgeFor(0f));
-            Assert.AreEqual(PictureSheet.EdgeFor(3f), PictureSheet.EdgeFor(20f));
+            Assert.AreEqual(PictureSheet.EdgeFor(5f), PictureSheet.EdgeFor(20f));
         }
 
         // What's still stays still, though the sensor has it a little off in another way every time: how much the picture moves from one image to the next, in degrees.

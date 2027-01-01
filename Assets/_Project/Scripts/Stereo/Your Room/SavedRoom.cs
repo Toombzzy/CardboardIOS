@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using CardboardXR.UI;
 using TMPro;
 using Unity.Collections;
@@ -65,6 +66,42 @@ namespace CardboardXR.Stereo
         public byte[] ReadMesh(string id) => Store.ReadMesh(id);
         public byte[] ReadTidy(string id) => Store.ReadTidy(id);
         public void SaveTidy(string id, byte[] mesh) => Store.SaveTidy(id, mesh);
+
+        // Writes a scan as it was measured to the app's folder in the iPhone's Files app, as a 3D file. Gives the file's name, or null. It never leaves the phone by itself.
+        public async Awaitable<string> SaveObj(string id, string name)
+        {
+            var folder = Path.Combine(Application.persistentDataPath, "Rooms");
+            var file = ObjName(name);
+            try
+            {
+                var store = Store;
+                await Awaitable.BackgroundThreadAsync();
+                var shape = RoomMesh.FromBytes(store.ReadMesh(id), id);
+                if (shape != null)
+                {
+                    Directory.CreateDirectory(folder);
+                    using var into = new StreamWriter(Path.Combine(folder, file));
+                    shape.WriteObj(into);
+                }
+                await Awaitable.MainThreadAsync();
+                Debug.Log(shape != null ? $"[Room] Saved {shape.Triangles.Length / 3} triangles as a 3D file" : "[Room] No shape to save as a 3D file");
+                return shape != null ? file : null;
+            }
+            catch (Exception e)
+            {
+                await Awaitable.MainThreadAsync();
+                Debug.LogWarning($"[Room] The 3D file couldn't be saved: {e.Message}");
+                return null;
+            }
+        }
+
+        // Public, for testing.
+        public static string ObjName(string name)
+        {
+            foreach (var c in "/\\:*?\"<>|")
+                name = name.Replace(c, '-');
+            return $"{name.Trim()}.obj";
+        }
 
         // Every scan there is, for My Room and RoomFinder.
         public IReadOnlyList<RoomStore.Info> Rooms => Store.Rooms;

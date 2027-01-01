@@ -353,9 +353,9 @@ Shader "CardboardXR/PassthroughFill"
         }
 
         // Has every near thing reach out past its edges: first at its own depth, a little way, so the edge itself is as near as the thing, then straight down to the
-        // room, as steeply as either eye can have it. So the room only bends close by. (Down in a curve, it bent twice as much of it.) First across, then down.
-        //   One slope for both eyes, though each could have its own, steeper where the thing covers the room for it: that bends only a tenth less, and has the eyes
-        // disagree about how far away and how high up the same place is.
+        // room, almost at once. So the room only bends right beside it. First across, then down. On one side of a thing that folds the picture over itself for an eye, which the
+        // thing hides, as it's nearer: there it covers the room, as it should. On the other side the eye would see what the camera hasn't, and a thin strip is stretched over it.
+        //   One slope for both eyes, or they'd disagree about how high up the same place is.
         Pass
         {
             Name "Widen"
@@ -368,40 +368,33 @@ Shader "CardboardXR/PassthroughFill"
             // The eyes from the camera, in meters: the middle between them across and up, how far back they are, and half of what's between them.
             float4 _Eyes;
 
-            // How much of the picture's width may be squeezed away, how much it may be stretched, and how far a line across it may lean. Squeezed by all of it,
-            // it would fold over itself, and where it changes by more than this from one eye to the other the two can't be seen as one.
-            #define SQUEEZED 0.8
-            #define STRETCHED 0.7
-            #define LEANING 0.8
-            // In one over the depth, over a distance at unit distance.
-            #define STEEPEST 45.0
-            #define PLACES 32
+            // By how many times its width the picture may be stretched or folded, or a line across it lean. It only counts for a view from farther from the camera (Real
+            // viewpoint), where the strip would be a smear.
+            #define MOST 7.0
+            // In one over the depth, over a distance at unit distance. Steeper, and the sensor's own edges show.
+            #define STEEPEST 220.0
+            #define PLACES 36
+            // One over the nearest depth there is, 0.3 m.
+            #define NEAREST 3.34
             // How far past its edges a thing keeps its own depth, at unit distance (PictureSheet.EdgeFor).
             float _Edge;
-
-            // How steep it may be on a side (-1 or 1), where a change of 1 in one over the depth moves the picture by this much for each eye.
-            float Steep(float2 moves, float side)
-            {
-                float2 squeezes = moves * side;
-                float2 most = (squeezes > 0.0 ? SQUEEZED : STRETCHED) / max(abs(squeezes), 1e-3);
-                return min(STEEPEST, min(most.x, most.y));
-            }
 
             float4 Frag(Varyings input) : SV_Target
             {
                 float2 at = _Frustum.xy + (input.uv - 0.5) * _Frustum.zw;
                 float2 across = _Eyes.x + float2(-_Eyes.w, _Eyes.w) + _Eyes.z * at.x;
                 float2 up = _Eyes.y + _Eyes.z * at.y;
-                bool isAcross = _Way.x > 0.0;
-                float2 leans = LEANING / max(abs(isAcross ? up : across), 1e-3);
-                float lean = min(leans.x, leans.y);
-                // Toward what's further along, and what's before.
-                float after = min(lean, Steep(isAcross ? across : up, 1.0)), before = min(lean, Steep(isAcross ? across : up, -1.0));
+                // How far a change of 1 in one over the depth moves the picture, at most.
+                float2 moves = max(abs(across), abs(up));
+                float slope = min(STEEPEST, MOST / max(max(moves.x, moves.y), 1e-3));
+                // Farther than this nothing is near enough to reach here: a few places beside a hand at rest, and all of them as one sweeps by.
+                int places = min(PLACES, (int)ceil((_Edge + NEAREST / slope) / max(abs(_Way.z), 1e-5)));
                 float near = 0.0;
-                for (int i = -PLACES; i <= PLACES; i++)
+                [loop]
+                for (int i = -places; i <= places; i++)
                 {
                     float off = max(abs(i * _Way.z) - _Edge, 0.0);
-                    near = max(near, SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + i * _Way.xy, 0).r - (i > 0 ? after : before) * off);
+                    near = max(near, SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + i * _Way.xy, 0).r - slope * off);
                 }
                 return float4(near, 0.0, 0.0, 0.0);
             }
@@ -431,7 +424,7 @@ Shader "CardboardXR/PassthroughFill"
                 for (int y = -2; y <= 2; y++)
                     for (int x = -2; x <= 2; x++)
                     {
-                        float weight = exp(-(x * x + y * y) / 2.5);
+                        float weight = exp(-(x * x + y * y) / 1.2);
                         sum += SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + float2(x, y) * _SheetSize.xy, 0).r * weight;
                         count += weight;
                     }

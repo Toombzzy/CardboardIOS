@@ -29,9 +29,54 @@ namespace CardboardXR.Hands
         // many times it was brightened.
         public static float SampleLetterbox(NativeArray<byte> rgba, int width, int height, Letterbox letterbox, float[] output)
         {
+            var size = letterbox.inputSize;
             var step = 1f / letterbox.scale;
-            return Sample(rgba, width, height, letterbox.inputSize, Mathf.Clamp(Mathf.CeilToInt(step - 0.01f), 1, k_MaxAverage), 1f, (new Vector2(0.5f, 0.5f) - letterbox.offset) * step,
-                new Vector2(step, 0f), new Vector2(0f, step), output);
+            var average = Mathf.Clamp(Mathf.CeilToInt(step - 0.01f), 1, k_MaxAverage);
+            // It isn't turned, so a pixel's samples are the same columns of every row: what each counts for is worked out once, across and down.
+            var taps = Mathf.FloorToInt((average - 1) * step / average) + 3;
+            var pixels = new NativeArray<float>(size * size * 3, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
+            var columns = new NativeArray<int>(size, Allocator.TempJob);
+            var across = new NativeArray<float>(size * taps, Allocator.TempJob);
+            var rows = new NativeArray<int>(size, Allocator.TempJob);
+            var down = new NativeArray<float>(size * taps, Allocator.TempJob);
+            Weigh(columns, across, taps, average, (0.5f - letterbox.offset.x) * step, step);
+            Weigh(rows, down, taps, average, (0.5f - letterbox.offset.y) * step, step);
+            new Shrink
+            {
+                Rgba = rgba,
+                Width = width,
+                Height = height,
+                Size = size,
+                Taps = taps,
+                Columns = columns,
+                Across = across,
+                Rows = rows,
+                Down = down,
+                Output = pixels,
+            }.Schedule(size, k_RowsAtATime).Complete();
+            columns.Dispose();
+            across.Dispose();
+            rows.Dispose();
+            down.Dispose();
+            return Finish(pixels, output);
+        }
+
+        // For each pixel of the input, the first of the image's pixels under it, and what that and the next few count for. first is where the first one's middle is
+        // in the image, where pixel centers are at +0.5.
+        static void Weigh(NativeArray<int> starts, NativeArray<float> weights, int taps, int average, float first, float step)
+        {
+            for (var i = 0; i < starts.Length; i++)
+            {
+                starts[i] = Mathf.FloorToInt(first + step * (i + 0.5f / average - 0.5f) - 0.5f);
+                for (var sample = 0; sample < average; sample++)
+                {
+                    var at = first + step * (i + (sample + 0.5f) / average - 0.5f) - 0.5f;
+                    var pixel = Mathf.FloorToInt(at);
+                    var tap = i * taps + pixel - starts[i];
+                    weights[tap] += (1f - at + pixel) / average;
+                    weights[tap + 1] += (at - pixel) / average;
+                }
+            }
         }
 
         // The region, upright, into a size x size input. Gives how many times it was brightened. soften: averages three of the image's pixels each way, against grain.
@@ -61,6 +106,11 @@ namespace CardboardXR.Hands
                 StepY = stepY,
                 Output = pixels,
             }.Schedule(size, k_RowsAtATime).Complete();
+            return Finish(pixels, output);
+        }
+
+        static float Finish(NativeArray<float> pixels, float[] output)
+        {
             var gain = new NativeArray<float>(1, Allocator.TempJob);
             new Brighten { Pixels = pixels, Gain = gain }.Run();
             var brightened = gain[0];
@@ -95,6 +145,54 @@ namespace CardboardXR.Hands
                     return;
                 for (var i = 0; i < Pixels.Length; i++)
                     Pixels[i] = Mathf.Min(1f, Pixels[i] * gain);
+            }
+        }
+
+        // A row of an input that isn't turned: first the image's rows under it, added up as they lie in memory, and then its columns.
+        [BurstCompile]
+        struct Shrink : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<byte> Rgba;
+            public int Width;
+            public int Height;
+            public int Size;
+            public int Taps;
+            [ReadOnly] public NativeArray<int> Columns;
+            [ReadOnly] public NativeArray<float> Across;
+            [ReadOnly] public NativeArray<int> Rows;
+            [ReadOnly] public NativeArray<float> Down;
+            // Each row writes only its own part.
+            [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float> Output;
+
+            public void Execute(int y)
+            {
+                var line = new NativeArray<float>(Width * 4, Allocator.Temp);
+                for (var tap = 0; tap < Taps; tap++)
+                {
+                    var row = Rows[y] + tap;
+                    var weight = Down[y * Taps + tap] / 255f;
+                    if (weight <= 0f || row < 0 || row >= Height)
+                        continue;
+                    var start = row * Width * 4;
+                    for (var i = 0; i < line.Length; i++)
+                        line[i] += Rgba[start + i] * weight;
+                }
+                var to = y * Size * 3;
+                for (var x = 0; x < Size; x++)
+                {
+                    var color = Vector3.zero;
+                    for (var tap = 0; tap < Taps; tap++)
+                    {
+                        var column = Columns[x] + tap;
+                        if (column < 0 || column >= Width)
+                            continue;
+                        color += new Vector3(line[column * 4], line[column * 4 + 1], line[column * 4 + 2]) * Across[x * Taps + tap];
+                    }
+                    Output[to++] = color.x;
+                    Output[to++] = color.y;
+                    Output[to++] = color.z;
+                }
+                line.Dispose();
             }
         }
 

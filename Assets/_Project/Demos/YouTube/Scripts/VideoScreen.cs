@@ -9,8 +9,7 @@ namespace CardboardXR.Demos.YouTube
     public class VideoScreen : MonoBehaviour
     {
         RawImage m_Image;
-        Texture2D m_Texture;
-        byte[] m_Pixels;
+        PagePicture m_Picture;
 
         public bool HasPicture { get; private set; }
         // Whether the last picture was of an upright video, such as a Short.
@@ -19,8 +18,7 @@ namespace CardboardXR.Demos.YouTube
         void Awake()
         {
             m_Image = GetComponent<RawImage>();
-            // Its top row comes first, where Unity's textures start at the bottom.
-            m_Image.uvRect = new Rect(0f, 1f, 1f, -1f);
+            m_Image.uvRect = PagePicture.k_UpsideDown;
             Clear();
         }
 
@@ -33,33 +31,21 @@ namespace CardboardXR.Demos.YouTube
 
         void Update()
         {
-            m_Pixels ??= new byte[YouTubeNative.k_VideoWidth * YouTubeNative.k_VideoHeight * 4];
-            var got = YouTubeNative.VideoPicture(m_Pixels);
+            m_Picture ??= new PagePicture("YouTube Video", YouTubeNative.k_VideoWidth, YouTubeNative.k_VideoHeight);
+            var got = YouTubeNative.VideoPicture(m_Picture.Pixels, m_Picture.Size);
             if (got == 0)
                 return;
             IsUpright = got == 2;
-            var (width, height) = IsUpright ? (YouTubeNative.k_VideoHeight, YouTubeNative.k_VideoWidth) : (YouTubeNative.k_VideoWidth, YouTubeNative.k_VideoHeight);
-            if (m_Texture == null || m_Texture.width != width)
-            {
-                if (m_Texture != null)
-                    Destroy(m_Texture);
-                m_Texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
-                {
-                    name = "YouTube Video",
-                    wrapMode = TextureWrapMode.Clamp,
-                };
-                m_Image.texture = m_Texture;
-            }
-            m_Texture.LoadRawTextureData(m_Pixels);
-            m_Texture.Apply(false);
+            if (IsUpright)
+                m_Picture.Reshape(YouTubeNative.k_VideoHeight, YouTubeNative.k_VideoWidth);
+            else
+                m_Picture.Reshape(YouTubeNative.k_VideoWidth, YouTubeNative.k_VideoHeight);
+            m_Picture.Show();
+            m_Image.texture = m_Picture.Texture;
             m_Image.color = Color.white;
             HasPicture = true;
         }
 
-        void OnDestroy()
-        {
-            if (m_Texture != null)
-                Destroy(m_Texture);
-        }
+        void OnDestroy() => m_Picture?.Dispose();
     }
 }

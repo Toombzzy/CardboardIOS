@@ -9,7 +9,7 @@ namespace CardboardXR.Stereo
     // toward the viewer where something is near. Near things keep their own depth, a little beyond their edges, and from there it slopes back
     // to the smooth depth of the room (RoomDepth). So each eye gets every part of the picture exactly once. Near things were once cut out along their edges, with
     // the room behind them filled in from elsewhere: the sensor's edges are coarse and a little late, and whatever they were off by showed as a
-    // second outline beside every hand. Here the picture beside a hand is only stretched a little. It changes over a few images, so it
+    // second outline beside every hand. Here only a thin strip beside a hand is stretched. It changes over a few images, so it
     // doesn't shiver with the sensor. Works on the GPU (CardboardXR/PassthroughFill), once for every image, for both eyes.
     public sealed class PictureSheet : IDisposable
     {
@@ -21,9 +21,9 @@ namespace CardboardXR.Stereo
         // The small picture and the room behind near things, in pixels. They're blurred, so they need no more.
         const int k_FillWidth = 192;
         const int k_FillHeight = 144;
-        // The sheet is smooth, and needs even less.
-        public const int k_Width = 96;
-        public const int k_Height = 72;
+        // The sheet: as fine as the sensor's own map, as the whole bend beside a near thing is within a few of these. Finer would need more points than a mesh has room for.
+        public const int k_Width = 256;
+        public const int k_Height = 192;
         // How long most of a change takes to show, in seconds: at once when something comes near, as a hand does, or its edge would move out from under its own depth and bend;
         // and slower as it goes.
         const float k_NearerSeconds = 0.008f;
@@ -71,13 +71,12 @@ namespace CardboardXR.Stereo
 
         // How far past its edges a near thing keeps its own depth, at unit distance.
         public float Edge { get; set; } = k_LeastEdge;
-        const float k_LeastEdge = 0.018f;
-        const float k_MostEdge = 0.06f;
-        // As far as a hand gets while the sensor is an image late, by how quickly it crosses the view, in radians a second. Half a meter a second at 40 cm needs no more
-        // than a hand at rest, and at 1.2 the margin is whole. The less there is of it, the less of the room bends.
-        const float k_Slow = 1.4f;
-        const float k_Quick = 3f;
-        public static float EdgeFor(float speed) => Mathf.Lerp(k_LeastEdge, k_MostEdge, Mathf.InverseLerp(k_Slow, k_Quick, speed));
+        const float k_LeastEdge = 0.011f;
+        const float k_MostEdge = 0.1f;
+        // And as far as a hand gets while the sensor is an image late, and most of the way again, by how quickly it crosses the view, in radians a second. The less there is of
+        // it, the less of the room bends.
+        const float k_LateSeconds = 1.8f / 60f;
+        public static float EdgeFor(float speed) => Mathf.Min(k_LeastEdge + speed * k_LateSeconds, k_MostEdge);
 
         // One over how far out the picture is drawn, by the image's own coordinates.
         public RenderTexture Map => m_Sheets[m_Latest];

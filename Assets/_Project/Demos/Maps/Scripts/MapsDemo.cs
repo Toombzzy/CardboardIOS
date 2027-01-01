@@ -88,8 +88,7 @@ namespace CardboardXR.Demos.Maps
         // The map is the phone's to draw, over Unity's picture. So that there's something of it while it can't be, as behind the settings panel or while
         // the app rests, a picture of it lies under it, from when the user last went on to something else.
         RawImage m_Last;
-        Texture2D m_LastTexture;
-        byte[] m_LastPixels;
+        PagePicture m_LastPicture;
         float m_LooksUntil;
         const float k_LookSeconds = 3f;
 
@@ -119,15 +118,12 @@ namespace CardboardXR.Demos.Maps
         {
             if (Time.unscaledTime > m_LooksUntil)
                 return;
-            m_LastPixels ??= new byte[MapsNative.k_PictureWidth * MapsNative.k_PictureHeight * 4];
-            if (!MapsNative.TakePicture(m_LastPixels))
+            m_LastPicture ??= new PagePicture("Map", MapsNative.k_PictureWidth, MapsNative.k_PictureHeight);
+            if (!MapsNative.TakePicture(m_LastPicture.Pixels, m_LastPicture.Size))
                 return;
             m_LooksUntil = 0f;
-            if (m_LastTexture == null)
-                m_LastTexture = new Texture2D(MapsNative.k_PictureWidth, MapsNative.k_PictureHeight, TextureFormat.RGBA32, false) { name = "Map", wrapMode = TextureWrapMode.Clamp };
-            m_LastTexture.LoadRawTextureData(m_LastPixels);
-            m_LastTexture.Apply(false);
-            m_Last.texture = m_LastTexture;
+            m_LastPicture.Show();
+            m_Last.texture = m_LastPicture.Texture;
             m_Last.gameObject.SetActive(true);
         }
 
@@ -153,8 +149,7 @@ namespace CardboardXR.Demos.Maps
         void OnDestroy()
         {
             Application.onBeforeRender -= Place;
-            if (m_LastTexture != null)
-                Destroy(m_LastTexture);
+            m_LastPicture?.Dispose();
         }
 
         // With no key there's nothing to load.
@@ -584,7 +579,7 @@ namespace CardboardXR.Demos.Maps
             var last = WorldUi.CreateGroup("Last Look", m_Page);
             m_Last = last.gameObject.AddComponent<RawImage>();
             // Its top row comes first, where Unity's textures start at the bottom.
-            m_Last.uvRect = new Rect(0f, 1f, 1f, -1f);
+            m_Last.uvRect = PagePicture.k_UpsideDown;
             m_Last.raycastTarget = false;
             last.gameObject.SetActive(false);
 

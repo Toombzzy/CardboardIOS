@@ -165,5 +165,18 @@ namespace CardboardXR.Stereo.Tests
 
         [Test]
         public void HidingBehindFurnitureIsOffUnlessAskedFor() => Assert.AreEqual(0f, VisionSettings.HideBehind.Default);
+
+        // A floor that faces up in Unity does in a CAD program too.
+        [Test]
+        public void A3DFileFacesTheRightWayAndIsInMeters()
+        {
+            var mesh = new RoomMesh(new[] { new Vector3(0f, 1.5f, 0f), new Vector3(0f, 1.5f, 2f), new Vector3(3f, 1.5f, 0f) }, new[] { 0, 1, 2 });
+            Assert.Greater(Vector3.Cross(mesh.Points[1] - mesh.Points[0], mesh.Points[2] - mesh.Points[0]).y, 0f);
+            using var into = new System.IO.StringWriter();
+            mesh.WriteObj(into);
+            StringAssert.Contains("v -3.0000 1.5000 0.0000\n", into.ToString());
+            StringAssert.Contains("f 1 3 2\n", into.ToString());
+            Assert.AreEqual("Kitchen 1-2.obj", SavedRoom.ObjName("Kitchen 1/2 "));
+        }
     }
 }

@@ -45,27 +45,34 @@ namespace CardboardXR.Stereo
         public const float k_Margin = 0.08f;
 
         // Moves a room that's nearly right onto the points.
-        public static Result Refine(RoomShape shape, IReadOnlyList<Vector3> points, Pose guess)
+        public static Result Refine(RoomShape shape, IReadOnlyList<Vector3> points, Pose guess) => Refine(shape, ToArray(points), guess);
+
+        static Result Refine(RoomShape shape, Vector3[] points, Pose guess)
         {
             var turn = 0f;
             var way = Vector3.zero;
             var center = Vector3.zero;
             foreach (var p in points)
                 center += p;
-            center /= Mathf.Max(1, points.Count);
+            center /= Mathf.Max(1, points.Length);
             // From the session to the room, and what's been added: a turn about the points' middle, and a way.
             var back = Inverse(guess);
             var middle = back.position + back.rotation * center;
+            // The points from their middle, as the room has them: only the turn and the way change from step to step.
+            var arms = new Vector3[points.Length];
+            for (var i = 0; i < arms.Length; i++)
+                arms[i] = back.position + back.rotation * points[i] - middle;
             var a = new double[4, 5];
             for (var step = 0; step < k_Steps; step++)
             {
                 var reach = Mathf.Lerp(k_FirstReach, k_LastReach, step / (k_Steps - 4f));
-                Array.Clear(a, 0, a.Length);
                 var used = 0;
-                var spin = Quaternion.Euler(0f, turn * Mathf.Rad2Deg, 0f);
-                foreach (var p in points)
+                float cos = Mathf.Cos(turn), sin = Mathf.Sin(turn);
+                // What's pulled along each axis and by the turn, and to where. It's the same either side of its diagonal.
+                double xx = 0, xy = 0, xz = 0, xt = 0, yy = 0, yz = 0, yt = 0, zz = 0, zt = 0, tt = 0, toX = 0, toY = 0, toZ = 0, toT = 0;
+                foreach (var p in arms)
                 {
-                    var arm = spin * (back.position + back.rotation * p - middle);
+                    var arm = new Vector3(cos * p.x + sin * p.z, p.y, cos * p.z - sin * p.x);
                     var at = middle + arm + way;
                     if (!shape.TryNearest(at, out var on, out var normal) || (at - on).sqrMagnitude > k_Farthest * k_Farthest)
                         continue;
@@ -75,10 +82,20 @@ namespace CardboardXR.Stereo
                     used++;
                     var trust = 1f - off * off / (reach * reach);
                     trust *= trust;
-                    Row(a, new Vector4(normal.x, normal.y, normal.z, (normal.x * arm.z - normal.z * arm.x) / k_Lever), -off, trust);
+                    double x = normal.x, y = normal.y, z = normal.z, t = (normal.x * arm.z - normal.z * arm.x) / k_Lever;
+                    double wx = trust * x, wy = trust * y, wz = trust * z, wt = trust * t;
+                    xx += wx * x; xy += wx * y; xz += wx * z; xt += wx * t;
+                    yy += wy * y; yz += wy * z; yt += wy * t;
+                    zz += wz * z; zt += wz * t;
+                    tt += wt * t;
+                    toX -= wx * off; toY -= wy * off; toZ -= wz * off; toT -= wt * off;
                 }
                 if (used < 20)
                     break;
+                (a[0, 0], a[0, 1], a[0, 2], a[0, 3], a[0, 4]) = (xx, xy, xz, xt, toX);
+                (a[1, 0], a[1, 1], a[1, 2], a[1, 3], a[1, 4]) = (xy, yy, yz, yt, toY);
+                (a[2, 0], a[2, 1], a[2, 2], a[2, 3], a[2, 4]) = (xz, yz, zz, zt, toZ);
+                (a[3, 0], a[3, 1], a[3, 2], a[3, 3], a[3, 4]) = (xt, yt, zt, tt, toT);
                 var stay = k_Stay * used;
                 for (var i = 0; i < 4; i++)
                 {
@@ -93,6 +110,16 @@ namespace CardboardXR.Stereo
             var rotation = Quaternion.Euler(0f, turn * Mathf.Rad2Deg, 0f);
             var toRoom = new Pose(middle + way + rotation * (back.position - middle), rotation * back.rotation);
             return new Result { Id = shape.Id, Room = Inverse(toRoom), Share = ShareOn(shape, points, toRoom) };
+        }
+
+        static Vector3[] ToArray(IReadOnlyList<Vector3> points)
+        {
+            if (points is List<Vector3> list)
+                return list.ToArray();
+            var all = new Vector3[points.Count];
+            for (var i = 0; i < all.Length; i++)
+                all[i] = points[i];
+            return all;
         }
 
         // The best places for a room anywhere around the points, best first, no two of them nearly the same.
@@ -110,6 +137,7 @@ namespace CardboardXR.Stereo
             }
             if (tall.Count < 50)
                 return results;
+            var tallest = tall.ToArray();
             var few = Thin(tall, k_SearchPoints);
             var center = Vector3.zero;
             foreach (var p in few)
@@ -122,7 +150,7 @@ namespace CardboardXR.Stereo
             {
                 var spin = Quaternion.Euler(0f, turn, 0f);
                 for (var i = 0; i < turned.Length; i++)
-                    turned[i] = spin * (few[i] - center);
+                    turned[i] = shape.ToCells(spin * (few[i] - center));
                 foreach (var lift in k_Lifts)
                 {
                     var y = shape.Floor + lift + center.y - lowest;
@@ -131,7 +159,7 @@ namespace CardboardXR.Stereo
                         for (var z = shape.Min.z; z <= shape.Max.z; z += k_PlaceStep)
                         {
                             var at = new Vector3(x, y, z);
-                            var score = Score(shape, turned, at, candidates.Count < k_Candidates ? 0f : candidates[^1].score);
+                            var score = shape.Score(turned, at, candidates.Count < k_Candidates ? 0f : candidates[^1].score);
                             if (score > 0f)
                                 Keep(candidates, (score, turn, at));
                         }
@@ -139,12 +167,12 @@ namespace CardboardXR.Stereo
                 }
             }
 
-            var some = Thin(points, k_RefinePoints);
+            var some = Thin(points, k_RefinePoints).ToArray();
             foreach (var (_, turn, at) in candidates)
             {
                 var spin = Quaternion.Euler(0f, turn, 0f);
                 var rough = Refine(shape, some, Inverse(new Pose(at - spin * center, spin)));
-                rough.Share = ShareOn(shape, tall, Inverse(rough.Room));
+                rough.Share = ShareOn(shape, tallest, Inverse(rough.Room));
                 var same = results.FindIndex(r => IsSame(r.Room, rough.Room, center));
                 if (same < 0)
                     results.Add(rough);
@@ -176,7 +204,7 @@ namespace CardboardXR.Stereo
             return best.Share >= k_Enough && best.Share - next >= k_Margin;
         }
 
-        public static float ShareOn(RoomShape shape, IReadOnlyList<Vector3> points, Pose toRoom)
+        static float ShareOn(RoomShape shape, Vector3[] points, Pose toRoom)
         {
             var on = 0;
             foreach (var p in points)
@@ -186,7 +214,7 @@ namespace CardboardXR.Stereo
                     Mathf.Abs(Vector3.Dot(normal, at - point)) < k_On)
                     on++;
             }
-            return points.Count == 0 ? 0f : on / (float)points.Count;
+            return points.Length == 0 ? 0f : on / (float)points.Length;
         }
 
         public static Pose Inverse(Pose pose)
@@ -204,21 +232,6 @@ namespace CardboardXR.Stereo
             Pose toA = Inverse(a), toB = Inverse(b);
             return Vector3.Distance(toA.position + toA.rotation * spot, toB.position + toB.rotation * spot) < 0.35f &&
                    Quaternion.Angle(toA.rotation, toB.rotation) < 10f;
-        }
-
-        static float Score(RoomShape shape, Vector3[] turned, Vector3 at, float toBeat)
-        {
-            var score = 0f;
-            var most = (float)turned.Length;
-            foreach (var p in turned)
-            {
-                var near = Mathf.Max(0f, 1f - shape.FarFrom(at + p) / 0.35f);
-                score += near;
-                most -= 1f - near;
-                if (most <= toBeat)
-                    return 0f;
-            }
-            return score;
         }
 
         // The best few, each better than any beside it.
@@ -254,16 +267,6 @@ namespace CardboardXR.Stereo
             for (var i = 0.0; i < points.Count; i += step)
                 thin.Add(points[(int)i]);
             return thin;
-        }
-
-        static void Row(double[,] a, Vector4 j, float target, float weight)
-        {
-            for (var row = 0; row < 4; row++)
-            {
-                for (var col = 0; col < 4; col++)
-                    a[row, col] += weight * j[row] * j[col];
-                a[row, 4] += weight * j[row] * target;
-            }
         }
 
         // Gauss-Jordan on four rows; what's there is positive definite, so it needs no pivoting.
