@@ -18,7 +18,13 @@ namespace CardboardXR.Stereo
         [Tooltip("Planes smaller than this, in square meters, are left out.")]
         [SerializeField] float m_MinArea = 0.2f;
 
+        // This near it, in meters, in most of its places, it's the scanned room's own surface. That's looked at again every so often: the room may only be recognized later.
+        const float k_SameSurface = 0.06f;
+        const float k_LookSeconds = 1f;
+        static readonly Vector2[] k_Places = { new(0f, 0f), new(0.35f, 0.35f), new(-0.35f, 0.35f), new(0.35f, -0.35f), new(-0.35f, -0.35f) };
+
         ARPlane m_Plane;
+        float m_LookAt;
         BoxCollider m_Box;
         SurfaceMesh m_Visualizer;
 
@@ -29,6 +35,32 @@ namespace CardboardXR.Stereo
             m_Visualizer = GetComponent<SurfaceMesh>();
             m_Plane.boundaryChanged += OnBoundaryChanged;
             Fit();
+        }
+
+        void Update()
+        {
+            if (Time.unscaledTime < m_LookAt)
+                return;
+            m_LookAt = Time.unscaledTime + k_LookSeconds;
+            LeaveOut(m_Box);
+        }
+
+        // Has things pass through a surface where the scanned room has it too. The gaze and the hand's ray still land on it. Public, for testing.
+        public static void LeaveOut(BoxCollider box)
+        {
+            var same = 0;
+            if (box.enabled && RoomSurfaces.Scanned != null)
+            {
+                var at = box.transform;
+                foreach (var place in k_Places)
+                {
+                    var top = at.TransformPoint(box.center + new Vector3(place.x * box.size.x, box.size.y / 2f, place.y * box.size.z));
+                    same += RoomSurfaces.IsScanned(top, at.up, k_SameSurface) ? 1 : 0;
+                }
+            }
+            LayerMask things = same * 2 > k_Places.Length ? 1 : 0;
+            if (box.excludeLayers != things)
+                box.excludeLayers = things;
         }
 
         void OnDestroy() => m_Plane.boundaryChanged -= OnBoundaryChanged;

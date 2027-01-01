@@ -41,6 +41,15 @@ namespace CardboardXR.Stereo
         }
 
         public float Speed { get; private set; }
+        // How fast it goes at most, in meters a second.
+        public float WalkSpeed
+        {
+            get => m_WalkSpeed;
+            set => m_WalkSpeed = value;
+        }
+
+        // A place in the world to turn to where it stands; null for none. Walking comes first.
+        public Vector3? Facing { get; set; }
         public bool IsWalking => m_Next < m_Corners.Count;
 
         // It's where it was going, or as near as it can get.
@@ -55,8 +64,10 @@ namespace CardboardXR.Stereo
                 m_HasSpeed |= parameter.nameHash == k_SpeedId && parameter.type == AnimatorControllerParameterType.Float;
         }
 
-        // Where it was put is where it goes on from.
-        void OnEnable()
+        void OnEnable() => GoOnFromHere();
+
+        // Where it was put is where it goes on from. Call it after moving it.
+        public void GoOnFromHere()
         {
             m_At = new Pose(transform.position, transform.rotation);
             m_IsInRoom = false;
@@ -155,6 +166,12 @@ namespace CardboardXR.Stereo
                         arrived = true;
                     }
                 }
+            }
+            if (!IsWalking && Facing is { } target)
+            {
+                var way = Flat(Quaternion.Inverse(place.rotation) * (target - place.position) - m_At.position);
+                if (way.sqrMagnitude > 0.01f)
+                    m_At.rotation = Quaternion.RotateTowards(m_At.rotation, Quaternion.LookRotation(way), 0.4f * m_TurnSpeed * deltaTime);
             }
             if (!IsWalking)
                 Speed = Mathf.MoveTowards(Speed, 0f, 2f * m_WalkSpeed / k_StartSeconds * deltaTime);

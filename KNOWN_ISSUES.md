@@ -76,11 +76,16 @@ the app from the phone's home screen uses the defaults.
 and the picture's colors together. Drawn and traced side by side (`NearEdgeTests`), the hand is in place in both eyes, with a noisy sensor too. A sleeve or hand of the
 window's surroundings' color, or a dark room, may still give a rough outline: *Spatial* in the settings turns each off. The hand only covers windows while it's tracked, and menus always stay in front.
 
-### Tidying a scanned room has only been tried on made-up rooms
+### The clean model of a scanned room has been tried on one real room
 
-`RoomTidy` makes a scan's flat places flat the first time the room is loaded, off the main thread, and the result is kept beside the scan. On a made-up room with a scan's bumps it's 0.1 mm off instead of 2.7, with a fourteenth of the
-triangles; a real scan has more clutter and gains less. The `[Room] The room's shape is in` line in `session.log` has the triangles before and after and how long it took. Lining up
-(`RoomFinder`) reads the scan as it was measured: don't give it the tidy one.
+`RoomModel` finds the large flat surfaces of a scan, cuts the space up along them, and decides for each piece whether it's inside the room, so walls, floor and roof close and share their corners. What stands in the room is
+closed and rounded apart from that. It's made the first time the room is loaded, off the main thread, and kept beside the scan; if the room can't be made out, `RoomTidy`'s copy is used. On the one real scan it was tried
+on, on a PC, it took 5 seconds, left no open edge in the walls, and the scan was 2.3 cm from it in the middle and under 10 cm for nine tenths; cluttered
+corners and thin beams are still lumpy. How long an iPhone takes is in `session.log`, on the `[Room] Built the room anew` line. Lining up (`RoomFinder`) reads the scan as it was measured: don't give it the model.
+
+### Bramble hasn't been seen on a phone yet
+
+Its walk, its leaps and its shadow were tested in made-up rooms in the editor. Without a scanned room it only knows the surfaces AR finds, which are often only the floor and a table.
 
 ## iPhone 15 Pro
 

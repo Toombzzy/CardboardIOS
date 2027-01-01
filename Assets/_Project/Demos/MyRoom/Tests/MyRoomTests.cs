@@ -40,6 +40,17 @@ namespace CardboardXR.Demos.MyRoom.Tests
         }
 
         [Test]
+        public void ItAsksOnlyAboutGapsThatWerentAnswered()
+        {
+            var gaps = new[] { new RoomGap(), new RoomGap { choice = GapChoice.Fill }, new RoomGap { choice = GapChoice.LeaveOpen }, new RoomGap() };
+            Assert.AreEqual(2, GapCards.Unanswered(gaps));
+            StringAssert.Contains("2 orange places", MyRoomDemo.GapStatus(2, true));
+            StringAssert.Contains("One orange place", MyRoomDemo.GapStatus(1, true));
+            StringAssert.DoesNotContain("don't walk", MyRoomDemo.GapStatus(1, true));
+            StringAssert.Contains("don't walk", MyRoomDemo.GapStatus(1, false));
+        }
+
+        [Test]
         public void ItSaysWhatsMissing()
         {
             StringAssert.Contains("Scan your room first", MyRoomDemo.Status(true, false, false, RoomState.None, false, false));

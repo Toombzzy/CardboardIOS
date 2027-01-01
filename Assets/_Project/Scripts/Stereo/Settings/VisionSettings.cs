@@ -242,7 +242,7 @@ namespace CardboardXR.Stereo
         public static readonly VisionSetting ThingShadows = Toggle(VisionPage.Spatial, "thingShadows", "Shadows under things",
             "A soft shadow right under virtual things, which shows how high they are", true);
         public static readonly VisionSetting TidyRoom = Toggle(VisionPage.Spatial, "tidyRoom", "Tidy room shape",
-            "Makes your scanned walls, floor and tables truly flat, for things to stand on. Lining up still uses the scan itself", true);
+            "Rebuilds your scanned room with whole, flat walls and solid furniture, for things to stand on. Lining up still uses the scan", true);
         public static readonly VisionSetting MenuSize = Percent(VisionPage.Comfort, "menuSize", "Menu size",
             "The size of menus and their text", 100f, 220f, 10f, 160f, "uiScale");
         public static readonly VisionSetting PointerSize = Percent(VisionPage.Comfort, "pointerSize", "Pointer size",

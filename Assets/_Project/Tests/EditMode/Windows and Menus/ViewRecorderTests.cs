@@ -22,6 +22,31 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(0.5f, piece.width, 1e-4f);
         }
 
+        // Frames come some milliseconds off: in the video they're evenly apart. A late one, or one there was no room for, costs one step and not two.
+        [Test]
+        public void ItsPicturesAreEvenlyApart()
+        {
+            var clock = new ViewRecorder.RecordClock();
+            clock.Begin(10.0);
+            var random = new System.Random(3);
+            var last = double.NaN;
+            var taken = 0;
+            for (var frame = 0; frame < 600; frame++)
+            {
+                if (!clock.IsTime(10.0 + frame / 60.0 + 0.010 * (random.NextDouble() - 0.5), out var seconds))
+                    continue;
+                if (!double.IsNaN(last))
+                    Assert.AreEqual(1.0 / 30.0, seconds - last, 1e-6, $"frame {frame}");
+                clock.Took();
+                last = seconds;
+                taken++;
+            }
+            Assert.AreEqual(300, taken);
+            Assert.IsTrue(clock.IsTime(20.0, out _), "due, but there's no room for it");
+            Assert.IsTrue(clock.IsTime(20.0 + 1.0 / 60.0, out var next), "so the next frame is");
+            Assert.AreEqual(last + 3.0 / 60.0, next, 1e-6);
+        }
+
         // As the plug-in gets it: the top row first, blue before red, and no lighter or darker than it was.
         [Test]
         public void TheVideoIsTheRightWayUpAndTheRightColors()

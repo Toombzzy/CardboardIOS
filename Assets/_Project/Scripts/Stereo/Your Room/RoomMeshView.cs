@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,7 +9,7 @@ namespace CardboardXR.Stereo
     // room is measured to be in the world, all the time, so it meets the real one that the camera shows. Things then collide with the real furniture and walls, and, if
     // the user wants (Hide behind furniture), passthrough hides what's behind them. The My Room app shows it as a place
     // to walk in (ShowRoom), and the lobby as its own walls once it's recognized (StandIn); in My Room it also works unrecognized, standing around the user, but not lined up.
-    //   Its walls, floors and tables are made flat first (RoomTidy); RoomFinder has the scan as it was measured. It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
+    //   It's built anew from the scan first, whole and flat (RoomModel, or RoomTidy where that can't be); RoomFinder has the scan as it was measured. It's read, unpacked and made ready for collisions off the main thread. Put it on the XR Origin. Logs [Room].
     public class RoomMeshView : MonoBehaviour
     {
         // Unity's own Ignore Raycast layer: the gaze goes through to menus and to AR's surfaces, which are what's pressed.
@@ -58,6 +59,26 @@ namespace CardboardXR.Stereo
         // Whether what's shown is the tidy copy.
         public bool IsTidy => m_HasTidy;
         public bool IsChanging { get; private set; }
+
+        // The places in the tidy copy's walls that only the user can tell about, in the room's own space; none for the scan. See Choose.
+        public IReadOnlyList<RoomGap> Gaps { get; private set; } = Array.Empty<RoomGap>();
+
+        // Fills one of them or leaves it open. The room is read again with that, which takes a moment.
+        public void Choose(int gap, GapChoice choice)
+        {
+            if (m_Id == null || gap < 0 || gap >= Gaps.Count || Gaps[gap].choice == choice)
+                return;
+            m_Room.ChooseGap(m_Id, gap, choice);
+            Debug.Log($"[Room] Gap {gap + 1} of {Gaps.Count}, {Gaps[gap].size.x:F1} by {Gaps[gap].size.y:F1} m: {choice}");
+            Load(m_Id);
+        }
+
+        // Where it's drawn, lined up or not. False while it isn't.
+        public bool TryGetShown(out Pose place)
+        {
+            place = m_Object != null ? new Pose(m_Object.transform.position, m_Object.transform.rotation) : Pose.identity;
+            return m_Object != null && ShowRoom && (m_IsLinedUp || m_IsAround);
+        }
 
         // Shows it instead of the lobby's own room, wherever the user really is in theirs.
         public bool StandIn { get; set; }
@@ -139,6 +160,7 @@ namespace CardboardXR.Stereo
             // In passthrough the real room can be seen.
             m_Renderer.enabled = compare || (ShowRoom ? !m_Passthrough.IsOn && (m_IsLinedUp || m_IsAround) : hide || standIn && !m_Passthrough.IsOn);
             m_Collider.enabled = m_IsLinedUp || ShowRoom && m_IsAround;
+            RoomSurfaces.Scanned = m_IsLinedUp ? m_Collider : null;
         }
 
         // Eases to where the room was last measured to be, in AR's space, so that the view being moved leaves it on the real room.
@@ -193,6 +215,12 @@ namespace CardboardXR.Stereo
                     tidy = shape != scan;
                     how = tidy ? $" of the scan's {scan.Triangles.Length / 3}, tidied now" : "";
                 }
+                IReadOnlyList<RoomGap> gaps = Array.Empty<RoomGap>();
+                if (tidy)
+                {
+                    gaps = m_Room.Gaps(id);
+                    shape = RoomGaps.Opened(shape, gaps);
+                }
                 var middle = shape?.Middle() ?? Vector3.zero;
                 var floor = shape?.FloorHeight() ?? 0f;
                 await Awaitable.MainThreadAsync();
@@ -222,6 +250,7 @@ namespace CardboardXR.Stereo
                 m_Middle = middle;
                 m_MeshFloor = floor;
                 m_HasTidy = tidy;
+                Gaps = gaps;
                 Make();
                 Debug.Log($"[Room] The room's shape is in, {shape.Triangles.Length / 3} triangles{how}, after {Time.realtimeSinceStartup - started:F1} s");
             }
@@ -238,15 +267,19 @@ namespace CardboardXR.Stereo
             }
         }
 
-        // Kept beside the scan, so it's only made once for each: the app's start has enough to do. Another number here has them all made again, for when RoomTidy changes.
-        const string k_TidyMark = "tidy 1 ";
+        // Kept beside the scan, so it's only made once for each: the app's start has enough to do. Another number here has them all made again, for when RoomModel or RoomTidy changes.
+        const string k_TidyMark = "tidy 2 ";
 
         // The scan itself if anything's wrong with it: a bumpy room is better than none. Not for the main thread.
         RoomMesh Tidied(RoomMesh scan, string id)
         {
             try
             {
-                var tidy = RoomTidy.Tidied(scan);
+                var tidy = RoomModel.Modelled(scan, out var report);
+                Debug.Log($"[Room] {(tidy != null ? "Built the room anew" : "The room couldn't be made out, so only what was scanned is made flat")}: " +
+                          $"{report.Surfaces} surfaces, {report.Cells} cells, {report.Space:F0} m3 with {report.Shell:F0} m2 around it, {report.Seen:P0} of that seen, {report.Gaps?.Count ?? 0} gaps to ask about");
+                m_Room.SetGaps(id, report.Gaps ?? new List<RoomGap>());
+                tidy ??= RoomTidy.Tidied(scan);
                 if (tidy.IsEmpty)
                     return scan;
                 try
@@ -291,6 +324,7 @@ namespace CardboardXR.Stereo
                 Destroy(m_Mesh);
             m_Object = null;
             m_Mesh = null;
+            Gaps = Array.Empty<RoomGap>();
         }
 
         void OnDestroy()

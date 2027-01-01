@@ -39,6 +39,10 @@ namespace CardboardXR.Demos.Mario
         bool m_Started;
         bool m_Closing;
         bool? m_Paused;
+        readonly LookAway m_Away = new();
+
+        // As the console games'.
+        public override float BackgroundSeconds => !m_Started ? 1f : m_Paused == true ? 0.1f : 0f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Shelve() => GameShelf.Add("mario", Installed);
@@ -88,7 +92,14 @@ namespace CardboardXR.Demos.Mario
 
         public override void OnUseChanged(bool inUse)
         {
+            // It goes on for a moment (LookAway).
             if (!inUse)
+                MarioNative.Pad(0, 0f, 0f, 0f, 0f);
+        }
+
+        public override void OnSleep(bool asleep)
+        {
+            if (asleep)
                 Rest();
         }
 
@@ -143,7 +154,7 @@ namespace CardboardXR.Demos.Mario
                 m_Core.Demos.Close(this);
                 return;
             }
-            Pause(!IsInUse || SettingsSummoner.IsPanelOpen);
+            Pause(!m_Away.Update(m_Core.Demos.IsLookedAt(gameObject.scene), Time.unscaledTime) || SettingsSummoner.IsPanelOpen);
             m_Sound.On = true;
             m_Hint.SetActive(Controllers.Pads.Count == 0);
             ShowPicture();
@@ -187,6 +198,7 @@ namespace CardboardXR.Demos.Mario
             }
             Debug.Log("[Mario] Started");
             m_Started = true;
+            m_Away.Reset();
         }
 
         // Public, for testing.

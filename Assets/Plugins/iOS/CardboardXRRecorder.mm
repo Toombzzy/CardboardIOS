@@ -15,7 +15,7 @@ static std::atomic<int> s_State{kIdle};
 // Pictures and sound on their way to the queue: when it falls behind, as on a hot phone, more only makes it worse.
 static std::atomic<int> s_Waiting{0};
 static std::atomic<int> s_LeftOut{0};
-static const int kMostWaiting = 4;
+static const int kMostWaiting = 6;
 
 // iOS's own sounds for the start and end of a video.
 static const SystemSoundID kBegin = 1117;
@@ -39,7 +39,7 @@ static dispatch_queue_t Queue()
 {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ queue = dispatch_queue_create("cardboardxr.recorder", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)); });
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("cardboardxr.recorder", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
     return queue;
 }
 

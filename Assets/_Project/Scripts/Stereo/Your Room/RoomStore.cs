@@ -31,6 +31,7 @@ namespace CardboardXR.Stereo
             public long savedAt;
             public bool hasMesh;
             public List<RoomScreen> screens = new();
+            public List<RoomGap> gaps = new();
 
             public DateTime SavedAt => new(savedAt, DateTimeKind.Utc);
         }
@@ -137,6 +138,38 @@ namespace CardboardXR.Stereo
             }
         }
 
+        public List<RoomGap> Gaps(string id)
+        {
+            lock (m_Lock)
+                return m_Index.rooms.Find(r => r.id == id) is { } room ? new List<RoomGap>(room.gaps) : new List<RoomGap>();
+        }
+
+        // The gaps found in a room that was built anew. What the user said about one that was there before still goes.
+        public void SetGaps(string id, List<RoomGap> gaps)
+        {
+            lock (m_Lock)
+            {
+                if (m_Index.rooms.Find(r => r.id == id) is not { } room)
+                    return;
+                foreach (var gap in gaps)
+                    if (room.gaps.Find(g => g.IsAt(gap)) is { } known)
+                        gap.choice = known.choice;
+                room.gaps = gaps;
+                Write(m_Index);
+            }
+        }
+
+        public void ChooseGap(string id, int index, GapChoice choice)
+        {
+            lock (m_Lock)
+            {
+                if (m_Index.rooms.Find(r => r.id == id) is not { } room || index < 0 || index >= room.gaps.Count)
+                    return;
+                room.gaps[index].choice = choice;
+                Write(m_Index);
+            }
+        }
+
         // Adds a room, which is the current one then. mesh is null without a shape. With replaces it takes the current room's place
         // instead, with its name and its screens: replaces is where the old one's axes are in the new one's. Off the main thread, since a map is
         // tens of megabytes.
@@ -153,6 +186,12 @@ namespace CardboardXR.Stereo
                     {
                         var at = new Pose(screen.position, screen.rotation).GetTransformedBy(replaces.Value);
                         info.screens.Add(new RoomScreen { name = screen.name, position = at.position, rotation = at.rotation, size = screen.size });
+                    }
+                    // Only what was said about them: the new scan's own gaps take that over (SetGaps).
+                    foreach (var gap in old.gaps)
+                    {
+                        var at = new Pose(gap.position, gap.rotation).GetTransformedBy(replaces.Value);
+                        info.gaps.Add(new RoomGap { position = at.position, rotation = at.rotation, size = gap.size, choice = gap.choice });
                     }
                 }
                 File.WriteAllBytes(PathOf(id, k_MapEnd), map);

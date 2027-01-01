@@ -710,6 +710,26 @@ namespace ProjectBootstrap
                 Render(camera, Path.Combine(folder, "my-room.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
+            if (Demo("CardboardXR.Demos.MyRoom.GapCards, CardboardXR.Demos.MyRoom") is { } cards)
+            {
+                var gaps = new[] { new CardboardXR.Stereo.RoomGap { position = new Vector3(0f, 0f, 1.8f), rotation = Quaternion.identity, size = new Vector2(0.9f, 0.7f) } };
+                Call(cards, "Show", gaps, false, Pose.identity, Vector3.zero, null);
+                made?.Invoke();
+                Render(camera, Path.Combine(folder, "gaps.png"), 0f, 0f, scene);
+                Object.DestroyImmediate(cards.gameObject);
+            }
+            var bramble = Demo("CardboardXR.Demos.Bramble.BrambleDemo, CardboardXR.Demos.Bramble");
+            if (bramble != null)
+            {
+                Call(bramble, "BuildPanel");
+                made?.Invoke();
+                ((TMP_Text)Get(bramble, "m_Status")).text = "Bramble has seen something to jump onto.";
+                var panel = Show(bramble, "m_Panel", 1.5f, 0f);
+                foreach (var button in panel.GetComponentsInChildren<M3Button>())
+                    button.Interactable = true;
+                Render(camera, Path.Combine(folder, "bramble.png"), 0f, 0f, scene);
+                panel.gameObject.SetActive(false);
+            }
         }
 
         // Detected surfaces as a scan shows them: a floor and a table-height patch, mid-wave and after.

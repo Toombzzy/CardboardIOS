@@ -66,6 +66,9 @@ namespace CardboardXR.Stereo
         public byte[] ReadMesh(string id) => Store.ReadMesh(id);
         public byte[] ReadTidy(string id) => Store.ReadTidy(id);
         public void SaveTidy(string id, byte[] mesh) => Store.SaveTidy(id, mesh);
+        public List<RoomGap> Gaps(string id) => Store.Gaps(id);
+        public void SetGaps(string id, List<RoomGap> gaps) => Store.SetGaps(id, gaps);
+        public void ChooseGap(string id, int index, GapChoice choice) => Try(() => Store.ChooseGap(id, index, choice));
 
         // Writes a scan as it was measured to the app's folder in the iPhone's Files app, as a 3D file. Gives the file's name, or null. It never leaves the phone by itself.
         public async Awaitable<string> SaveObj(string id, string name)

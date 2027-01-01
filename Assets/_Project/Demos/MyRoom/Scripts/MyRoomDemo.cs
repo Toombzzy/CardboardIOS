@@ -32,6 +32,7 @@ namespace CardboardXR.Demos.MyRoom
         M3Button m_LineUp;
         M3Button m_Compare;
         M3Button m_Save;
+        GapCards m_Gaps;
         readonly Row[] m_Rows = new Row[k_Rows];
         int m_Page;
         // Whether Compare went into the room itself, and so leaves it again.
@@ -64,6 +65,9 @@ namespace CardboardXR.Demos.MyRoom
 
         public override void OnDemoExit(CoreServices core)
         {
+            if (m_Gaps != null)
+                Destroy(m_Gaps.gameObject);
+            m_Gaps = null;
             core.RoomScan.Cancel();
             SetCompare(false);
             m_IsInside = false;
@@ -82,6 +86,17 @@ namespace CardboardXR.Demos.MyRoom
                 m_Panel.gameObject.SetActive(!scanning);
             if (!scanning)
                 UpdatePanel();
+            UpdateGaps(scanning);
+        }
+
+        // On the walls themselves, so only in the room, or over the real one while it's the tidy copy that shows.
+        void UpdateGaps(bool scanning)
+        {
+            var view = m_Core.RoomMesh;
+            if (m_Gaps == null)
+                m_Gaps = new GameObject("Gaps").AddComponent<GapCards>();
+            var shows = view.TryGetShown(out var place) && !scanning && m_IsInside && view.IsTidy && !view.IsChanging;
+            m_Gaps.Show(shows ? view.Gaps : null, view.Compare, place, m_Core.Head.position, view.Choose);
         }
 
         void UpdatePanel()
@@ -94,6 +109,7 @@ namespace CardboardXR.Demos.MyRoom
             else if (!view.Compare || !view.IsLinedUp || Time.frameCount % 15 == 0)
                 Set(m_Status, view.Compare && view.IsLinedUp
                 ? CompareStatus(view.IsTidy, view.IsChanging, room.LastCheck.share, room.LastCheck.off, Time.unscaledTime - room.LastCheck.at)
+                : m_IsInside && view.IsReady && !view.IsChanging && GapCards.Unanswered(view.Gaps) is > 0 and var gaps ? GapStatus(gaps, view.IsLinedUp)
                 : Status(room.IsSupported, room.HasRoom, view.Viewed != null || room.MeshId != null, room.State, view.IsReady, view.IsLinedUp));
             UpdateRows();
             // Only where the user is can be lined up, or compared once it has been.
@@ -135,6 +151,12 @@ namespace CardboardXR.Demos.MyRoom
                 ? "Finding where you are in your room. Look around, and don't walk yet."
                 : "Not lined up with where you are, so don't walk by it. Look slowly around the real room, floor too, and it lines up once it's recognized.";
         }
+
+        // Public, for testing.
+        public static string GapStatus(int gaps, bool linedUp) =>
+            (gaps == 1 ? "One orange place in the walls wasn't scanned. Pinch Fill if it's solid, or Leave open if it's a doorway or window."
+                : $"{gaps} orange places in the walls weren't scanned. Pinch Fill where it's solid, or Leave open for doorways and windows.")
+            + (linedUp ? "" : " Not lined up, so don't walk by it.");
 
         // A page of the scans, newest first.
         void UpdateRows()

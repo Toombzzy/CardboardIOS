@@ -71,6 +71,38 @@ namespace CardboardXR.Stereo
             return Fewer(points, triangles, on, flats);
         }
 
+        // A flat place in the scan, for RoomModel: its middle, which way it faces, how large it is, and its points.
+        public struct FlatPlace
+        {
+            public Vector3 Middle;
+            public Vector3 Way;
+            public float Area;
+            public float Top;
+            public List<Vector3> Points;
+        }
+
+        public static List<FlatPlace> Flats(RoomMesh scan)
+        {
+            var triangles = WithoutCrumbs(scan.Points, scan.Triangles);
+            var around = new Around(scan.Points.Length, triangles);
+            var (ways, areas) = Ways(scan.Points, triangles, around);
+            var on = new int[scan.Points.Length];
+            var flats = FindFlats(scan.Points, ways, areas, around, on, false);
+            var places = new List<FlatPlace>();
+            foreach (var flat in flats)
+                places.Add(new FlatPlace { Middle = flat.Middle, Way = flat.Way, Area = flat.Area, Top = float.MinValue, Points = new List<Vector3>() });
+            for (var i = 0; i < on.Length; i++)
+            {
+                if (on[i] < 0)
+                    continue;
+                var place = places[on[i]];
+                place.Top = Mathf.Max(place.Top, scan.Points[i].y);
+                place.Points.Add(scan.Points[i]);
+                places[on[i]] = place;
+            }
+            return places;
+        }
+
         // The triangles at each point.
         sealed class Around
         {
@@ -181,7 +213,7 @@ namespace CardboardXR.Stereo
         }
 
         // Grows flat places from the flattest points on. on: which of them each point is on, or -1.
-        static List<Flat> FindFlats(Vector3[] points, Vector3[] ways, float[] areas, Around around, int[] on)
+        static List<Flat> FindFlats(Vector3[] points, Vector3[] ways, float[] areas, Around around, int[] on, bool join = true)
         {
             Array.Fill(on, -1);
             var beside = new List<int>();
@@ -215,7 +247,8 @@ namespace CardboardXR.Stereo
                     tried[member] = true;
                 }
             }
-            Join(flats, on);
+            if (join)
+                Join(flats, on);
             return flats;
         }
 

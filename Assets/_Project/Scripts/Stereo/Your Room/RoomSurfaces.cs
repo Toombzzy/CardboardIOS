@@ -13,6 +13,10 @@ namespace CardboardXR.Stereo
         const float k_Deepest = 0.25f;
         const float k_Skin = 0.001f;
 
+        // The scanned room, while it stands exactly on the real one. What AR finds of the same surfaces is then left out (PlaneCollider): the two are never at quite the same height,
+        // and things would jump from one to the other.
+        public static Collider Scanned { get; set; }
+
         static readonly RaycastHit[] s_Hits = new RaycastHit[16];
         static readonly Collider[] s_Near = new Collider[16];
 
@@ -26,7 +30,7 @@ namespace CardboardXR.Stereo
             {
                 var hit = s_Hits[i];
                 // What moves on the room's layer is a hand (HandTouch).
-                if (hit.rigidbody != null && (!things || hit.collider.gameObject.layer == k_RoomLayer) || own != null && hit.collider.transform.IsChildOf(own) ||
+                if (IsLeftOut(hit.collider) || hit.rigidbody != null && (!things || hit.collider.gameObject.layer == k_RoomLayer) || own != null && hit.collider.transform.IsChildOf(own) ||
                     found && hit.distance >= nearest.distance)
                     continue;
                 nearest = hit;
@@ -34,6 +38,12 @@ namespace CardboardXR.Stereo
             }
             return found;
         }
+
+        static bool IsLeftOut(Collider surface) => (surface.excludeLayers & 1) != 0;
+
+        // Whether this place on a surface is the scanned room's own, or as near to it as the two measurements are.
+        public static bool IsScanned(Vector3 place, Vector3 up, float within) =>
+            Scanned != null && Scanned.enabled && Scanned.Raycast(new Ray(place + up * within, -up), out _, 2f * within);
 
         // Where something let go of at a place goes, so that it isn't stuck in a table or a wall: in front of it, as seen from the eyes, and off its surface. A hand's
         // measured distance is easily a few centimeters off, and nothing stops it at a surface it doesn't quite touch.
@@ -55,7 +65,7 @@ namespace CardboardXR.Stereo
                 for (var i = 0; i < count; i++)
                 {
                     var other = s_Near[i];
-                    if (other.attachedRigidbody != null || other.transform.IsChildOf(body) || !Physics.ComputePenetration(thing, at, body.rotation, other,
+                    if (IsLeftOut(other) || other.attachedRigidbody != null || other.transform.IsChildOf(body) || !Physics.ComputePenetration(thing, at, body.rotation, other,
                             other.transform.position, other.transform.rotation, out var out_, out var deep))
                         continue;
                     at += out_ * (deep + k_Skin);

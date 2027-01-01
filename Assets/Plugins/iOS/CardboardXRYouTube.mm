@@ -13,9 +13,13 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMotion/CoreMotion.h>
 #import <ImageIO/ImageIO.h>
+#import <QuartzCore/QuartzCore.h>
 #import <Speech/Speech.h>
 #import <UIKit/UIKit.h>
+#import <VideoToolbox/VideoToolbox.h>
 #import <WebKit/WebKit.h>
+#include <deque>
+#include <mutex>
 
 extern "C" UIViewController* UnityGetGLViewController();
 
@@ -86,6 +90,177 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     return pixels;
 }
 
+// Reads the film the player makes of its video (eyes.txt), with the phone's video chip, and has each picture ready when it's due. They come a little sooner or later than
+// they were made, by how busy the phone is: shown as they come, motion stutters, so each waits until it's as old as the others.
+@interface CardboardXRFilm : NSObject
+// On a queue of its own: whether it could be read. Nothing else is for that queue.
+- (BOOL)read:(NSDictionary*)piece;
+// The newest picture that's due, if it wasn't taken yet, as 32-bit RGBA, top row first: 0 without one, 1 lying down, 2 upright. Any thread.
+- (int)copyInto:(void*)into capacity:(int)capacity;
+- (void)clear;
+@end
+
+@implementation CardboardXRFilm
+{
+    CMVideoFormatDescriptionRef _format;
+    VTDecompressionSessionRef _session;
+    NSData* _how;
+    std::mutex _lock;
+    std::deque<std::pair<CVPixelBufferRef, double>> _line;
+    // The least that a picture was late by, which creeps up again in case the phone's and the page's clocks drift.
+    double _late;
+    BOOL _began;
+}
+
+static const size_t k_FilmLine = 5;
+// How much later than the quickest each is shown, in seconds.
+static const double k_FilmWait = 0.035;
+
+- (void)dealloc
+{
+    [self clear];
+    [self endSession];
+}
+
+- (void)endSession
+{
+    if (_session != NULL)
+    {
+        VTDecompressionSessionInvalidate(_session);
+        CFRelease(_session);
+    }
+    if (_format != NULL)
+        CFRelease(_format);
+    _session = NULL;
+    _format = NULL;
+}
+
+- (void)clear
+{
+    std::lock_guard<std::mutex> guard(_lock);
+    for (auto& picture : _line)
+        CVPixelBufferRelease(picture.first);
+    _line.clear();
+    _began = NO;
+}
+
+- (BOOL)open:(NSData*)how width:(int)width height:(int)height
+{
+    [self endSession];
+    NSDictionary* more = @{ (id)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms : @{ @"avcC" : how } };
+    if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_H264, width, height, (__bridge CFDictionaryRef)more, &_format) != noErr)
+        return NO;
+    NSDictionary* into = @{ (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA) };
+    return VTDecompressionSessionCreate(kCFAllocatorDefault, _format, NULL, (__bridge CFDictionaryRef)into, NULL, &_session) == noErr;
+}
+
+- (BOOL)read:(NSDictionary*)piece
+{
+    NSString *film = piece[@"film"], *how = piece[@"how"];
+    NSNumber *at = piece[@"at"], *width = piece[@"width"], *height = piece[@"height"];
+    if (![film isKindOfClass:[NSString class]] || ![at isKindOfClass:[NSNumber class]] || ![width isKindOfClass:[NSNumber class]] || ![height isKindOfClass:[NSNumber class]])
+        return NO;
+    NSData* data = [[NSData alloc] initWithBase64EncodedString:film options:0];
+    if (data.length == 0)
+        return NO;
+    if ([how isKindOfClass:[NSString class]])
+    {
+        NSData* description = [[NSData alloc] initWithBase64EncodedString:how options:0];
+        if (description.length == 0)
+            return NO;
+        if (_session == NULL || ![description isEqualToData:_how])
+        {
+            _how = [self open:description width:width.intValue height:height.intValue] ? description : nil;
+            if (_how == nil)
+                return NO;
+        }
+    }
+    if (_session == NULL)
+        return NO;
+    CMBlockBufferRef block = NULL;
+    CMSampleBufferRef sample = NULL;
+    const size_t size = data.length;
+    BOOL read = NO;
+    if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, NULL, size, kCFAllocatorDefault, NULL, 0, size, kCMBlockBufferAssureMemoryNowFlag, &block) == noErr &&
+        CMBlockBufferReplaceDataBytes(data.bytes, block, 0, size) == noErr &&
+        CMSampleBufferCreateReady(kCFAllocatorDefault, block, _format, 1, 0, NULL, 1, &size, &sample) == noErr)
+    {
+        __block CVPixelBufferRef picture = NULL;
+        // Without the flag for it, this only returns once the picture is there.
+        OSStatus status = VTDecompressionSessionDecodeFrameWithOutputHandler(_session, sample, 0, NULL,
+            ^(OSStatus result, VTDecodeInfoFlags flags, CVImageBufferRef image, CMTime time, CMTime duration) {
+                if (result == noErr && image != NULL)
+                    picture = CVPixelBufferRetain(image);
+            });
+        if (status == kVTInvalidSessionErr)
+            [self endSession];
+        read = status == noErr && picture != NULL;
+        if (read)
+            [self add:picture at:at.doubleValue];
+        else if (picture != NULL)
+            CVPixelBufferRelease(picture);
+    }
+    if (sample != NULL)
+        CFRelease(sample);
+    if (block != NULL)
+        CFRelease(block);
+    return read;
+}
+
+- (void)add:(CVPixelBufferRef)picture at:(double)at
+{
+    std::lock_guard<std::mutex> guard(_lock);
+    double late = CACurrentMediaTime() - at;
+    _late = _began ? MIN(_late + 0.0005, late) : late;
+    _began = YES;
+    _line.push_back({ picture, at });
+    while (_line.size() > k_FilmLine)
+    {
+        CVPixelBufferRelease(_line.front().first);
+        _line.pop_front();
+    }
+}
+
+- (int)copyInto:(void*)into capacity:(int)capacity
+{
+    CVPixelBufferRef picture = NULL;
+    {
+        std::lock_guard<std::mutex> guard(_lock);
+        double now = CACurrentMediaTime();
+        while (!_line.empty() && _line.front().second + _late + k_FilmWait <= now)
+        {
+            if (picture != NULL)
+                CVPixelBufferRelease(picture);
+            picture = _line.front().first;
+            _line.pop_front();
+        }
+    }
+    if (picture == NULL)
+        return 0;
+    int width = (int)CVPixelBufferGetWidth(picture), height = (int)CVPixelBufferGetHeight(picture), got = 0;
+    BOOL upright = height > width;
+    if (width == (upright ? k_VideoHeight : k_VideoWidth) && height == (upright ? k_VideoWidth : k_VideoHeight) && capacity >= width * height * 4 &&
+        CVPixelBufferLockBaseAddress(picture, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess)
+    {
+        const uint8_t* from = (const uint8_t*)CVPixelBufferGetBaseAddress(picture);
+        size_t row = CVPixelBufferGetBytesPerRow(picture);
+        uint32_t* out = (uint32_t*)into;
+        for (int y = 0; y < height; y++, out += width)
+        {
+            const uint32_t* line = (const uint32_t*)(from + y * row);
+            // Red and blue the other way around.
+            for (int x = 0; x < width; x++)
+                out[x] = (line[x] & 0xff00ff00u) | (line[x] >> 16 & 0xffu) | (line[x] & 0xffu) << 16;
+        }
+        CVPixelBufferUnlockBaseAddress(picture, kCVPixelBufferLock_ReadOnly);
+        got = upright ? 2 : 1;
+    }
+    CVPixelBufferRelease(picture);
+    return got;
+}
+
+@end
+
 // A script message handler is kept by the web view that is kept by the controller; this breaks the ring.
 @interface CardboardXRMessageRelay : NSObject <WKScriptMessageHandler>
 @property(nonatomic, weak) id<WKScriptMessageHandler> target;
@@ -140,6 +315,9 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     NSData* _videoPicture;
     BOOL _videoPictureNew;
     BOOL _videoUpright;
+    // Or the film they come as.
+    CardboardXRFilm* _film;
+    dispatch_queue_t _filmQueue;
 }
 
 - (void)viewDidLoad
@@ -296,6 +474,7 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
         return;
     _videoPicture = nil;
     _videoPictureNew = NO;
+    [_film clear];
     _watchCount++;
     s_WantsCamera = NO;
     s_HasGaze = NO;
@@ -594,6 +773,7 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     _state = CardboardXRYouTubeWatching;
     _videoPicture = nil;
     _videoPictureNew = NO;
+    [_film clear];
     self.view.backgroundColor = UIColor.clearColor;
     [self showOverUnity];
     [_player removeFromSuperview];
@@ -604,10 +784,30 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
     [_player evaluateJavaScript:[NSString stringWithFormat:@"window.nativeCover && nativeCover(%@); 0", self.settings] completionHandler:nil];
 }
 
+// A piece of the film: the next ones need it, so they're read in the order they come. Away from the main thread, which draws the room.
+- (void)readFilm:(NSDictionary*)piece replyHandler:(void (^)(id, NSString*))replyHandler
+{
+    if (_film == nil)
+    {
+        _film = [[CardboardXRFilm alloc] init];
+        _filmQueue = dispatch_queue_create("cardboardxr.film", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    }
+    CardboardXRFilm* film = _film;
+    dispatch_async(_filmQueue, ^{
+        BOOL read = [film read:piece];
+        dispatch_async(dispatch_get_main_queue(), ^{ replyHandler(read ? @1 : @2, nil); });
+    });
+}
+
 // A picture of the video as a JPEG in base 64, and how the player is sent on for the next one.
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
                  replyHandler:(void (^)(id, NSString*))replyHandler
 {
+    if (_state == CardboardXRYouTubeInWindow && [message.body isKindOfClass:[NSDictionary class]])
+    {
+        [self readFilm:message.body replyHandler:replyHandler];
+        return;
+    }
     NSString* text = message.body;
     if (_state != CardboardXRYouTubeInWindow || ![text isKindOfClass:[NSString class]])
     {
@@ -648,6 +848,16 @@ static NSMutableData* PixelsFrom(CGImageRef image, int width, int height)
 // 0 without a new one, 1 for one lying down and 2 for an upright one, whose width and height are the other way around.
 - (int)copyVideo:(void*)into capacity:(int)capacity
 {
+    if (_state == CardboardXRYouTubeInWindow && _film != nil)
+    {
+        int got = [_film copyInto:into capacity:capacity];
+        if (got != 0)
+        {
+            // A single one from before the film was ready is older.
+            _videoPictureNew = NO;
+            return got;
+        }
+    }
     if (!_videoPictureNew || capacity < (int)_videoPicture.length)
         return 0;
     memcpy(into, _videoPicture.bytes, _videoPicture.length);

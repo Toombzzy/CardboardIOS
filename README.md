@@ -207,6 +207,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **My Room** (iPhone with LiDAR): your scanned room in VR, at its real size and, once it's recognized, lined up with
   the real one, so you can walk around in it: press *Walk in*. Its window opens by itself after a scan, and is in the app library. It says so when it isn't lined up. It only knows the room as it was scanned: watch out for
   anything moved since, and for people and pets.
+  The first time a scan is opened, the phone builds a clean model of it: flat walls, floor and roof that share their corners, with holes filled, and the furniture closed and rounded off. Large holes it can't be sure
+  about are marked in orange once you walk in, with *Fill* and *Leave open* on a card beside each. Virtual things stand on that model too, while lining up still goes by the scan itself.
+- **Bramble** (6DoF) is a hot pink creature that lives in your room as a cat would: it walks around, jumps onto the sofa or a table and down again, washes, naps, and comes to sit in front of you every minute or two. It goes on
+  wherever you look. *Call* makes it come, and *Put here* puts it on the floor in front of you. Hold your hand to it and it closes its eyes. It knows its way around best in a room you've scanned.
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. Keep still at the volume you want and it settles, and stays while you take your hand away; turn your thumb clearly and it
   follows again. It stops when you open your hand or take it away. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
@@ -226,7 +230,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   *Motion blur* (how long the camera may take over each image: lower is sharper as you move, it's kept in daylight, and by lamp light the camera takes one whole flicker of the lamps, or two or three in a dark room, so the picture doesn't flash; needs iOS 16),
   how far its live picture reaches (*Live picture size*), and where the camera sits from your eyes. *Spatial*, how virtual things and the real room meet: *Real room depth* (the
   camera's view in true 3D, on iPhones with LiDAR), *Hands over windows* (your real hand shows in front of a window it's in front of), *Real in front* (hands and furniture cover the virtual
-  things behind them), *Push with your hand*, *Shadows under things*, *Tidy room shape* (your scanned walls, floor and tables made truly flat, for things to stand on and for *My Room*; the room is still recognized by the scan itself; *Tidy copy* in *My Room* shows it over the real one, then the raw scan), the wall warning and *Hide behind furniture*. What's off there costs nothing. *Edges*: how
+  things behind them), *Push with your hand*, *Shadows under things*, *Tidy room shape* (the clean model of your scanned room, for things to stand on and for *My Room*; the room is still recognized by the scan itself; *Tidy copy* in *My Room* shows it over the real one, then the raw scan), the wall warning and *Hide behind furniture*. What's off there costs nothing. *Edges*: how
   far each eye sees outward, inward, up and down, an edge fade, *Fill in the room* (what the camera saw earlier around its
   picture; off by default, so all you see is live, with the picture's own colors fading out around it), and *Full screen size*, 60 to 150%, for videos and windows full screen. *Picture*: brightness, contrast, color, warmth, the screen's light, *Window shadows* and *Window opacity*. *Comfort*:
   3D depth, the size of menus and the pointer, distances, and the hold to recenter. *Speed*: sharpness, crispness, smoothing, hand tracking and pinch camera rates and head prediction. *Controls*: pinch sensitivity, a
@@ -262,7 +266,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   a second line with the song and *Previous*, *Pause* and *Next*, and its logo, which opens the window. Videos have the same line. Closing its window stops it.
 - **Safari** (iPhone only) is a window for any website: *Search* takes an address or words to search for, typed or spoken. It isn't Apple's Safari itself, so it doesn't have your bookmarks or passwords.
 - **The same buttons for every video**: YouTube, Netflix, Crunchyroll and videos in Safari have one bar, with *Big screen* and *Theatre*, and *Speak* to search by voice.
-- YouTube, Crunchyroll, Netflix, Spotify and your own videos play **one at a time**: starting one pauses the others, which stay paused. Games aren't part of it.
+- YouTube, Crunchyroll, Netflix, Spotify and your own videos play **one at a time**: starting one pauses the others, which stay paused. Games aren't part of it: a game goes on for 3 seconds after you look away from it, then waits until you look at it again.
 - **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
   Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
   look down at the ground and pinch to go back to the map. Street View is flat pictures from one spot, so there's no depth in it, and leaning doesn't move you.

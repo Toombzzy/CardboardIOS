@@ -92,6 +92,7 @@ namespace CardboardXR.UI
             ["volume_up"] = 0xe050,
             ["volume_down"] = 0xe04d,
             ["volume_off"] = 0xe04f,
+            ["pets"] = 0xe91d,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

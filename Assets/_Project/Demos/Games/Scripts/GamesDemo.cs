@@ -48,6 +48,10 @@ namespace CardboardXR.Demos.Games
         readonly int[] m_Size = new int[2];
         float m_Aspect;
         bool m_Paused;
+        readonly LookAway m_Away = new();
+
+        // It goes on for a moment after something else is looked at, and has to be drawn and stopped in time.
+        public override float BackgroundSeconds => m_Game == null ? 1f : m_Paused ? 0.1f : 0f;
         bool m_IsFull;
         bool m_LowerIsBig;
         const string k_OrderKey = "Games.ScreenOrder";
@@ -123,7 +127,14 @@ namespace CardboardXR.Demos.Games
 
         public override void OnUseChanged(bool inUse)
         {
+            // It goes on for a moment (LookAway), but what's pressed from here on is another app's.
             if (!inUse)
+                LetGo();
+        }
+
+        public override void OnSleep(bool asleep)
+        {
+            if (asleep)
                 Rest();
         }
 
@@ -140,10 +151,15 @@ namespace CardboardXR.Demos.Games
                 Rest();
         }
 
-        void Rest()
+        void LetGo()
         {
             ConsoleNative.Pad(0, 0f, 0f, 0f, 0f);
             m_Pinching = m_StickTouching = false;
+        }
+
+        void Rest()
+        {
+            LetGo();
             Pause(true);
         }
 
@@ -227,7 +243,7 @@ namespace CardboardXR.Demos.Games
                 m_IsFull = full;
                 LayOut();
             }
-            Pause(!IsInUse || SettingsSummoner.IsPanelOpen);
+            Pause(!m_Away.Update(m_Core.Demos.IsLookedAt(gameObject.scene), Time.unscaledTime) || SettingsSummoner.IsPanelOpen);
             m_Sound.On = state == ConsoleState.Running && !m_Paused;
             if (state == ConsoleState.Running)
             {
@@ -381,6 +397,7 @@ namespace CardboardXR.Demos.Games
             // It saves as it ends, which Begin waits for.
             ConsoleNative.Stop();
             m_Game = m_Waiting = GameFile.At(file);
+            m_Away.Reset();
             m_Problem = null;
             m_Aspect = 0f;
             m_LowerIsBig = m_HidesSmall = false;

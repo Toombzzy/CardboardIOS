@@ -889,6 +889,7 @@ namespace CardboardXR.Demos
             FollowFull();
             MoveSlides();
             var on = AppLookedAt();
+            m_LookedAt = on;
             if (PinchRouter.LastPinch != m_SeenPinch)
             {
                 m_SeenPinch = PinchRouter.LastPinch;
@@ -1050,6 +1051,11 @@ namespace CardboardXR.Demos
             }
             return null;
         }
+
+        App m_LookedAt;
+
+        // Whether the gaze is on a window of this scene's.
+        public bool IsLookedAt(Scene scene) => m_LookedAt != null && m_LookedAt.Scene == scene;
 
         // The app whose window the gaze is on, or null.
         App AppLookedAt()

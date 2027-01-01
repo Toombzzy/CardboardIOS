@@ -820,16 +820,77 @@ function askBest() {
   bestFor = about.id;
   try { document.getElementById("movie_player")?.setPlaybackQualityRange?.("medium", isUpright() ? "hd720" : "hd1080"); } catch {}
 }
+// The phone's own video chip makes the pictures into a video again, far smaller and sooner than single ones: 720p took 33 ms each as JPEGs. Where
+// it can't, or the app can't read it, it's those again. Pictures wait in line in the app, which shows each when it's due; here none is made while
+// these many are on their way, and every one that's made is sent, as each needs the one before it.
+const FILM = { codec: "avc1.640028", bitrate: 9e6, framerate: 30, ahead: 3, key: 90 };
+let film = null, filmOff = !window.VideoEncoder || !window.VideoFrame;
+function endFilm(why) {
+  const old = film; film = null;
+  try { if (old?.encoder.state !== "closed") old?.encoder.close(); } catch {}
+  if (why && !filmOff) { filmOff = true; tell({ kind: "note", text: `Pictures for the window one by one from here on: ${why}` }); }
+}
+const base64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
+function newFilm(width, height) {
+  endFilm();
+  const mine = film = { width, height, waiting: 0, count: 0, got: 0, sent: 0, heard: performance.now(), encoder: null };
+  mine.encoder = new VideoEncoder({
+    error: e => { if (mine === film) endFilm(e.message || "the encoder stopped"); },
+    output: (chunk, about) => {
+      if (mine !== film) return;
+      const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes);
+      const how = about?.decoderConfig?.description;
+      const message = { film: base64(bytes), key: chunk.type === "key", at: chunk.timestamp / 1e6, width, height };
+      // How to read it, with every picture that stands on its own: the app may have to start over.
+      if (how) mine.how = base64(ArrayBuffer.isView(how) ? new Uint8Array(how.buffer, how.byteOffset, how.byteLength) : new Uint8Array(how));
+      if (message.key) message.how = mine.how;
+      mine.got++; mine.waiting++;
+      // 0: no window for it any more; 2: the app couldn't read it.
+      window.webkit.messageHandlers.vrPicture.postMessage(message).catch(() => 2).then(said => {
+        mine.waiting--; mine.heard = performance.now();
+        if (said === 2 && mine === film && ++mine.bad > 2) endFilm("the app couldn't read them");
+        // Those after one it didn't take can't be read either, up to the next that stands on its own.
+        else if (said !== 1) mine.count = 0;
+        else if (said === 1) mine.bad = 0;
+      });
+    },
+  });
+  mine.bad = 0;
+  mine.encoder.configure({ codec: FILM.codec, width, height, bitrate: FILM.bitrate, framerate: FILM.framerate, latencyMode: "realtime", avc: { format: "avc" } });
+}
+// Whether another picture would only add to those that wait: in the encoder, which may hold some back for itself, or on their way to the app.
+function filmIsFull(now) {
+  if (!film) return false;
+  // Nothing comes out of it, or nothing goes through.
+  if (film.sent && now - film.heard > (film.got ? 2500 : 8000) && now - film.sent < 500) { endFilm("no pictures came"); return false; }
+  return film.waiting >= FILM.ahead || film.encoder.encodeQueueSize >= FILM.ahead;
+}
+// Whether it's been taken care of.
+function toFilm(canvas, now) {
+  if (filmOff) return false;
+  try {
+    if (!film || film.width !== canvas.width || film.height !== canvas.height) newFilm(canvas.width, canvas.height);
+    // After a pause, such as the video's own, it's had nothing to say for a while.
+    if (now - film.sent > 500) film.heard = now;
+    film.sent = now;
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(now * 1000) });
+    film.encoder.encode(frame, { keyFrame: film.count++ % FILM.key === 0 });
+    frame.close();
+    return true;
+  } catch (e) { endFilm(e.message || "it failed"); return false; }
+}
 let shot = null, sending = false, shotAt = 0, shotWords = "", windowed = false, shots = 0, shotsSince = 0, shotMs = 0;
 function picture(f) {
   const now = performance.now();
   windowed = true; look(now); askBest();
   if (!f.video) { hasFrame = false; return; }
-  if (sending || now - shotAt < SHOT.apart || !video || video.readyState < 2 || !video.videoWidth) return;
+  // Until the chip has warmed up, which can take seconds, single ones fill in.
+  const full = filmIsFull(now);
+  if (sending || full && film.got || now - shotAt < SHOT.apart || !video || video.readyState < 2 || !video.videoWidth) return;
   const fresh = !hasFrame || spoken !== shotWords || (video.requestVideoFrameCallback ? newFrame : video.currentTime !== lastTime);
   if (!fresh) return;
   newFrame = false; hasFrame = true; lastTime = video.currentTime; shotAt = now; shotWords = spoken;
-  const upright = isUpright(), { width, height } = upright ? UPRIGHT : SHOT;
+  const upright = isUpright(), { width, height } = filmOff ? (upright ? UPRIGHT : SHOT) : upright ? { width: 720, height: 1280 } : { width: 1280, height: 720 };
   if (shot?.width !== width || shot.height !== height) { shot = Object.assign(document.createElement("canvas"), { width, height }); shots = shotMs = 0; }
   const g = shot.getContext("2d", { alpha: false }), a = Math.min(width / video.videoWidth, height / video.videoHeight);
   const w = video.videoWidth * a, h = video.videoHeight * a;
@@ -837,16 +898,16 @@ function picture(f) {
   g.drawImage(video, (width - w) / 2, (height - h) / 2, w, h);
   const size = width / (upright ? 720 : 960);
   if (spoken) { g.save(); g.translate(width / 2 - 360 * size, height - 124 * size); g.scale(.6 * size, .6 * size); drawWords(g, spoken); g.restore(); }
-  const jpeg = shot.toDataURL("image/jpeg", SHOT.quality);
-  sending = true; shotMs += performance.now() - now;
+  const filmed = (full || toFilm(shot, now)) && film?.got > 0, jpeg = filmed ? null : shot.toDataURL("image/jpeg", SHOT.quality);
+  sending = !filmed; shotMs += performance.now() - now;
   if (!shots) shotsSince = now;
-  if (++shots === 90 && !upright && SHOT.width > 960 && shotMs / shots > SHOT.slow) {
+  if (++shots === 90 && !filmed && !upright && SHOT.width > 960 && shotMs / shots > SHOT.slow) {
     tell({ kind: "note", text: `Pictures of ${SHOT.width} x ${SHOT.height} took ${(shotMs / shots).toFixed(1)} ms each: smaller ones from here on` });
     SHOT.width = 960; SHOT.height = 540; shot = null;
   }
-  if (shots === 300) { tell({ kind: "note", text: `Pictures for the window, ${width} x ${height} of a ${video.videoWidth} x ${video.videoHeight} video: ${(300000 / (now - shotsSince)).toFixed(0)} a second, ${(shotMs / 300).toFixed(1)} ms each to make` }); shots = 0; shotMs = 0; }
+  if (shots === 300) { tell({ kind: "note", text: `${filmed ? "Film" : "Pictures"} for the window, ${width} x ${height} of a ${video.videoWidth} x ${video.videoHeight} video: ${(300000 / (now - shotsSince)).toFixed(0)} a second, ${(shotMs / 300).toFixed(1)} ms each to make` }); shots = 0; shotMs = 0; }
   if (!told) { told = true; tell({ kind: "drawing" }); }
-  window.webkit.messageHandlers.vrPicture.postMessage(jpeg.slice(jpeg.indexOf(",") + 1)).catch(() => {}).then(() => { sending = false; });
+  if (!filmed) window.webkit.messageHandlers.vrPicture.postMessage(jpeg.slice(jpeg.indexOf(",") + 1)).catch(() => {}).then(() => { sending = false; });
 }
 
 // ---------- the hand's skeleton ----------

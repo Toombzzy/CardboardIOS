@@ -244,3 +244,19 @@ MonoBehaviour:
     PlaysGames: 0
     ClosesMenu: 0
     Original: 1
+  - Id: bramble
+    Title: Bramble
+    Description: 'A pink creature that lives in your room like a cat: it walks around, jumps on the furniture, naps, and comes to sit with you.'
+    Tagline: A creature that lives in your room
+    Icon: pets
+    Tint: {r: 0.85, g: 0.12, b: 0.45, a: 1}
+    ScenePath: Assets/_Project/Demos/Bramble/Bramble.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 2
+      Hands: 2
+      ScanSurfaces: 1
+      KeepPlacedObjects: 0
+    PlaysGames: 0
+    ClosesMenu: 0
+    Original: 0

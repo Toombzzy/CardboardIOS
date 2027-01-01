@@ -10,7 +10,7 @@ namespace CardboardXR.Demos
 {
     // Records what the user sees as an ordinary video, one view rather than the phone's two, and saves it to their photos (CardboardXRRecorder.mm). It
     // takes the left eye's picture, which is drawn anyway, before the lenses' bending, cuts a wide piece out of its middle, and has the graphics chip hand it over
-    // when it's done with it, so nothing waits. Half of the frames is enough for a smooth video; a late one is left out. The recording has the sound Unity
+    // when it's done with it, so nothing waits. Half of the frames is enough for a smooth video, as long as they're evenly apart (RecordClock). The recording has the sound Unity
     // plays, such as games'; what a web page plays or draws over the view isn't in it. RecordButton starts and stops it. Logs [Recorder].
     public class ViewRecorder : MonoBehaviour
     {
@@ -18,7 +18,8 @@ namespace CardboardXR.Demos
         public const int k_Height = 900;
         const int k_PerSecond = 30;
         // Pictures on their way back from the graphics chip.
-        const int k_MostOnTheWay = 2;
+        // It takes them two or three frames, and a busy phone more: with fewer, every hitch left some out.
+        const int k_MostOnTheWay = 5;
 
         // As in the plug-in.
         public enum State
@@ -35,7 +36,7 @@ namespace CardboardXR.Demos
         RenderTexture m_Picture;
         RecordedSound m_Sound;
         double m_Began;
-        double m_Next;
+        readonly RecordClock m_Clock = new();
         int m_OnTheWay;
         int m_Taken;
         // Goes up with every recording: what comes in from the last one isn't for this one.
@@ -89,7 +90,8 @@ namespace CardboardXR.Demos
                 return;
             }
             m_State = State.Recording;
-            m_Began = m_Next = Time.realtimeSinceStartupAsDouble;
+            m_Began = Time.realtimeSinceStartupAsDouble;
+            m_Clock.Begin(Time.unscaledTimeAsDouble);
             m_Taken = 0;
             m_Which++;
             if (m_Picture == null)
@@ -156,16 +158,15 @@ namespace CardboardXR.Demos
         // The last frame's picture, once it's time for one.
         void Take()
         {
-            var now = Time.realtimeSinceStartupAsDouble;
-            // A little early is on time: frames don't come to the millisecond.
-            if (now < m_Next - 0.004)
+            // One that can't be taken now is taken a frame later, not a whole turn.
+            if (!m_Clock.IsTime(Time.unscaledTimeAsDouble, out var seconds))
                 return;
-            m_Next = Math.Max(m_Next + 1.0 / k_PerSecond, now);
             if (m_OnTheWay >= k_MostOnTheWay || !RecorderNative.Ready() || m_Core.Rig == null || !m_Core.Rig.TryGetEyePicture(out var eye, out var middle))
                 return;
             Copy(eye, middle, m_Picture);
             m_OnTheWay++;
-            m_Asked.Enqueue((m_Which, now - m_Began));
+            m_Clock.Took();
+            m_Asked.Enqueue((m_Which, seconds));
             AsyncGPUReadback.Request(m_Picture, 0, TextureFormat.RGBA32, m_OnPicture ??= OnPicture);
         }
 
@@ -206,6 +207,36 @@ namespace CardboardXR.Demos
             if (size.y > 1f)
                 size = new Vector2(picture.y * shape / picture.x, 1f);
             return new Rect(Mathf.Clamp(middle.x - size.x / 2f, 0f, 1f - size.x), Mathf.Clamp(middle.y - size.y / 2f, 0f, 1f - size.y), size.x, size.y);
+        }
+
+        // Which frames a recording takes, and what time it says each was at: that of the screen's own steps of a 60th, not when the phone got round to it, which is some
+        // milliseconds off either way and looks like stutter. Public, for testing.
+        public sealed class RecordClock
+        {
+            const double k_Step = 1.0 / 60.0;
+            const int k_Every = 60 / k_PerSecond;
+
+            double m_Start;
+            long m_Last;
+            long m_Now;
+
+            public void Begin(double now)
+            {
+                m_Start = now;
+                m_Last = -k_Every;
+                m_Now = 0;
+            }
+
+            // now: when this frame began.
+            public bool IsTime(double now, out double seconds)
+            {
+                // Two frames that round to one step are still two.
+                m_Now = Math.Max(m_Now + 1, (long)Math.Round((now - m_Start) / k_Step));
+                seconds = m_Now * k_Step;
+                return m_Now - m_Last >= k_Every;
+            }
+
+            public void Took() => m_Last = m_Now;
         }
 
         // All that Unity plays goes by here, on the sound thread, while recording.

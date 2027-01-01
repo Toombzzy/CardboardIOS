@@ -44,6 +44,33 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AGameGoesOnForThreeSecondsAfterALookAwayAndWaitsUntilItsLookedAt()
+        {
+            var away = new LookAway();
+            var now = 50f;
+            bool For(bool on, float seconds)
+            {
+                for (var i = 0; i < Mathf.RoundToInt(seconds * 60f); i++)
+                    away.Update(on, now += 1f / 60f);
+                return away.GoesOn;
+            }
+            Assert.IsTrue(For(true, 1f));
+            Assert.IsTrue(For(false, 2.9f), "not yet");
+            Assert.IsTrue(For(true, 0.1f));
+            Assert.IsTrue(For(false, 2.9f), "counted anew");
+            Assert.IsFalse(For(false, 0.2f), "three seconds");
+            Assert.IsFalse(For(true, 0.05f), "a glance across it");
+            For(false, 1f);
+            Assert.IsTrue(For(true, 0.3f));
+            For(false, 4f);
+            // While it waits it's only asked now and then.
+            away.Update(true, now += 0.1f);
+            Assert.IsFalse(away.GoesOn);
+            Assert.IsTrue(away.Update(true, now += 0.1f));
+            Assert.IsTrue(away.Update(false, now += 500f), "it slept: that's not looking away");
+        }
+
+        [Test]
         public void AGlanceOrTheOneInUseDoesNothing()
         {
             var focus = new WindowFocus();
