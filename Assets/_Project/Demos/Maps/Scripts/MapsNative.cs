@@ -11,11 +11,13 @@ namespace CardboardXR.Demos.Maps
         public const float k_Height = 630f;
         public const float k_StreetSize = 640f;
         // How many numbers Status gives.
-        public const int k_Status = 5;
+        public const int k_Status = 6;
 
 #if UNITY_IOS && !UNITY_EDITOR
         public const bool k_Available = true;
         [DllImport("__Internal")] static extern void CardboardXR_MapsPrepare(string page, string key);
+        [DllImport("__Internal")] static extern void CardboardXR_MapsWarm(string page, string key);
+        [DllImport("__Internal")] static extern void CardboardXR_MapsRest();
         [DllImport("__Internal")] static extern void CardboardXR_MapsShutdown();
         [DllImport("__Internal")] static extern void CardboardXR_MapsSleep(int on);
         [DllImport("__Internal")] static extern void CardboardXR_MapsAskPicture();
@@ -33,6 +35,8 @@ namespace CardboardXR.Demos.Maps
 #else
         public const bool k_Available = false;
         static void CardboardXR_MapsPrepare(string page, string key) { }
+        static void CardboardXR_MapsWarm(string page, string key) { }
+        static void CardboardXR_MapsRest() { }
         static void CardboardXR_MapsShutdown() { }
         static void CardboardXR_MapsSleep(int on) { }
         static void CardboardXR_MapsAskPicture() { }
@@ -50,6 +54,10 @@ namespace CardboardXR.Demos.Maps
 #endif
 
         public static void Prepare(string page, string key) => CardboardXR_MapsPrepare(page, key);
+        // Gets it ready to be opened, without a map (MapsWarmth).
+        public static void Warm(string page, string key) => CardboardXR_MapsWarm(page, key);
+        // Closed, but it may be opened again soon, and is then there at once. It ends by itself after a while, or when the phone needs the memory.
+        public static void Rest() => CardboardXR_MapsRest();
         public static void Shutdown() => CardboardXR_MapsShutdown();
         // Draws nothing more, or goes on.
         public static void Sleep(bool on) => CardboardXR_MapsSleep(on ? 1 : 0);
@@ -76,7 +84,8 @@ namespace CardboardXR.Demos.Maps
         // To the next place along the street in about this direction.
         public static void Walk(float heading) => CardboardXR_MapsDo("walk", heading, 0f, 0f);
         public static void Search(string wanted) => CardboardXR_MapsSearch(wanted);
-        // Whether the map is there, how many times Street View has opened, the way it faced then, the last Look drawn, and its zoom.
+        // Whether the map is there, how many times Street View has opened, the way it faced then, the last Look drawn, its zoom, and how
+        // far it has got (MapsTrouble).
         public static void Status(float[] into) => CardboardXR_MapsStatus(into);
         public static string TakeNote() => CardboardXR_MapsTakeNote() ?? "";
         public static string TakeProblem() => CardboardXR_MapsTakeProblem() ?? "";

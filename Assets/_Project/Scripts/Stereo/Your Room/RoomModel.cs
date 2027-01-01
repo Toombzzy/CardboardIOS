@@ -53,6 +53,8 @@ namespace CardboardXR.Stereo
         const int k_Rays = 48;
         const int k_Roundings = 8;
         const int k_ThingRays = 26;
+        // How thick a table's top is made, in cubes: thinner than one it could fall between two.
+        const float k_TopThick = 1.6f;
 
         struct Surface
         {
@@ -85,8 +87,9 @@ namespace CardboardXR.Stereo
         // What came of it, for the log and tests.
         public struct Report
         {
-            public int Surfaces, Cells, ShellTriangles;
-            public float Space, Shell, Seen;
+            public int Surfaces, Cells, ShellTriangles, Tops;
+            // Tops: of tables and the like, in square meters, and how much of them was scanned.
+            public float Space, Shell, Seen, TopArea, TopSeen;
             // What only the user can tell about, in the scan's axes.
             public List<RoomGap> Gaps;
         }
@@ -144,7 +147,7 @@ namespace CardboardXR.Stereo
             foreach (var border in shell)
                 AddSide(builtPoints, built, border, surfaces[border.Surface].Way, open[border.Front]);
             report.ShellTriangles = built.Count / 3;
-            var things = Things(samples, surfaces, cells, shell, open);
+            var things = Things(samples, surfaces, cells, shell, open, ref report);
             if (things != null)
             {
                 // Table tops flat, and fewer triangles on them.
@@ -904,7 +907,7 @@ namespace CardboardXR.Stereo
 
         // ---- What stands in it
 
-        static RoomMesh Things(List<Sample> samples, List<Surface> surfaces, List<Cell> cells, List<Border> shell, bool[] open)
+        static RoomMesh Things(List<Sample> samples, List<Surface> surfaces, List<Cell> cells, List<Border> shell, bool[] open, ref Report report)
         {
             Vector3 least = float.MaxValue * Vector3.one, most = float.MinValue * Vector3.one;
             foreach (var border in shell)
@@ -928,10 +931,59 @@ namespace CardboardXR.Stereo
             }
             grid.Settle();
             things = WithoutCrumbs(things, grid);
-            if (things.Count == 0)
+            var tops = Tops(samples, surfaces, shell, open, grid, inside);
+            if (things.Count == 0 && tops.Count == 0)
                 return null;
+            report.Tops = tops.Count;
+            foreach (var top in tops)
+            {
+                report.TopArea += top.Area;
+                report.TopSeen += Mathf.Min(top.SeenArea, top.Area);
+            }
             var field = Field(things, grid, inside);
+            foreach (var top in tops)
+                Lay(top, field, grid, inside);
+            Closed(field, grid, inside);
             return Surrounded(field, grid, inside, surfaces, shell);
+        }
+
+        static List<RoomTops.Top> Tops(List<Sample> samples, List<Surface> surfaces, List<Border> shell, bool[] open, Grid grid, bool[] inside)
+        {
+            float floor = 0f, largest = 0f;
+            foreach (var border in shell)
+                if (Mathf.Abs(surfaces[border.Surface].Way.y) > 0.95f && open[border.Front] == surfaces[border.Surface].Way.y > 0f && border.Area > largest)
+                    (floor, largest) = (surfaces[border.Surface].At * Mathf.Sign(surfaces[border.Surface].Way.y), border.Area);
+            var seen = new List<RoomTops.Seen>();
+            foreach (var sample in samples)
+            {
+                var at = grid.IndexOf(sample.At);
+                // What's on the edge of the room is in it as well as not.
+                if (at >= 0 && (inside[at] || at + 2 * grid.Z < inside.Length && inside[at + 2 * grid.Z]))
+                    seen.Add(new RoomTops.Seen { At = sample.At, Way = sample.Way, Area = sample.Area });
+            }
+            return largest > 0f ? RoomTops.Find(seen, floor, new Vector2(grid.From.x, grid.From.z), grid.Cube, grid.X, grid.Z) : new List<RoomTops.Top>();
+        }
+
+        // Makes a top solid: flat above, but for what stands on it, and with an edge all around.
+        static void Lay(RoomTops.Top top, float[] field, Grid grid, bool[] inside)
+        {
+            var high = (top.Height - grid.From.y) / grid.Cube;
+            for (var x = 0; x < grid.X; x++)
+                for (var z = 0; z < grid.Z; z++)
+                {
+                    var column = x * grid.Z + z;
+                    var out_ = top.Out[column] / grid.Cube;
+                    if (out_ >= 1f)
+                        continue;
+                    for (var y = Mathf.Max(0, (int)high - 4); y <= Mathf.Min(grid.Y - 1, (int)high + 3); y++)
+                    {
+                        var at = (x * grid.Y + y) * grid.Z + z;
+                        if (!inside[at])
+                            continue;
+                        float over = y + 0.5f - high, off = Mathf.Max(over, Mathf.Max(-over - k_TopThick, out_));
+                        field[at] = out_ < -0.25f && over > -1f && !top.Holds[column] ? Mathf.Clamp(over, -1f, 1f) : Mathf.Min(field[at], Mathf.Clamp(off, -1f, 1f));
+                    }
+                }
         }
 
         // Which cubes are in the open cells. Which side of every surface a place is on says which cell it's in.
@@ -1121,7 +1173,6 @@ namespace CardboardXR.Stereo
                 field[at] = value;
             }
             Smoothed(field, judged, stepX, stepY);
-            Closed(field, grid, inside);
             return field;
         }
 

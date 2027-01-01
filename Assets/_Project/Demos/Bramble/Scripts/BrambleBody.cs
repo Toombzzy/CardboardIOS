@@ -56,9 +56,14 @@ namespace CardboardXR.Demos.Bramble
         const float k_TailLength = 0.045f;
         // When in a stride each paw is set down: hind left, front left, hind right, front right; and at a run, those across from each other together.
         static readonly float[] k_Walk = { 0.25f, 0.75f, 0f, 0.5f };
-        static readonly float[] k_Run = { 0f, 0.5f, 0.5f, 0f };
-        // Of a stride, the share a paw is on the ground.
-        const float k_OnGround = 0.62f;
+        static readonly float[] k_Run = { 0.5f, 1f, 0f, 0.5f };
+        // Of a stride, the share a paw is on the ground, walking and at a run.
+        const float k_OnGround = 0.66f;
+        const float k_OnGroundRunning = 0.5f;
+        // A cat sets its paws down nearly in one line, so much nearer to it than it stands.
+        const float k_Narrow = 0.66f;
+        // How far from where it should be a paw may stay on the ground, in meters, as in a sharp turn.
+        const float k_MostOff = 0.07f;
         static readonly int k_ShellId = Shader.PropertyToID("_Shell");
         static readonly int k_Shells = 10;
 
@@ -87,10 +92,28 @@ namespace CardboardXR.Demos.Bramble
         bool m_HasHeading;
         float m_Turning;
         readonly float[] m_Step = new float[4];
+        // Of each leg while it walks: where its paw was last, how far that was from where it belongs when it was lifted and when in its swing, how far its wrist or heel is bent over its
+        // toes, in degrees, and where its shoulder or hip has moved to.
+        readonly Vector3[] m_Place = new Vector3[4];
+        readonly Vector3[] m_Off = new Vector3[4];
+        readonly float[] m_Lifted = { -1f, -1f, -1f, -1f };
+        readonly float[] m_Bend = new float[4];
+        readonly Vector3[] m_Shoulder = new Vector3[4];
+        readonly float[] m_Along = new float[4];
+        readonly float[] m_Load = new float[4];
+        // How the hips and the chest turn aside and tip to a side with the steps, in degrees.
+        Vector2 m_HipsSway, m_ChestSway;
+        // How it really moves over the ground, from its own side, in meters a second.
+        Vector3 m_Velocity;
+        Vector3 m_LastAt;
+        Quaternion m_LastTurn = Quaternion.identity;
+        float m_TailRaised;
 
         // Something nice is happening to it, such as a hand that strokes it: it half closes its eyes.
         public bool IsPleased { get; set; }
         float m_Pleased;
+        // How much room there is behind it for its tail, in meters: near a wall it goes up.
+        public float TailRoom { get; set; } = 1f;
 
         public Act Act
         {
@@ -198,7 +221,7 @@ namespace CardboardXR.Demos.Bramble
         {
             var pose = new Pose
             {
-                Hips = new Vector3(0f, 0.2f, -0.13f), Chest = new Vector3(0f, 0.205f, 0.1f), Head = new Vector3(0f, 0.285f, 0.178f),
+                Hips = new Vector3(0f, 0.2f, -0.13f), Chest = new Vector3(0f, 0.205f, 0.1f), Head = new Vector3(0f, 0.277f, 0.185f),
                 Paw0 = PawRest(0), Paw1 = PawRest(1), Paw2 = PawRest(2), Paw3 = PawRest(3), TailUp = 8f, TailBend = 6f,
             };
             switch (act)
@@ -297,6 +320,10 @@ namespace CardboardXR.Demos.Bramble
         // speed: forward, in meters a second. lookAt: a place in the world to look at, or null. ground: how high the ground is under a place in the world, from its transform, or null.
         public void Update(float deltaTime, float speed, Vector3? lookAt, Func<Vector3, float?> ground = null)
         {
+            var moved = m_HasHeading && deltaTime > 0f ? Quaternion.Inverse(m_Root.rotation) * (m_Root.position - m_LastAt) / deltaTime : Vector3.zero;
+            moved.y = 0f;
+            // AR putting the room right isn't walking.
+            m_Velocity = Vector3.Lerp(m_Velocity, Vector3.ClampMagnitude(moved, Mathf.Max(0.2f, 1.3f * speed)), Share(20f, deltaTime));
             deltaTime = Mathf.Min(deltaTime, 0.1f);
             m_Time += deltaTime;
             m_ActFor += deltaTime;
@@ -310,6 +337,13 @@ namespace CardboardXR.Demos.Bramble
             m_Pose = Pose.Lerp(m_Pose, Of(m_Act, m_ActFor), Share(quick, deltaTime));
             var pose = m_Pose;
             Walk(ref pose, speed, deltaTime);
+            m_LastAt = m_Root.position;
+            m_LastTurn = m_Root.rotation;
+            m_TailRaised = Mathf.Lerp(m_TailRaised, Mathf.Clamp01((0.3f - TailRoom) / 0.2f), Share(5f, deltaTime));
+            if (m_Act is Act.Stand or Act.Crouch or Act.Stretch)
+                pose.TailUp = Mathf.Lerp(pose.TailUp, 72f, m_TailRaised);
+            else if (m_Act != Act.Leap)
+                pose.TailCurl = Mathf.Lerp(pose.TailCurl, 36f, m_TailRaised);
             // It breathes, slowly when it sleeps.
             var breath = Mathf.Sin(m_Time * (m_Act == Act.Sleep ? 1.5f : 2.6f));
             pose.Chest.y += 0.0016f * breath;
@@ -324,45 +358,101 @@ namespace CardboardXR.Demos.Bramble
 
         void Walk(ref Pose pose, float speed, float deltaTime)
         {
-            // Turning where it stands takes steps too.
-            var steps = Mathf.Max(speed, m_Act == Act.Stand ? Mathf.Clamp01((Mathf.Abs(m_Turning) - 15f) / 60f) * 0.12f : 0f);
-            m_Walking = Mathf.MoveTowards(m_Walking, steps > 0.015f && m_Act == Act.Stand ? 1f : 0f, deltaTime / 0.18f);
+            var turning = m_Turning * Mathf.Deg2Rad;
+            // Turning where it stands takes steps too: its paws are about so far from its middle.
+            var steps = m_Act != Act.Stand ? 0f : Mathf.Max(m_Velocity.magnitude, Mathf.Abs(m_Turning) > 12f ? 0.14f * Mathf.Abs(turning) : 0f);
+            var goes = steps > 0.02f;
+            if (goes && m_Walking <= 0f)
+                for (var paw = 0; paw < 4; paw++)
+                    (m_Place[paw], m_Lifted[paw]) = (Get(pose, paw), -1f);
+            m_Walking = Mathf.MoveTowards(m_Walking, goes ? 1f : 0f, deltaTime / 0.25f);
             if (m_Walking <= 0f)
             {
                 m_Stride = 0f;
+                m_HipsSway = m_ChestSway = Vector2.zero;
+                Array.Clear(m_Bend, 0, 4);
+                Array.Clear(m_Shoulder, 0, 4);
                 return;
             }
             var run = Mathf.Clamp01((speed - 0.55f) / 0.35f);
-            // How far a paw goes back while it's on the ground.
-            var reach = Mathf.Lerp(0.075f, 0.17f, Mathf.Clamp01(steps / 0.9f));
-            m_Stride = Mathf.Repeat(m_Stride + deltaTime * k_OnGround * steps / reach, 1f);
+            var onGround = Mathf.Lerp(k_OnGround, k_OnGroundRunning, run);
+            // How far a paw goes back while it's on the ground: faster, its steps get longer more than they get quicker.
+            var reach = Mathf.Lerp(Mathf.Lerp(0.085f, 0.165f, Mathf.Clamp01(steps / 0.42f)), 0.185f, run);
+            m_Stride = Mathf.Repeat(m_Stride + deltaTime * onGround * steps / reach, 1f);
             var share = Mathf.SmoothStep(0f, 1f, m_Walking);
-            var still = speed < 0.02f ? 0f : 1f;
             for (var paw = 0; paw < 4; paw++)
             {
-                var at = Mathf.Repeat(m_Stride - Mathf.LerpAngle(k_Walk[paw] * 360f, k_Run[paw] * 360f, run) / 360f, 1f);
-                float along, lift = 0f;
-                if (at < k_OnGround)
+                var isFront = paw < 2;
+                var at = Mathf.Repeat(m_Stride - Mathf.Lerp(k_Walk[paw], k_Run[paw], run), 1f);
+                var rest = PawRest(paw);
+                rest.x *= k_Narrow;
+                // Which way the ground goes under this paw, for 1 as fast as it goes: in a turn that's another way for each.
+                var way = Vector3.ClampMagnitude(new Vector3(m_Velocity.x + turning * rest.z, 0f, m_Velocity.z - turning * rest.x) / Mathf.Max(steps, 0.02f), 1.3f);
+                // Where it was, now that the animal has gone on.
+                var was = Quaternion.Inverse(m_Root.rotation) * (m_LastAt + m_LastTurn * m_Place[paw] - m_Root.position);
+                was.y = 0f;
+                float along, lift, bend;
+                Vector3 off;
+                const float roll = 0.78f;
+                float rolled = isFront ? 36f : 24f;
+                if (at < onGround)
                 {
-                    along = 0.5f - at / k_OnGround;
+                    // It stays where it was set down. Toward the end its weight rolls over its toes.
+                    var gone = at / onGround;
+                    along = 0.5f - gone;
+                    var late = Mathf.SmoothStep(0f, 1f, (gone - roll) / (1f - roll));
+                    lift = 0.005f * late;
+                    bend = rolled * late;
+                    off = Vector3.ClampMagnitude(was - Flat(rest + reach * along * way), k_MostOff);
+                    m_Lifted[paw] = -1f;
+                    m_Load[paw] = Mathf.Sin(gone * Mathf.PI);
                 }
                 else
                 {
-                    var swing = (at - k_OnGround) / (1f - k_OnGround);
-                    along = Mathf.SmoothStep(-0.5f, 0.5f, swing);
-                    lift = Mathf.Sin(swing * Mathf.PI);
+                    var swing = (at - onGround) / (1f - onGround);
+                    // It leaves the ground and meets it again about as fast as that goes by, so it reaches a little too far and comes back.
+                    var slope = -0.75f * (1f - onGround) / onGround;
+                    along = -0.5f + swing * swing * (3f - 2f * swing) + slope * swing * (1f - swing) * (1f - 2f * swing);
+                    lift = (isFront ? Mathf.Lerp(0.026f, 0.046f, run) : Mathf.Lerp(0.019f, 0.04f, run)) * Mathf.Sin(Mathf.Pow(swing, 0.8f) * Mathf.PI) + 0.005f * (1f - swing);
+                    // Folded as it's pulled up, stretched out before it's set down, toes first a little up.
+                    var folded = isFront ? 74f : 42f;
+                    bend = swing < 0.3f ? Mathf.SmoothStep(rolled, folded, swing / 0.3f) : swing < 0.86f ? Mathf.SmoothStep(folded, -9f, (swing - 0.3f) / 0.56f) : Mathf.SmoothStep(-9f, 0f, (swing - 0.86f) / 0.14f);
+                    var belongs = Flat(rest + reach * along * way);
+                    if (m_Lifted[paw] < 0f)
+                        (m_Lifted[paw], m_Off[paw]) = (swing, Vector3.ClampMagnitude(was - belongs, 1.5f * k_MostOff));
+                    off = m_Off[paw] * (1f - Mathf.SmoothStep(0f, 1f, (swing - m_Lifted[paw]) / Mathf.Max(0.05f, 0.9f - m_Lifted[paw])));
+                    m_Load[paw] = -Mathf.Sin(swing * Mathf.PI);
                 }
-                var place = PawRest(paw) + new Vector3(0f, lift * Mathf.Lerp(0.024f, 0.045f, run), still * reach * along);
-                place.x *= 0.82f;
-                Set(ref pose, paw, Vector3.Lerp(Get(pose, paw), place, share));
+                var place = rest + reach * along * way + off + lift * Vector3.up;
+                if (!goes)
+                {
+                    // It stops: each paw is lifted back under it.
+                    var stands = Get(pose, paw);
+                    var far = Flat(stands - place).magnitude;
+                    place = Vector3.Lerp(stands, place, share) + 4f * share * (1f - share) * Mathf.Min(0.016f, 0.4f * far) * Vector3.up;
+                }
+                m_Place[paw] = place;
+                m_Along[paw] = along * way.z;
+                m_Bend[paw] = bend * share;
+                // A cat's shoulder blades slide over its ribs: that's half of a front step, and why they stand out in turn.
+                m_Shoulder[paw] = share * (isFront ? new Vector3(0f, 0.0055f * m_Load[paw], 0.03f * m_Along[paw]) : new Vector3(0f, 0.0015f * m_Load[paw], 0.006f * m_Along[paw]));
+                Set(ref pose, paw, place);
             }
+            // The side whose leg is ahead goes ahead, the one whose leg is in the air sinks, and the spine bends between the two.
+            var bent = Mathf.Clamp(0.07f * m_Turning, -12f, 12f);
+            m_HipsSway = share * new Vector2(5.5f * (m_Along[2] - m_Along[3]) - 0.5f * bent, 1.7f * (m_Load[3] - m_Load[2]));
+            m_ChestSway = share * new Vector2(4f * (m_Along[0] - m_Along[1]) + bent, 1.4f * (m_Load[1] - m_Load[0]));
             var beat = 4f * Mathf.PI * m_Stride;
-            pose.Hips += share * new Vector3(0.005f * Mathf.Sin(beat / 2f), 0.0045f * Mathf.Sin(beat), 0f);
-            pose.Chest += share * new Vector3(-0.003f * Mathf.Sin(beat / 2f), 0.0045f * Mathf.Sin(beat + 1.6f) - 0.006f, 0f);
-            // Its head goes low and ahead, and hardly bobs.
-            pose.Head += share * new Vector3(0f, Mathf.Lerp(-0.014f, -0.03f, run), Mathf.Lerp(0.01f, 0.022f, run));
-            pose.TailUp += share * Mathf.Lerp(16f, 4f, run);
+            pose.Hips += share * new Vector3(0.0035f * (m_Load[3] - m_Load[2]), 0.0035f * Mathf.Sin(beat) - 0.006f, 0f);
+            pose.Chest += share * new Vector3(0.003f * (m_Load[1] - m_Load[0]), 0.0035f * Mathf.Sin(beat + 1.6f) - 0.012f, 0f);
+            // Its head goes low and ahead and stays level, whatever the rest does.
+            pose.Head += share * new Vector3(0f, Mathf.Lerp(-0.034f, -0.04f, run), Mathf.Lerp(0.014f, 0.02f, run) + 0.0015f * Mathf.Sin(beat + 0.8f));
+            // Its tail hangs back and curves up at the end.
+            pose.TailUp += share * Mathf.Lerp(-16f, -6f, run);
+            pose.TailBend += share * Mathf.Lerp(5f, 1f, run);
         }
+
+        static Vector3 Flat(Vector3 way) => new(way.x, 0f, way.z);
 
         static Vector3 Get(in Pose pose, int paw) => paw switch { 0 => pose.Paw0, 1 => pose.Paw1, 2 => pose.Paw2, _ => pose.Paw3 };
 
@@ -401,6 +491,11 @@ namespace CardboardXR.Demos.Bramble
                 if (Mathf.Abs(yaw) < 115f)
                     to = new Vector2(Mathf.Clamp(yaw, -72f, 72f), Mathf.Clamp(Mathf.Atan2(way.y, new Vector2(way.x, way.z).magnitude) * Mathf.Rad2Deg, -35f, 42f));
             }
+            else if (m_Walking > 0f)
+            {
+                // Into the turn, before the rest of it.
+                to.x = Mathf.Clamp(0.22f * m_Turning, -32f, 32f);
+            }
             m_Look = Vector2.Lerp(m_Look, to, Share(4.5f, deltaTime));
         }
 
@@ -428,8 +523,8 @@ namespace CardboardXR.Demos.Bramble
         {
             var lean = Quaternion.Euler(0f, 0f, pose.Roll);
             var spine = Quaternion.LookRotation((pose.Chest - pose.Hips).normalized) * lean;
-            var hips = spine * Quaternion.Euler(-pose.HipsPitch * 0.5f, 0f, 0f);
-            var chest = spine * Quaternion.Euler(-pose.ChestPitch, 0f, 0f);
+            var hips = spine * Quaternion.Euler(-pose.HipsPitch * 0.5f, m_HipsSway.x, m_HipsSway.y);
+            var chest = spine * Quaternion.Euler(-pose.ChestPitch, m_ChestSway.x, m_ChestSway.y);
             Bone_(Bone.Hips, pose.Hips, hips);
             // A back rounds as it folds up.
             var folded = Mathf.Clamp01((0.23f - (pose.Chest - pose.Hips).magnitude) / 0.08f);
@@ -453,7 +548,7 @@ namespace CardboardXR.Demos.Bramble
                 Child(ear, Bone.Head, Quaternion.Euler(back, flick, 0f));
                 var lid = m_Lids[side];
                 // From up in the head to over the eye.
-                lid.localRotation = Quaternion.Euler(Mathf.Lerp(-132f, -6f, pose.Lids), side == 0 ? -17f : 17f, 0f);
+                lid.localRotation = Quaternion.Euler(Mathf.Lerp(-150f, -6f, pose.Lids), side == 0 ? -17f : 17f, 0f);
             }
             Tail(pose, hips);
             for (var paw = 0; paw < 4; paw++)
@@ -505,12 +600,12 @@ namespace CardboardXR.Demos.Bramble
             var upper = PawBone(paw) - 2;
             var (trunk, trunkAt) = isFront ? (Bone.Chest, pose.Chest) : (Bone.Hips, pose.Hips);
             Vector3 restA = BrambleShape.Rest[(int)upper], restB = BrambleShape.Rest[(int)upper + 1], restC = BrambleShape.Rest[(int)upper + 2];
-            var a = trunkAt + body * (restA - BrambleShape.Rest[(int)trunk]);
+            var a = trunkAt + body * (restA - BrambleShape.Rest[(int)trunk] + m_Shoulder[paw]);
             var place = Get(pose, paw);
-            // A paw in the air hangs a little.
+            // A paw in the air hangs a little; in a step it does more (Walk).
             var hang = Mathf.Clamp01((place.y - k_Ground - Mathf.Max(0f, m_Step[paw])) / 0.05f);
-            var c = place + (isFront ? Quaternion.Euler(45f * hang, 0f, 0f) * k_Wrist
-                : Quaternion.Euler(35f * hang, 0f, 0f) * Vector3.Slerp(k_Heel, k_HeelFlat.normalized * k_Heel.magnitude, pose.Flat));
+            var c = place + (isFront ? Quaternion.Euler(Mathf.Lerp(45f * hang, m_Bend[paw], m_Walking), 0f, 0f) * k_Wrist
+                : Quaternion.Euler(Mathf.Lerp(35f * hang, m_Bend[paw], m_Walking), 0f, 0f) * Vector3.Slerp(k_Heel, k_HeelFlat.normalized * k_Heel.magnitude, pose.Flat));
             float one = (restB - restA).magnitude, two = (restC - restB).magnitude;
             // Elbows point back, knees ahead and out.
             var b = Reach(a, ref c, one, two, isFront ? new Vector3(side * 0.25f, -0.1f, -1f) : new Vector3(side * 0.45f, 0.35f, 1f));
@@ -606,7 +701,7 @@ namespace CardboardXR.Demos.Bramble
             return mesh;
         }
 
-        // A teal iris around an upright pupil.
+        // A green iris, golden near the upright pupil.
         static Texture2D MakeIris()
         {
             const int size = 128;
@@ -616,9 +711,9 @@ namespace CardboardXR.Demos.Bramble
                 float x = (i % size + 0.5f) / size * 2f - 1f, y = (i / size + 0.5f) / size * 2f - 1f;
                 var far = Mathf.Sqrt(x * x + y * y);
                 var fibre = 0.5f + 0.5f * Mathf.Sin(Mathf.Atan2(y, x) * 46f + 3f * Mathf.Sin(far * 19f));
-                var color = Color.Lerp(new Color(0.62f, 0.95f, 0.72f), new Color(0.05f, 0.45f, 0.5f), Mathf.SmoothStep(0f, 1f, (far - 0.2f) / 0.55f)) * (0.86f + 0.14f * fibre);
+                var color = Color.Lerp(new Color(0.86f, 0.80f, 0.42f), new Color(0.38f, 0.56f, 0.30f), Mathf.SmoothStep(0f, 1f, (far - 0.2f) / 0.55f)) * (0.86f + 0.14f * fibre);
                 color = Color.Lerp(color, new Color(0.03f, 0.05f, 0.07f), Mathf.SmoothStep(0f, 1f, (far - 0.74f) / 0.1f));
-                var pupil = Mathf.Sqrt(x * x / 0.045f + y * y / 0.3f);
+                var pupil = Mathf.Sqrt(x * x / 0.085f + y * y / 0.27f);
                 color = Color.Lerp(new Color(0.01f, 0.01f, 0.015f), color, Mathf.SmoothStep(0f, 1f, (pupil - 0.9f) / 0.2f));
                 // The light of a window in it, which makes it look alive.
                 color = Color.Lerp(color, Color.white, Mathf.SmoothStep(0f, 1f, (0.13f - new Vector2(x + 0.26f, y - 0.3f).magnitude) / 0.05f));

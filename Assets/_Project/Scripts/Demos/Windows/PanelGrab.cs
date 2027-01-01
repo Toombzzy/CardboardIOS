@@ -53,12 +53,21 @@ namespace CardboardXR.Demos
         Pose m_InSession;
         int m_Space = -1;
 
+        // The same in the scanned room's axes, and which room, for when AR has been off and on: its own space is another one then, but the room is the same. The window waits in
+        // front of the user meanwhile, and goes back once the room is surely known, unless that takes so long, in seconds, that they'll have settled for where it is.
+        Pose m_InScan;
+        string m_Scan = "";
+        float m_WaitsUntil = float.NegativeInfinity;
+        const float k_WaitSeconds = 20f;
+
         public void Lock(bool locked)
         {
             var core = CoreServices.Instance;
             if (!PlacedByOwner)
                 Place.Put(core != null ? core.Head.position : Vector3.zero, transform.position, Place.Facing);
             Place.Lock(locked, core != null ? core.Head.position : Vector3.zero);
+            m_Scan = "";
+            m_WaitsUntil = float.NegativeInfinity;
             // Unlocked, it's still where the user wants it.
             m_Kept |= !PlacedByOwner;
             Debug.Log($"[Demos] {name} {(locked ? "locked where it is" : "unlocked")}");
@@ -135,6 +144,8 @@ namespace CardboardXR.Demos
                 core.Room.ForgetScreen(name);
                 m_IsInRoom = true;
             }
+            if (IsLocked && m_Scan.Length > 0)
+                m_WaitsUntil = Time.unscaledTime + k_WaitSeconds;
             var pose = ToWorld(m_InFront, core.Head.position, PanelPlace.HeadYaw(core.Head, 0f));
             Place.LetGo(core.Head.position);
             m_Kept = false;
@@ -147,6 +158,20 @@ namespace CardboardXR.Demos
         {
             if (!IsLocked || PlacedByOwner || !sixDof || core.Fusion.IsRecentering || core.Demos != null && core.Demos.IsFull(gameObject.scene))
                 return;
+            if (core.Room != null && core.Room.IsSure)
+            {
+                if (Time.unscaledTime < m_WaitsUntil && core.Room.Id == m_Scan)
+                {
+                    var there = m_InScan.GetTransformedBy(core.Room.InWorld);
+                    Stability.Report(StabilityEvent.ScreenMoved, Vector3.Distance(transform.position, there.position), $"{name}, which is locked, put back at its spot in the room");
+                    transform.SetPositionAndRotation(there.position, there.rotation);
+                    Place.Put(core.Head.position, there.position, Place.Facing);
+                    Place.Lock(true, core.Head.position);
+                }
+                m_WaitsUntil = float.NegativeInfinity;
+                m_Scan = core.Room.Id;
+                m_InScan = InSession(new Pose(transform.position, transform.rotation), core.Room.InWorld);
+            }
             m_InSession = InSession(new Pose(transform.position, transform.rotation), core.Fusion.SessionToWorld);
             m_Space = core.Fusion.Spaces;
         }

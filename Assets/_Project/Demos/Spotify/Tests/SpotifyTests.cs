@@ -1,3 +1,4 @@
+using CardboardXR.Demos.Disney;
 using CardboardXR.Demos.Netflix;
 using CardboardXR.Demos.Safari;
 using CardboardXR.UI;
@@ -13,6 +14,7 @@ namespace CardboardXR.Demos.Spotify.Tests
         {
             Assert.AreEqual("https://open.spotify.com/search/one%20%26%20two%2Fthree", SpotifyDemo.SearchAddress("one & two/three"));
             Assert.AreEqual("https://www.netflix.com/search?q=one%20two", NetflixDemo.SearchAddress("one two"));
+            Assert.AreEqual("https://www.disneyplus.com/browse/search#cr-search=one%20%26%20two", DisneyDemo.SearchAddress("one & two"));
         }
 
         [TestCase("bbc.co.uk", "https://bbc.co.uk")]

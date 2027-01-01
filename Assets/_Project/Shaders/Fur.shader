@@ -117,14 +117,17 @@ Shader "CardboardXR/Fur"
                     hair = lerp(all, one, near);
                     clip(hair - 0.02);
                 }
-                // Darker down between the hairs, and no two quite alike.
-                half3 color = input.color.rgb * lerp(1.0, 0.82 + 0.36 * own.y, _Shell > 0.0 ? near : 0.0) * lerp(0.8, 1.12, _Shell > 0.0 ? _Shell : saturate(1.0 - input.color.a * 3.0));
+                // Darker down between the hairs, and no two quite alike; less so in short fur, where that would be dots.
+                half deep = saturate(input.color.a * 2.5);
+                half3 color = input.color.rgb * lerp(1.0, 1.0 + (0.36 * own.y - 0.18) * (0.25 + 0.75 * deep), _Shell > 0.0 ? near : 0.0)
+                            * lerp(1.0, lerp(0.8, 1.12, _Shell > 0.0 ? _Shell : saturate(1.0 - input.color.a * 3.0)), 0.3 + 0.7 * deep);
                 half3 normal = normalize(input.normalWS);
                 half3 toEye = GetWorldSpaceNormalizeViewDir(input.positionWS);
                 Light light = GetMainLight(TransformWorldToShadowCoord(input.positionWS + 0.006 * normal));
                 half shadow = lerp(light.shadowAttenuation, 1.0, GetMainLightShadowFade(input.positionWS));
-                // Light goes some way into fur, so it wraps around; none of it shines.
-                half sun = saturate((dot(normal, light.direction) + 0.35) / 1.35) * lerp(0.25, 1.0, shadow);
+                // Light goes some way into fur, so it wraps around; none of it shines. Where it only just gets to, the animal's own shadow would be a hard line across that.
+                half toSun = dot(normal, light.direction);
+                half sun = saturate((toSun + 0.35) / 1.35) * lerp(0.42, 1.0, lerp(1.0, shadow, saturate(toSun * 3.5)));
                 half sky = 0.72 + 0.28 * normal.y;
                 half rim = pow(saturate(1.0 - dot(normal, toEye)), 3.0) * 0.22;
                 half3 lit = color * (light.color * (sun + rim) + SampleSH(normal) * sky);

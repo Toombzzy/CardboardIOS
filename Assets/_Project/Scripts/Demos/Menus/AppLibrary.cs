@@ -120,6 +120,8 @@ namespace CardboardXR.Demos
 
         // The library appeared.
         public event System.Action Shown;
+        // The same, for an app that wants to get ready and isn't there yet to ask the library itself.
+        public static event System.Action Opened;
 
         public bool IsShown => m_Root != null && M3Fade.IsShown(m_Root.gameObject);
         // Which page shows, from 0, and how many there are.
@@ -243,6 +245,7 @@ namespace CardboardXR.Demos
                 Build();
             if (show && !IsShown)
             {
+                Opened?.Invoke();
                 m_ShownAt = Time.unscaledTime;
                 ShowShelf(m_Demos.Current switch { { PlaysGames: true } => Shelf.Games, { Original: true } => Shelf.Originals, _ => Shelf.Apps });
                 ShowPage(PageOf(RunningIndex(), m_Rows));

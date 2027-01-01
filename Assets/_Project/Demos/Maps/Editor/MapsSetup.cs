@@ -26,10 +26,8 @@ namespace ProjectBootstrap
         public override void BuildScene(string folder)
         {
             var serialized = new SerializedObject(new GameObject("Maps Demo").AddComponent<MapsDemo>());
-            var page = AssetDatabase.LoadAssetAtPath<TextAsset>($"{folder}/page.html");
-            if (page == null)
-                Debug.LogError($"[Maps] Missing {folder}/page.html");
-            serialized.FindProperty("m_PageText").objectReferenceValue = page;
+            if (AssetDatabase.LoadAssetAtPath<TextAsset>($"{folder}/Resources/{MapsWarmth.k_Page}.html") == null)
+                Debug.LogError($"[Maps] Missing {folder}/Resources/{MapsWarmth.k_Page}.html");
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
     }

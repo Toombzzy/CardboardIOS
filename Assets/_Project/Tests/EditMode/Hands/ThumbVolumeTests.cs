@@ -246,6 +246,94 @@ namespace CardboardXR.Stereo.Tests
             Assert.IsFalse(guard.IsOpenBack, "a thumbs up from behind");
         }
 
+        // A palm that comes up for the menu doesn't click what's looked at, and only in doubtful moments does a pinch have to last.
+        [Test]
+        public void APalmComingUpClicksNothingAndAHandAtRestClicksAtOnce()
+        {
+            var guard = new GestureGuard();
+            var joints = Hand(0f);
+            Watch(guard, joints, -0.1f, 0.3f);
+            Assert.AreEqual(GestureGuard.k_SureSeconds, guard.HoldSeconds, "it only just came");
+            Watch(guard, joints, -0.1f, 0.5f);
+            Assert.AreEqual(0f, guard.HoldSeconds, "at rest");
+            Watch(guard, joints, 0.7f, 0.05f);
+            Assert.IsFalse(guard.IsPalmUp, "a glimpse");
+            Watch(guard, joints, 0.7f, 0.1f);
+            Assert.IsTrue(guard.IsPalmUp, "before the button shows");
+            Assert.Less(GestureGuard.k_PalmSeconds, PalmFacingState.k_ShowSeconds);
+            Watch(guard, joints, 0f, 0.15f);
+            Assert.IsTrue(guard.IsPalmUp, "still turning away");
+            Watch(guard, joints, 0f, 0.2f);
+            Assert.IsFalse(guard.IsPalmUp);
+            Assert.AreEqual(GestureGuard.k_SureSeconds, guard.HoldSeconds, "on its way down");
+            Watch(guard, joints, 0f, 0.9f);
+            Assert.AreEqual(0f, guard.HoldSeconds);
+            for (var i = 0; i < 20; i++)
+            {
+                for (var j = 0; j < joints.Length; j++)
+                    joints[j].x += 0.55f * k_Frame;
+                guard.Update(true, joints, Vector3.zero, 0f, k_Frame);
+            }
+            Assert.IsTrue(guard.MayPinch);
+            Assert.AreEqual(GestureGuard.k_SureSeconds, guard.HoldSeconds, "on the move");
+        }
+
+        // The times are from the phone's logs: presses 0.10 to 0.16 s after the button showed weren't meant, those from 0.36 s on were.
+        [Test]
+        public void ThePalmsButtonWaitsForFingersThatOpened()
+        {
+            bool Pressed(float after, float gapBefore)
+            {
+                var gate = new PalmButtonGate();
+                for (var t = 0f; t < after; t += k_Frame)
+                    gate.Update(true, gapBefore, k_Frame);
+                // The pinch itself has to last.
+                for (var t = 0f; t < GestureGuard.k_SureSeconds; t += k_Frame)
+                    gate.Update(true, 0.25f, k_Frame);
+                return gate.IsReady;
+            }
+            foreach (var after in new[] { 0.10f, 0.13f, 0.16f })
+                Assert.IsFalse(Pressed(after, 1.8f), $"after {after} s");
+            foreach (var after in new[] { 0.36f, 0.40f, 0.68f, 1.39f })
+                Assert.IsTrue(Pressed(after, 1.8f), $"after {after} s");
+            Assert.IsFalse(Pressed(1f, 0.3f), "its fingers never opened");
+            var hidden = new PalmButtonGate();
+            hidden.Update(true, 2f, 1f);
+            Assert.IsTrue(hidden.IsReady);
+            hidden.Update(false, 2f, k_Frame);
+            Assert.IsFalse(hidden.IsReady);
+        }
+
+        // In the logs a click 0.55 s after the menu closed wasn't meant. After it opens the user wants to wait no longer than half a second.
+        [Test]
+        public void TheMomentAfterTheMenuOpensOrClosesIsQuiet()
+        {
+            Assert.That(SettingsSummoner.k_QuietAfterOpening, Is.InRange(0.3f, 0.5f));
+            Assert.That(SettingsSummoner.k_QuietAfterClosing, Is.InRange(0.56f, 1f));
+            var gaze = new GameObject("Gaze").AddComponent<CardboardXR.Interaction.GazePointer>();
+            try
+            {
+                PinchRouter.Quiet(5f);
+                PinchRouter.Handler = new TakesAll();
+                Assert.AreEqual(PinchRoute.Ignored, PinchRouter.Begin(PinchSource.Hand, gaze, true));
+                Assert.AreEqual(PinchRoute.Demo, PinchRouter.Begin(PinchSource.Controller, gaze, false), "a controller's button");
+                PinchRouter.Quiet(-1f);
+                Assert.AreEqual(PinchRoute.Demo, PinchRouter.Begin(PinchSource.Hand, gaze, true));
+            }
+            finally
+            {
+                PinchRouter.Quiet(-1f);
+                PinchRouter.Clear();
+                Object.DestroyImmediate(gaze.gameObject);
+            }
+        }
+
+        sealed class TakesAll : IPinchHandler
+        {
+            public bool TryBeginPinch(GameObject gazeTarget, PinchSource source) => true;
+            public void EndPinch() { }
+        }
+
         [Test]
         public void AHandSweepingPastDoesNotPinch()
         {

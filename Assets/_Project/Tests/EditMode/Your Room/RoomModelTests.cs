@@ -136,6 +136,52 @@ namespace CardboardXR.Stereo.Tests
             }
         }
 
+        // Seen only from above, a third of them missing and with holes, and the floor seen all the way under them: tables are whole all the same, and no larger than they are.
+        [Test]
+        public void TablesThatWereScannedBadlyAreWhole()
+        {
+            var misses = new System.Random(3);
+            var round = new Vector3(3f, k_Table, 4.05f);
+            bool Missed() => misses.NextDouble() < 0.33;
+            Sheet(new Vector3(0.8f, 0.72f, 0.5f), 0.9f * Vector3.forward, 1.6f * Vector3.right,
+                p => Missed() || p.x is > 1.3f and < 1.7f && p.z is > 0.7f and < 1f || p.x > 2.15f && p.z > 1.2f);
+            Sheet(round - new Vector3(0.5f, 0f, 0.5f), Vector3.forward, Vector3.right, p => Missed() || (p - round).magnitude > 0.5f);
+            // A counter around a corner.
+            Sheet(new Vector3(0.05f, 0.9f, 3.9f), 0.9f * Vector3.forward, 0.5f * Vector3.right, _ => Missed());
+            Sheet(new Vector3(0.55f, 0.9f, 4.3f), 0.5f * Vector3.forward, 0.8f * Vector3.right, _ => Missed());
+            var model = RoomModel.Modelled(Scan(), out var report);
+            TestContext.WriteLine($"{report.Tops} tops, {report.TopArea:F2} m2, {report.TopSeen:F2} of it seen");
+            var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            var room = new GameObject("Room", typeof(MeshCollider));
+            try
+            {
+                mesh.SetVertices(model.Points);
+                mesh.SetTriangles(model.Triangles, 0);
+                var collider = room.GetComponent<MeshCollider>();
+                collider.sharedMesh = mesh;
+                float Under(float x, float z) =>
+                    collider.Raycast(new Ray(Quaternion.AngleAxis(25f, Vector3.up) * new Vector3(x, 1.5f, z), Vector3.down), out var hit, 3f) ? hit.point.y : -1f;
+                for (var x = 0.88f; x < 2.33f; x += 0.05f)
+                    for (var z = 0.58f; z < 1.33f; z += 0.05f)
+                        Assert.AreEqual(0.72f, Under(x, z), 0.015f, $"the long table at {x:F2}, {z:F2}");
+                for (var turn = 0; turn < 24; turn++)
+                    for (var far = 0f; far < 0.43f; far += 0.06f)
+                    {
+                        var p = round + Quaternion.Euler(0f, 15f * turn, 0f) * (far * Vector3.forward);
+                        Assert.AreEqual(k_Table, Under(p.x, p.z), 0.015f, $"the round table at {far:F2}");
+                    }
+                foreach (var (x, z) in new[] { (2.56f, 3.61f), (3.44f, 3.61f), (2.56f, 4.49f), (3.44f, 4.49f), (0.7f, 1.6f), (2.5f, 1f), (0.9f, 4.05f), (1.25f, 4.1f) })
+                    Assert.AreEqual(0f, Under(x, z), 0.02f, $"the floor beside them at {x}, {z}");
+                Assert.AreEqual(0.9f, Under(0.3f, 4.1f), 0.015f);
+                Assert.AreEqual(0.9f, Under(1.1f, 4.6f), 0.015f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(room);
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
         // The piece of wall nobody scanned is asked about, and only that: not the floor under the table. Left open, things go through just there.
         [Test]
         public void TheUnseenPieceOfWallIsAskedAboutAndCanBeOpened()

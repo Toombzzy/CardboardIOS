@@ -36,8 +36,15 @@ namespace CardboardXR.Stereo
         float m_SinceEased = float.PositiveInfinity;
         float m_Hold = k_FirstHold;
 
+        // How long two frames are worked on at once after a Bluetooth device came or went, in seconds: iOS shows its own message over the app meanwhile, and with one the picture stopped for
+        // a second, twice (2026-12-31).
+        public const float k_SpareSeconds = 4f;
+
+        int m_Queue = 1;
+        float m_SpareFor;
+
         // How many frames are worked on at once, 1 or 2.
-        public int Queue { get; private set; } = 1;
+        public int Queue => m_SpareFor > 0f ? 2 : m_Queue;
         public int Step { get; private set; }
 
         // What to ask of Unity: one only when that can be taken (DeviceState.TakesOneFrame), or if it's one already.
@@ -52,10 +59,20 @@ namespace CardboardXR.Stereo
             return scale < k_LeastScale ? scale : smaller < k_LeastScale ? k_LeastScale : smaller;
         }
 
+        // A device came or went, or the screen stopped asking. Nothing else is learned from it.
+        public void Spare() => m_SpareFor = k_SpareSeconds;
+
         // Every frame: how long it took, in seconds, how long the graphics took, in milliseconds, and whether the phone is about to overheat (DeviceState.IsHot). scale is the user's. True if something changed.
         public bool Update(float deltaTime, float graphics, bool hot, float scale)
         {
             m_SinceEased += deltaTime;
+            if (m_SpareFor > 0f)
+            {
+                // A long stop doesn't count, since right after it is when it's needed.
+                m_SpareFor -= deltaTime > k_Hitch ? 0f : deltaTime;
+                Restart();
+                return m_SpareFor <= 0f && m_Queue < 2;
+            }
             if (deltaTime > k_Hitch)
             {
                 Restart();
@@ -98,9 +115,9 @@ namespace CardboardXR.Stereo
             if (m_SinceEased < k_TooEarly)
                 m_Hold = System.Math.Min(k_MostHold, m_Hold * 2f);
             m_SinceEased = float.PositiveInfinity;
-            if (Queue < 2)
+            if (m_Queue < 2)
             {
-                Queue = 2;
+                m_Queue = 2;
                 return true;
             }
             if (graphics < k_Heavy || Step + 1 >= k_Shares.Length || ScaleAt(scale, Step + 1) >= ScaleAt(scale, Step))
@@ -114,8 +131,8 @@ namespace CardboardXR.Stereo
             m_LightFor = 0f;
             if (Step > 0)
                 Step--;
-            else if (Queue > 1)
-                Queue--;
+            else if (m_Queue > 1)
+                m_Queue--;
             else
                 return false;
             m_SinceEased = 0f;

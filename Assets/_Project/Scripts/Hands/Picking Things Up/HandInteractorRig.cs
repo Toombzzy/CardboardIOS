@@ -52,6 +52,8 @@ namespace CardboardXR.Hands
         // How long one that started on the way, or too soon, waits to count, in seconds, and since when it has. Later it's a hand come to rest, not a click.
         const float k_WaitSeconds = 0.3f;
         float m_WaitsSince = -1f;
+        // Since when the fingers have been together and may pinch, in seconds: in a doubtful moment they have to stay so a little (GestureGuard.HoldSeconds).
+        float m_ClosedSince = -1f;
         // Whether this pinch took hold of something, rather than clicking.
         bool m_Grabbing;
         // Whether a demo claimed this pinch (PinchRouter.Handler), or a list follows it, rather than it clicking.
@@ -115,6 +117,7 @@ namespace CardboardXR.Hands
             if (!hasHand)
             {
                 EndPinch(lost: true);
+                m_ClosedSince = -1f;
                 m_Aims.Clear();
                 return;
             }
@@ -127,8 +130,15 @@ namespace CardboardXR.Hands
             var pinched = m_Feed.IsPinching;
             if (!pinched)
             {
+                if (m_ClosedSince >= 0f && !m_Pinched && !m_Stopped)
+                    Debug.Log($"[Hands] The fingers only met for {(now - m_ClosedSince) * 1000f:F0} ms as the hand moved or turned; not a pinch");
                 m_Stopped = false;
-                m_WaitsSince = -1f;
+                m_WaitsSince = m_ClosedSince = -1f;
+            }
+            else if (!m_Pinched && !m_Stopped && Guard.IsPalmUp && !SettingsSummoner.IsButtonShown)
+            {
+                Debug.Log("[Hands] Not a pinch: the palm faces the user");
+                m_Stopped = true;
             }
             else if (m_Pinched && Guard.IsOpenBack)
             {
@@ -143,6 +153,16 @@ namespace CardboardXR.Hands
             }
             // One that starts too soon or on the way waits a moment, and does nothing if it's over by then.
             pinched &= !m_Stopped && (m_Pinched || Guard.MayPinch);
+            if (pinched && !m_Pinched)
+            {
+                if (m_ClosedSince < 0f)
+                    m_ClosedSince = now;
+                pinched = now - m_ClosedSince >= Guard.HoldSeconds;
+            }
+            else if (!pinched)
+            {
+                m_ClosedSince = -1f;
+            }
             if (pinched == m_Pinched)
                 return;
             if (!pinched)
@@ -157,7 +177,7 @@ namespace CardboardXR.Hands
             m_Pinched = true;
             m_PinchFrame = Time.frameCount;
             // Aim with the ray from before the fingers closed, and keep that turn while it holds.
-            if (m_Aims.TryGetAt(now - k_AimLookbackSeconds, out var before))
+            if (m_Aims.TryGetAt(m_ClosedSince - k_AimLookbackSeconds, out var before))
             {
                 var line = new Ray(m_HandPoint.position, m_HandPoint.forward);
                 m_AimTurn = Quaternion.FromToRotation(line.direction, before.direction) * m_AimTurn;

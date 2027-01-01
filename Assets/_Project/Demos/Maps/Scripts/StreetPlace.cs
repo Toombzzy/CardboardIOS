@@ -11,7 +11,7 @@ namespace CardboardXR.Demos.Maps
     {
         // Points in the view the picture is fitted at, as tangents from straight ahead: well inside, where the lens and the eye are at their best.
         public const float k_Fit = 0.42f;
-        // Looking lower than this is at the way back to the map, which lies on the ground (page.html).
+        // Looking lower than this is at the way back to the map, which lies on the ground (maps-page.html).
         public const float k_DownPitch = -40f;
 
         // From the middle to the edge of the picture, as a tangent, by Google's zoom.

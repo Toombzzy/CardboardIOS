@@ -73,7 +73,7 @@ namespace CardboardXR.Demos.Bramble.Tests
 
         // What makes walking look real: a paw on the ground stays where it is while the animal goes on over it.
         [TestCase(0.2f)]
-        [TestCase(0.34f)]
+        [TestCase(0.42f)]
         [TestCase(0.95f)]
         public void NoPawSlidesWhileItWalks(float speed)
         {
@@ -99,7 +99,7 @@ namespace CardboardXR.Demos.Bramble.Tests
                     slid += new Vector2(now.x - before[paw].x, now.z - before[paw].z).magnitude;
                 }
             }
-            Assert.Greater(standing, 400);
+            Assert.Greater(standing, 330);
             Assert.Less(slid / standing / step, 0.12f * speed, "meters a second, of a paw that stands");
             Assert.Greater(lifted, 0.03f);
 
@@ -108,6 +108,67 @@ namespace CardboardXR.Demos.Bramble.Tests
                 root.position += speed * step * Vector3.forward;
                 body.Update(step, speed, null);
             }
+        }
+
+        // Nor do they swivel: in a turn each stays where it is until it's lifted, walking or not.
+        [TestCase(0f, 70f)]
+        [TestCase(0.35f, 60f)]
+        public void NoPawSlidesInATurn(float speed, float turn)
+        {
+            using var body = Body(out var root);
+            const float step = 1f / 60f;
+            var before = new Vector3[4];
+            float slid = 0f, off = 0f;
+            var standing = 0;
+            for (var i = 0; i < 360; i++)
+            {
+                root.rotation = Quaternion.Euler(0f, turn * i * step, 0f);
+                root.position += speed * step * root.forward;
+                body.Update(step, speed, null);
+                for (var paw = 0; paw < 4; paw++)
+                {
+                    var was = before[paw];
+                    var now = before[paw] = root.TransformPoint(body.PawAt(paw));
+                    if (i < 60)
+                        continue;
+                    var local = body.PawAt(paw);
+                    off = Mathf.Max(off, new Vector2(local.x, local.z - (paw < 2 ? 0.13f : -0.136f)).magnitude);
+                    if (now.y > 0.018f || was.y > 0.018f)
+                        continue;
+                    standing++;
+                    slid += new Vector2(now.x - was.x, now.z - was.z).magnitude;
+                }
+            }
+            TestContext.WriteLine($"{slid / standing / step * 100f:F2} cm/s, at most {off * 100f:F0} cm from where it stands");
+            Assert.Greater(standing, 330);
+            Assert.Less(slid / standing / step, 0.02f);
+            Assert.Less(off, 0.17f);
+        }
+
+        // Its steps are a cat's: about one and a half strides a second at a walk, in the order hind left, front left, hind right, front right.
+        [Test]
+        public void ItStepsAsACatDoes()
+        {
+            using var body = Body(out var root);
+            const float step = 1f / 60f;
+            var order = new List<int>();
+            var wasUp = new bool[4];
+            for (var i = 0; i < 600; i++)
+            {
+                root.position += BrambleLife.k_Walk * step * Vector3.forward;
+                body.Update(step, BrambleLife.k_Walk, null);
+                for (var paw = 0; paw < 4; paw++)
+                {
+                    var isUp = body.PawAt(paw).y > 0.0225f;
+                    if (wasUp[paw] && !isUp && i > 120)
+                        order.Add(paw);
+                    wasUp[paw] = isUp;
+                }
+            }
+            Assert.That(order.Count / 4f / 8f, Is.InRange(1.1f, 2f), "strides a second");
+            var next = new[] { 3, 2, 0, 1 };
+            for (var i = 1; i < order.Count; i++)
+                Assert.AreEqual(next[order[i - 1]], order[i], $"step {i}");
         }
 
         [Test]
@@ -203,6 +264,7 @@ namespace CardboardXR.Demos.Bramble.Tests
                 float time = 0f, walked = 0f, up = 0f, fastest = 0f;
                 int visits = 0, leaps = 0;
                 bool wasWith = false, wasUp = false;
+                int stood = 0, stuck = 0;
                 var last = life.transform.position;
                 for (var i = 0; i < 600 * 30; i++)
                 {
@@ -229,6 +291,13 @@ namespace CardboardXR.Demos.Bramble.Tests
                     }
                     if (life.IsHigh)
                         up += step;
+                    if (!life.IsInTheAir && !walker.IsWalking)
+                    {
+                        // Its nose in a wall or in the sofa.
+                        var nose = at + 0.25f * life.transform.forward;
+                        stood++;
+                        stuck += Mathf.Max(Mathf.Abs(nose.x), Mathf.Abs(nose.z)) > 2.47f || at.y < 0.1f && nose.x is > -1.83f and < -0.97f && nose.z is > -0.28f and < 1.48f ? 1 : 0;
+                    }
                     leaps += life.IsInTheAir && !wasUp ? 1 : 0;
                     wasUp = life.IsInTheAir;
                     if (life.IsWithUser && !wasWith)
@@ -238,7 +307,8 @@ namespace CardboardXR.Demos.Bramble.Tests
                     }
                     wasWith = life.IsWithUser;
                 }
-                TestContext.WriteLine($"walked {walked:0} m, {leaps} leaps, {up:0} s up high, {visits} visits, {fastest:0.0} m/s at most");
+                TestContext.WriteLine($"walked {walked:0} m, {leaps} leaps, {up:0} s up high, {visits} visits, {fastest:0.0} m/s at most, its nose in something {(float)stuck / stood:P1} of the time it stood");
+                Assert.Less((float)stuck / stood, 0.04f);
                 Assert.Greater(walked, 15f);
                 Assert.Greater(leaps, 6);
                 Assert.Greater(up, 20f);

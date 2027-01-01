@@ -16,7 +16,7 @@ namespace CardboardXR.Hands
     //   button; in 3DoF PinchSensor, which only sees the hand in the image, so the button goes in that
     //   direction at k_ButtonDistance (the hand isn't drawn in 3DoF anyway). Either way the palm test
     //   is PalmGesture's, on the image. The gear's pinch opens the panel and nothing else
-    //   (TryConsumePinch, which PinchRouter asks first). The phone-screen menu can open it too
+    //   (TakePinch, which PinchRouter asks first). The phone-screen menu can open it too
     //   (SettingsPanelHub), for when there's no hand. Put it on the XR Origin. Logs [Settings].
     [DefaultExecutionOrder(-115)]
     public class SettingsSummoner : MonoBehaviour
@@ -70,9 +70,16 @@ namespace CardboardXR.Hands
         public const float k_NearDistance = 0.85f;
         public const float k_NearScale = k_NearDistance / M3Theme.k_OverlayDistance;
 
+        // After the panel opens or closes, no hand clicks anything for this long, in seconds: it's still letting go of the last pinch or on its way down, and something new is under the gaze.
+        // In the logs the first clicks that were meant came 1.3 s after it opened, and one that wasn't 0.73 s after; the user found 0.9 s too long a wait (2027-01-01).
+        public const float k_QuietAfterOpening = 0.5f;
+        public const float k_QuietAfterClosing = 0.6f;
+
         static SettingsSummoner s_Instance;
 
         readonly PalmFacingState m_Palm = new();
+        readonly PalmButtonGate m_Gate = new();
+        float m_Gap;
         readonly HandPose m_Pose = new();
         // An open hand counts as facing the user this much more squarely: it's plainly held up to look at.
         const float k_OpenHandHelps = 1.4f;
@@ -130,12 +137,20 @@ namespace CardboardXR.Hands
                 s_Instance = null;
         }
 
-        // Called by PinchRouter for each pinch, before anything else: true if the gear was showing, in which case
-        // the pinch opened the panel and should do nothing more.
-        public static bool TryConsumePinch()
+        // Whether the palm's button shows.
+        public static bool IsButtonShown => s_Instance != null && s_Instance.m_ButtonShown;
+
+        // Called by PinchRouter for each pinch, before anything else, while the button shows. The pinch is the button's then and does nothing more, whether it opened the panel (true) or
+        // came too soon.
+        public static bool TakePinch(bool tooSoon)
         {
-            if (s_Instance == null || !s_Instance.m_ButtonShown)
+            if (!IsButtonShown)
                 return false;
+            if (tooSoon || !s_Instance.m_Gate.IsReady)
+            {
+                Debug.Log("[Settings] A pinch as the palm came up: not taken as pressing its button");
+                return false;
+            }
             Debug.Log("[Settings] Pinched the palm button");
             s_Instance.Open();
             return true;
@@ -155,6 +170,7 @@ namespace CardboardXR.Hands
             if (!wasOpen)
             {
                 Debug.Log("[Settings] Opened");
+                PinchRouter.Quiet(k_QuietAfterOpening);
                 OpenChanged?.Invoke(true);
             }
             ShowButton(false);
@@ -181,6 +197,7 @@ namespace CardboardXR.Hands
                 return;
             M3Fade.Hide(m_Panel.gameObject);
             Debug.Log("[Settings] Closed");
+            PinchRouter.Quiet(k_QuietAfterClosing);
             OpenChanged?.Invoke(false);
         }
 
@@ -296,6 +313,7 @@ namespace CardboardXR.Hands
                 ShowButton(m_Palm.IsFacing);
             }
 
+            m_Gate.Update(m_ButtonShown, seen ? m_Gap : 0f, Time.unscaledDeltaTime);
             if (m_ButtonShown && seen)
                 PlaceButton(place);
         }
@@ -323,6 +341,8 @@ namespace CardboardXR.Hands
             facing = PalmGesture.Facing(landmarks[PalmGesture.k_Wrist], landmarks[PalmGesture.k_IndexKnuckle],
                 landmarks[PalmGesture.k_PinkyKnuckle], rightScore >= 0.5f);
             m_Pose.Read(landmarks);
+            m_Gap = Vector2.Distance(landmarks[HandGeometry.ThumbTip], landmarks[HandGeometry.IndexTip]) /
+                    Mathf.Max(1f, Vector2.Distance(landmarks[PalmGesture.k_Wrist], landmarks[k_MiddleKnuckle]));
             if (m_Pose.OpenHand > HandPose.k_Sure)
                 facing = Mathf.Clamp(facing * k_OpenHandHelps, -1f, 1f);
             return true;

@@ -107,6 +107,16 @@ namespace ProjectBootstrap
                     RenderCinema(camera, preview, folder, (RectTransform)Get(netflix, "m_Panel"));
                     ((RectTransform)Get(netflix, "m_Panel")).gameObject.SetActive(false);
                 }
+                var disney = Demo("CardboardXR.Demos.Disney.DisneyDemo, CardboardXR.Demos.Disney");
+                if (disney != null)
+                {
+                    Set(disney, "m_Core", core);
+                    Call(disney, "Build");
+                    MoveNew();
+                    Show(disney, "m_Panel", M3Theme.k_PanelDistance, 0f);
+                    Render(camera, Path.Combine(folder, "disney.png"), 0f, 0f, preview);
+                    ((RectTransform)Get(disney, "m_Panel")).gameObject.SetActive(false);
+                }
                 var spotify = Demo("CardboardXR.Demos.Spotify.SpotifyDemo, CardboardXR.Demos.Spotify");
                 if (spotify != null)
                 {

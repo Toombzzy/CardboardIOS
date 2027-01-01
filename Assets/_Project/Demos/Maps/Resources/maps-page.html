@@ -21,6 +21,11 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 
 const tell = message => { try { webkit.messageHandlers.maps.postMessage(message); } catch {} };
 const by = id => document.getElementById(id);
 const rad = Math.PI / 180;
+// How far it has got, for the app's log and what it says meanwhile.
+const step = name => tell({ step: name });
+step("page");
+// A page that's only getting ready has Google's program in it but makes no map until it's opened: Google counts every one made.
+let isWanted = !window.mapsWarm, hasProgram = false, hasFailed = false;
 let map, pano, service, inStreet = false, hinting = 0;
 // Google says why it won't show the map only in the console: "Google Maps JavaScript API error: RefererNotAllowedMapError", and a link.
 let trouble = "";
@@ -42,18 +47,43 @@ addEventListener("error", event => { if (!map) tell({ problem: "Google Maps didn
 addEventListener("unhandledrejection", event => { if (!map) tell({ problem: "Google Maps didn't start: " + (event.reason?.message ?? event.reason) }); });
 
 function start() {
+  hasProgram = true;
+  step("program");
+  if (isWanted) makeMap();
+  // What a map needs besides, as far as it can be had without one.
+  else google.maps.importLibrary?.("maps")?.catch?.(() => {});
+}
+
+// Opened, or opened again with the map still there from last time.
+window.mapsOpen = satellite => {
+  isWanted = true;
+  // Google said so while nobody was there to be told.
+  if (isRefused) refused();
+  else if (map) { leave(); map.setMapTypeId(satellite ? "hybrid" : "roadmap"); tell({ ready: 1 }); }
+  else if (hasProgram) makeMap();
+  else if (hasFailed) load(4);
+};
+
+function makeMap() {
   map = new google.maps.Map(by("map"), { center: { lat: 25, lng: 5 }, zoom: 3, disableDefaultUI: true, gestureHandling: "none", keyboardShortcuts: false,
     clickableIcons: false, isFractionalZoomEnabled: false, tilt: 0 });
   // The map is there: whatever goes wrong with the rest, it shows.
   tell({ ready: 1 });
+  // The map comes first. Street View is a lot more for the phone to fetch and work out, so it waits for that, though not forever.
+  google.maps.event.addListenerOnce(map, "tilesloaded", () => { step("tiles"); street(); });
+  setTimeout(street, 5000);
+  // The app makes the page another size as Street View opens, which Street View has to be told: it went on drawing at the old one, in a small box.
+  addEventListener("resize", fit);
+}
+
+function street() {
+  if (pano) return;
   // Blue lines wherever there's a Street View to go to.
   new google.maps.StreetViewCoverageLayer().setMap(map);
   // Nothing of its own to press: the app turns it with the head.
   pano = new google.maps.StreetViewPanorama(by("street"), { visible: false, disableDefaultUI: true, clickToGo: false, scrollwheel: false, linksControl: false,
     motionTracking: false, motionTrackingControl: false, zoom: WIDE });
   service = new google.maps.StreetViewService();
-  // The app makes the page another size as Street View opens, which Street View has to be told: it went on drawing at the old one, in a small box.
-  addEventListener("resize", fit);
 }
 
 const WIDE = 0.7;
@@ -84,7 +114,8 @@ function placeAt(x, y) {
 }
 
 async function enter(x, y) {
-  if (inStreet || !service || !map.getProjection()) return;
+  if (inStreet || !map.getProjection()) return;
+  street();
   const location = placeAt(x, y);
   // About a fingertip on the map, however far out it's zoomed.
   const radius = Math.min(10000, Math.max(50, 40 * 156543 * Math.cos(location.lat() * rad) / 2 ** map.getZoom()));
@@ -165,11 +196,13 @@ window.mapsSearch = async address => {
 
 // Tried a few times: the phone may only just have got its connection back.
 function load(tries) {
+  hasFailed = false;
   const script = document.createElement("script");
   script.src = "https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=start&key=" + encodeURIComponent(window.mapsKey ?? "");
   script.onerror = () => {
     script.remove();
     if (tries > 1) setTimeout(load, 1500, tries - 1);
+    else if (!isWanted) hasFailed = true;
     else tell({ problem: "Google Maps didn't load. Check the phone's internet, then press Try again." });
   };
   document.head.append(script);

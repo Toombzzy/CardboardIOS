@@ -83,11 +83,23 @@ namespace CardboardXR.Stereo
         float m_NextLog;
         // Each time AR's space is moved under the view: a comparison from before that means nothing after.
         int m_Moves;
-        // When a room that was known is found again, this much of what's seen has to fit, or the windows go nearly to their places and then once more: it's looked for
-        // again as the user looks around. After so many searches it's taken as it is.
+        // When a room that was known is found again, every window in it moves, the locked ones too. So it has to be found in the same place several times in a row: this much of
+        // what's seen has to fit, or it takes more of them, and somewhere far from where it was has to be both. A room has places that look alike, and one look at the
+        // wrong one once sent the windows across it. Until then they stay where the user sees them, and it's looked for again as the user looks around.
         const float k_Certain = 0.85f;
-        const int k_MostUncertain = 6;
-        int m_Uncertain;
+        const int k_AgreeCertain = 2;
+        const int k_AgreeUncertain = 4;
+        // Farther than this from where it was, in meters and degrees, at the user.
+        const float k_FarMeters = 1f;
+        const float k_FarDegrees = 15f;
+        // Two of them are in the same place.
+        const float k_SameMeters = 0.15f;
+        const float k_SameDegrees = 4f;
+        Pose m_LastFound;
+        int m_Agreed;
+        // Whether what's seen has ever fitted the room where it's thought to be. AR recognizing its map says so by itself, and was wrong for a whole session in the log: with
+        // nothing that was ever right to go back to, the windows stay when the room is found.
+        bool m_HasFitted;
 
         void OnEnable()
         {
@@ -107,12 +119,19 @@ namespace CardboardXR.Stereo
         void OnSpaceMoved(Pose by)
         {
             m_Moves++;
+            m_Agreed = 0;
             m_Glimpses.Clear();
             m_Looks.Clear();
             m_Searches = 0;
             m_NextLook = m_NextCheck = m_NextSearch = 0f;
-            if (m_Room.State != RoomState.Recognized || m_FixedRoom != m_Room.Id)
+            if (m_Room.State != RoomState.Recognized)
                 return;
+            if (m_FixedRoom != m_Room.Id)
+            {
+                // Recognized, but not compared yet, or without a shape to compare.
+                m_Room.Moved(m_Room.InSession.GetTransformedBy(by));
+                return;
+            }
             m_Fix.Set(m_Fix.Room.GetTransformedBy(by));
             m_Fix.Doubt();
             m_Quick = k_QuickChecks;
@@ -120,8 +139,17 @@ namespace CardboardXR.Stereo
             Debug.Log("[Room] AR's space moved; the room is kept where it was, and checked");
         }
 
-        // Whether a room that was found is sure enough to move the windows for. Public, for testing.
-        public static bool IsCertain(float share, bool wasKnown, int uncertain) => !wasKnown || share >= k_Certain || uncertain >= k_MostUncertain;
+        // Whether a room that was found is sure enough to move the windows for, by how far that is, and how many times in a row it was found there. asked: the user waits for
+        // it to line up, and sees to it that it does. Public, for testing.
+        public static bool IsCertain(float share, bool wasKnown, int agreed, float way, float turn, bool asked)
+        {
+            if (!wasKnown)
+                return true;
+            if (asked)
+                return agreed >= k_AgreeCertain;
+            var far = way > k_FarMeters || Mathf.Abs(turn) > k_FarDegrees;
+            return share >= k_Certain ? agreed >= (far ? k_AgreeUncertain : k_AgreeCertain) : !far && agreed >= k_AgreeUncertain;
+        }
 
         void OnFrame(ARCameraFrameEventArgs args)
         {
@@ -137,6 +165,8 @@ namespace CardboardXR.Stereo
             {
                 m_Space = m_Room.Space;
                 m_FixedRoom = null;
+                m_HasFitted = false;
+                m_Agreed = 0;
                 m_Searches = 0;
                 m_NextSearch = 0f;
                 m_Glimpses.Clear();
@@ -177,6 +207,8 @@ namespace CardboardXR.Stereo
                 if (m_FixedRoom != m_Room.Id)
                 {
                     m_FixedRoom = m_Room.Id;
+                    m_HasFitted = false;
+                    m_Agreed = 0;
                     m_Fix.Set(m_Room.InSession);
                     m_Quick = k_QuickChecks;
                     m_LinesUpUntil = now + k_LineUpSeconds;
@@ -309,6 +341,7 @@ namespace CardboardXR.Stereo
                 await Awaitable.MainThreadAsync();
                 if (this == null || shape == null || space != m_Room.Space || m_Room.State != RoomState.Recognized || m_Room.Id != id || m_FixedRoom != id || moves != m_Moves)
                     return;
+                m_HasFitted |= found.Share >= RoomFix.k_FitsToJump;
                 var jumped = m_Fix.Add(found.Room, found.Share, eyes, m_Quick > 0);
                 m_Quick = jumped ? k_QuickChecks : m_Fix.LastOff > k_Off ? Mathf.Max(m_Quick - 1, k_MoreChecks) : Mathf.Max(0, m_Quick - 1);
                 // Somebody waits, and it's as near as a comparison can tell.
@@ -373,19 +406,28 @@ namespace CardboardXR.Stereo
                 m_NextSearch = Mathf.Max(m_NextSearch, Time.unscaledTime + rest);
                 if (!sure || space != m_Room.Space || m_Room.State != state || m_Room.IsScanning || moves != m_Moves)
                     return;
-                if (!IsCertain(best.Share, state == RoomState.Recognized && was == best.Id && !m_Fusion.IsCovered, m_Uncertain))
+                // The same room again is AR having moved, and the windows go back to their places in it.
+                var again = state == RoomState.Recognized && was == best.Id && m_FixedRoom == best.Id && m_HasFitted;
+                var eyes = m_Fusion.EyesInSession;
+                m_Agreed = m_Agreed > 0 && RoomFix.Off(m_LastFound, best.Room, eyes, out var other).magnitude < k_SameMeters && Mathf.Abs(other) < k_SameDegrees ? m_Agreed + 1 : 1;
+                m_LastFound = best.Room;
+                var turn = 0f;
+                var way = again ? RoomFix.Off(m_Fix.Room, best.Room, eyes, out turn).magnitude : 0f;
+                if (!IsCertain(best.Share, again && !m_Fusion.IsCovered, m_Agreed, way, turn, m_Room.Hurries))
                 {
-                    m_Uncertain++;
+                    Debug.Log($"[Room] It may be {way * 100f:F0} cm and {turn:F0} deg from where it was, seen {m_Agreed} times; the windows stay until that's sure");
                     m_NextSearch = Time.unscaledTime + Mathf.Max(k_HurrySearchSeconds, rest);
                     return;
                 }
-                m_Uncertain = 0;
+                if (again)
+                    Debug.Log($"[Room] It's {way * 100f:F0} cm and {turn:F0} deg from where it was, and the windows go along, by {best.Share:P0} seen {m_Agreed} times");
+                m_Agreed = 0;
+                m_HasFitted = true;
                 m_Searches = 0;
                 m_Fix.Set(best.Room);
                 m_FixedRoom = best.Id;
                 m_Quick = k_QuickChecks;
-                // The same room again is AR having moved, and the windows go back to their places in it.
-                m_LinesUpUntil = state == RoomState.Recognized && was == best.Id ? 0f : Time.unscaledTime + k_LineUpSeconds;
+                m_LinesUpUntil = again ? 0f : Time.unscaledTime + k_LineUpSeconds;
                 m_Room.Found(best.Id, best.Room);
             }
             catch (Exception e)

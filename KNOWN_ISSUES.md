@@ -83,9 +83,14 @@ closed and rounded apart from that. It's made the first time the room is loaded,
 on, on a PC, it took 5 seconds, left no open edge in the walls, and the scan was 2.3 cm from it in the middle and under 10 cm for nine tenths; cluttered
 corners and thin beams are still lumpy. How long an iPhone takes is in `session.log`, on the `[Room] Built the room anew` line. Lining up (`RoomFinder`) reads the scan as it was measured: don't give it the model.
 
-### Bramble hasn't been seen on a phone yet
+### Tables are guessed whole from what was seen of them
 
-Its walk, its leaps and its shadow were tested in made-up rooms in the editor. Without a scanned room it only knows the surfaces AR finds, which are often only the floor and a table.
+`RoomTops` finds level tops by their height and makes them a rectangle, an oval or what was seen without its holes, if at least about two thirds of that was scanned. A glass table, or one so shiny that the scanner gets
+next to nothing back, still isn't there: put a cloth on it while scanning. How much of the tops was scanned is on the `[Room] Built the room anew` line.
+
+### Bramble's walk
+
+It works on a phone. The walk it has now, where each paw stays where it's set down until it's lifted, was only tried in the editor, as was its stepping back from walls. Without a scanned room it only knows the surfaces AR finds, which are often only the floor and a table.
 
 ## iPhone 15 Pro
 
@@ -112,20 +117,31 @@ stops with an error, the whole app has to be closed and opened again. Playing on
 
 The loader was run on a computer with the Nintendo DS, Game Boy Advance, Game Boy and NES emulators; the others, DS touch and saves
 weren't. An iPhone doesn't let emulators make code as they run, so Nintendo DS and PlayStation games may be too slow there.
+Every ten seconds the log's `[Games]` line says how many pictures a second the game makes and how long each takes. More than 16 ms each
+is an emulator too slow for the phone at that moment; less, with its sound drawn out, is the app being late. The sound then keeps more
+ready after every gap, and is slowed evenly when the game is.
 
 ### Nintendo 3DS games may still stutter
 
 They're the heaviest: the emulator, Azahar, draws with the graphics chip through MoltenVK while the app does too, and the loader's part in that
 was only tried against a stand-in before. Mario Kart 7 plays, sounds right and saves on the iPhone, but froze for moments, most likely each time
 it first needed another small drawing program. Those are now built beside the game, and what they'd draw is left out until they're ready, so things may
-pop in late the first time. That and the finer picture (*3DS sharpness*) haven't been tried on the phone yet. Its 3D is off, and so are motion controls. If the
+pop in late the first time. That hasn't been confirmed on the phone yet. With it open a log had the whole app at 19 fps and the graphics at 35-49 ms, though
+the app was stuck at 30 before it too. So it starts at twice the console's sharpness now instead of three times, and a game that's too slow is made lighter as
+it's played (`Ease` in `CardboardXRConsoles.cpp`): less sharp when it waits for the graphics chip, else with a slower 3DS processor, down to half, which is kept only if it helped.
+That may make a game that needs all of it move slower. `[Games]` in the log says which it was. None of that has been on the phone. Its 3D is off, and so are motion controls. If the
 emulator stops with an error, the app has to be opened again before another 3DS game.
+
+### A sign the font doesn't have once froze the picture
+
+A video's title with a pair of scissors in it stopped the app for half a second as the palm menu opened with it (2026-12-31): TextMesh Pro looks for such a sign in every other font it
+has. `M3Readable` leaves them out of every text that `M3.Text` makes, so emoji and letters Roboto lacks, such as Japanese ones, don't show. A title with nothing left is called by its app's name.
 
 ### Frames that come a little late once locked it at 30 fps
 
 With `QualitySettings.maxQueuedFrames` at 1, Unity gives its Metal display link a latency of one frame. A frame that misses that takes two, and the iPhone then slows its graphics chip
 until the work just fits in 33 ms, so it stays there: 7–10 ms of graphics read as 22–26 ms at the same picture, on a cool phone. It ended when the phone got hot, as Unity then goes over
-to its older display link. `FramePace` allows a second frame when that happens, then draws the eyes smaller, never under one pixel for each of the screen's, and undoes both later.
+to its older display link. `FramePace` allows a second frame when that happens, then draws the eyes smaller, never under one pixel for each of the screen's, and undoes both later. When a Bluetooth device comes or goes it allows a second frame for 4 s, since the picture once stopped for a second, twice, as a Joy-Con connected (untested on the phone; look for `[Stereo] Controller`, `Headphones` or `Restarted` in the log).
 `[Stereo] Keeping 60 fps` in `session.log` says when. Written from one log, and not measured on the phone yet.
 
 ### The camera's picture flashed dark and bright in a dim room

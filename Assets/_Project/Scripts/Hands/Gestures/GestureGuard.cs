@@ -14,9 +14,19 @@ namespace CardboardXR.Hands
         // How squarely its back faces the user (PalmGesture.Facing, where 1 is the palm).
         public const float k_Back = -0.35f;
         // Across the view, in meters a second: a hand on its way somewhere, for a pinch and for the volume.
-        public const float k_Sweeping = 1f;
+        public const float k_Sweeping = 0.7f;
         public const float k_Moving = 0.3f;
         public const float k_SettleSeconds = 0.15f;
+        // A palm that faces the user, as it comes up for the menu's button, clicks nothing else: from so soon on, and until so long after.
+        public const float k_PalmSeconds = 0.08f;
+        public const float k_PalmGoneSeconds = 0.25f;
+        // So long after it came into view, moved faster than this (in meters a second) or showed its palm, a hand may only look pinched. Then the fingers have to stay together for
+        // k_SureSeconds; otherwise a pinch counts at once.
+        public const float k_SureSeconds = 0.12f;
+        public const float k_Brisk = 0.4f;
+        const float k_NewSeconds = 0.6f;
+        const float k_MovedSeconds = 0.3f;
+        const float k_PalmSinceSeconds = 0.8f;
         // A shorter loss is the same hand still.
         const float k_LostSeconds = 0.25f;
         const float k_SpeedSeconds = 0.07f;
@@ -29,6 +39,9 @@ namespace CardboardXR.Hands
         float m_SeenFor;
         float m_LostFor;
         float m_ChangingFor;
+        float m_PalmFor;
+        float m_SinceMoved = float.MaxValue;
+        float m_SincePalm = float.MaxValue;
 
         // Whether two hands are making a frame (FrameGesture), which is no pinch, palm or thumbs up. Set by PhotoGestures.
         public static bool Framing { get; set; }
@@ -39,6 +52,10 @@ namespace CardboardXR.Hands
         public float Speed { get; private set; }
         public bool MayPinch => !Framing && !IsOpenBack && Speed < k_Sweeping && m_SeenFor >= k_SettleSeconds;
         public bool IsMoving => Speed > k_Moving;
+        // Whether the palm faces the user, or did a moment ago.
+        public bool IsPalmUp { get; private set; }
+        // How long a pinch has to last before it counts, in seconds.
+        public float HoldSeconds => IsPalmUp || m_SeenFor < k_NewSeconds || m_SinceMoved < k_MovedSeconds || m_SincePalm < k_PalmSinceSeconds ? k_SureSeconds : 0f;
 
         // Each frame, with the hand's 21 joints in the world, where the eyes are, and which way its palm faces.
         public void Update(bool seen, IReadOnlyList<Vector3> joints, Vector3 eyes, float facing, float deltaTime)
@@ -50,7 +67,9 @@ namespace CardboardXR.Hands
                 if (m_LostFor <= k_LostSeconds)
                     return;
                 m_SeenFor = m_ChangingFor = Speed = 0f;
-                IsOpenBack = false;
+                IsOpenBack = IsPalmUp = false;
+                m_PalmFor = 0f;
+                m_SinceMoved = m_SincePalm = float.MaxValue;
                 return;
             }
             m_LostFor = 0f;
@@ -64,6 +83,12 @@ namespace CardboardXR.Hands
             }
             m_Wrist = wrist;
             m_HasWrist = true;
+
+            m_SinceMoved = Speed > k_Brisk ? 0f : m_SinceMoved + deltaTime;
+            m_SincePalm = IsPalmUp ? 0f : m_SincePalm + deltaTime;
+            m_PalmFor = facing > PalmFacingState.k_Show == IsPalmUp ? 0f : m_PalmFor + deltaTime;
+            if (m_PalmFor >= (IsPalmUp ? k_PalmGoneSeconds : k_PalmSeconds))
+                (IsPalmUp, m_PalmFor) = (!IsPalmUp, 0f);
 
             var open = facing < k_Back && IsOpen(joints);
             m_ChangingFor = open == IsOpenBack ? 0f : m_ChangingFor + deltaTime;

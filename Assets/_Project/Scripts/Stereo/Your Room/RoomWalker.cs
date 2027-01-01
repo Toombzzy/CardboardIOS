@@ -48,6 +48,13 @@ namespace CardboardXR.Stereo
             set => m_WalkSpeed = value;
         }
 
+        // How fast it turns at most, in degrees a second.
+        public float TurnSpeed
+        {
+            get => m_TurnSpeed;
+            set => m_TurnSpeed = value;
+        }
+
         // A place in the world to turn to where it stands; null for none. Walking comes first.
         public Vector3? Facing { get; set; }
         public bool IsWalking => m_Next < m_Corners.Count;
@@ -147,7 +154,7 @@ namespace CardboardXR.Stereo
                 else
                 {
                     var facing = Quaternion.LookRotation(way);
-                    m_At.rotation = Quaternion.RotateTowards(m_At.rotation, facing, m_TurnSpeed * deltaTime);
+                    m_At.rotation = Turned(m_At.rotation, facing, m_TurnSpeed, deltaTime);
                     // Slower while it still turns, and in time to stop where it's going.
                     var ahead = Mathf.Clamp01(Vector3.Dot(m_At.rotation * Vector3.forward, way.normalized));
                     wanted = m_WalkSpeed * ahead * ahead;
@@ -171,7 +178,7 @@ namespace CardboardXR.Stereo
             {
                 var way = Flat(Quaternion.Inverse(place.rotation) * (target - place.position) - m_At.position);
                 if (way.sqrMagnitude > 0.01f)
-                    m_At.rotation = Quaternion.RotateTowards(m_At.rotation, Quaternion.LookRotation(way), 0.4f * m_TurnSpeed * deltaTime);
+                    m_At.rotation = Turned(m_At.rotation, Quaternion.LookRotation(way), 0.4f * m_TurnSpeed, deltaTime);
             }
             if (!IsWalking)
                 Speed = Mathf.MoveTowards(Speed, 0f, 2f * m_WalkSpeed / k_StartSeconds * deltaTime);
@@ -193,6 +200,10 @@ namespace CardboardXR.Stereo
             at.y = Mathf.Lerp(at.y, height, 1f - Mathf.Exp(-deltaTime / k_FootSeconds));
             return true;
         }
+
+        // Slower toward the end, so that it doesn't stop dead.
+        static Quaternion Turned(Quaternion from, Quaternion to, float speed, float deltaTime) =>
+            Quaternion.RotateTowards(from, to, Mathf.Min(speed, 6f * Quaternion.Angle(from, to) + 15f) * deltaTime);
 
         static Vector3 Flat(Vector3 way) => new(way.x, 0f, way.z);
     }

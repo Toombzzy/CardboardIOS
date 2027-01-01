@@ -1,6 +1,6 @@
 // Google's map and Street View for the Maps app (MapsDemo.cs), in a web view that lies over Unity's view. The map is shaped to the app's window as each
 // eye sees it, as Crunchyroll's site is; Street View fills the view, its flat picture put where the head was looking when it was drawn (StreetPlace.cs).
-// The page is ours (page.html) and shows Google's own Maps JavaScript API. Everything runs on the main thread, as Unity's scripts do.
+// The page is ours (maps-page.html) and shows Google's own Maps JavaScript API. Everything runs on the main thread, as Unity's scripts do.
 
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
@@ -10,8 +10,12 @@ extern "C" UIViewController* UnityGetGLViewController();
 static const CGFloat k_MapsDotSize = 14;
 // As in CardboardXRCrunchyroll.mm: Unity's picture reaches the screen about this many frames later than a view does.
 static const int k_MapsFramesLate = 1;
-// As in MapsNative.cs: ready, how many times Street View has opened, the way it faced, the last look it drew and its zoom.
-static const int k_MapsStatus = 5;
+// As in MapsNative.cs: ready, how many times Street View has opened, the way it faced, the last look it drew and its zoom, and how
+// far it has got: 1 the page, 2 Google's program, 3 the map's pictures.
+static const int k_MapsStatus = 6;
+// How long it stays after it was closed, or got ready and not opened, in seconds.
+static const double k_MapsRestSeconds = 180;
+static const double k_MapsWarmSeconds = 90;
 // The picture of the page, in pixels, as in MapsNative.cs.
 static const int k_MapsPictureWidth = 640;
 static const int k_MapsPictureHeight = 360;
@@ -41,6 +45,8 @@ static NSMutableData* s_MapsPicture = nil;
 @end
 
 @interface CardboardXRMaps : NSObject <WKScriptMessageHandler, WKNavigationDelegate>
+@property(nonatomic, readonly) BOOL rests;
+@property(nonatomic, readonly) NSString* key;
 @end
 
 // The web view's configuration would otherwise keep what it tells alive.
@@ -56,6 +62,7 @@ static NSMutableData* s_MapsPicture = nil;
 @end
 
 static CardboardXRMaps* s_Maps = nil;
+extern "C" void CardboardXR_MapsShutdown();
 
 // Signing the app again may change its name, and with it this.
 static NSString* MapsAddress()
@@ -74,19 +81,24 @@ static NSString* MapsAddress()
     NSString* _page;
     CGSize _size;
     BOOL _fills;
+    NSString* _key;
+    // Getting ready or closed, and which time, for the timer that ends it.
+    BOOL _rests;
+    int _rest;
     CardboardXRMapsSheet _waiting[k_MapsFramesLate + 1];
     int _waitingCount;
 }
 
-- (void)prepare:(NSString*)page key:(NSString*)key
+- (void)prepare:(NSString*)page key:(NSString*)key warm:(BOOL)warm
 {
     _page = page;
+    _key = key;
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
     CardboardXRMapsRelay* relay = [[CardboardXRMapsRelay alloc] init];
     relay.target = self;
     [configuration.userContentController addScriptMessageHandler:relay name:@"maps"];
     // Only letters, digits, - and _ (MapsKey.cs), so it can go into a script.
-    [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithFormat:@"window.mapsKey = '%@';", key]
+    [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithFormat:@"window.mapsKey = '%@'; window.mapsWarm = %@;", key, warm ? @"true" : @"false"]
         injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     _size = CGSizeMake(1120, 630);
     _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, _size.width, _size.height) configuration:configuration];
@@ -114,7 +126,54 @@ static NSString* MapsAddress()
     [_sheet addSubview:_dot];
     [_stage addSubview:_sheet];
     [unity addSubview:_stage];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(memoryIsShort) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
     [self load];
+    if (warm)
+        [self restFor:k_MapsWarmSeconds];
+}
+
+- (BOOL)rests { return _rests; }
+- (NSString*)key { return _key; }
+
+// Out of sight until it's opened again, and gone if it isn't for this long.
+- (void)restFor:(double)seconds
+{
+    _rests = YES;
+    int rest = ++_rest;
+    _waitingCount = 0;
+    _stage.alpha = 0;
+    __weak CardboardXRMaps* weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        CardboardXRMaps* me = weakSelf;
+        if (me != nil && me == s_Maps && me->_rests && me->_rest == rest)
+            CardboardXR_MapsShutdown();
+    });
+}
+
+- (void)close
+{
+    // Before there's a map the page just goes on getting ready.
+    [self act:@"leave" a:0 b:0 c:0];
+    [self resize:CGSizeMake(1120, 630) fills:NO];
+    [self restFor:k_MapsRestSeconds];
+    _stage.hidden = s_MapsStatus[0] > 0;
+}
+
+// As if it were new: nothing of the last time counts any more.
+- (void)reopen
+{
+    _rests = NO;
+    _stage.hidden = NO;
+    s_MapsStatus[0] = s_MapsStatus[1] = s_MapsStatus[2] = s_MapsStatus[3] = 0;
+    [self askToOpen];
+}
+
+- (void)askToOpen { [_web evaluateJavaScript:@"window.mapsOpen && mapsOpen(false); 0" completionHandler:nil]; }
+
+- (void)memoryIsShort
+{
+    if (_rests && self == s_Maps)
+        CardboardXR_MapsShutdown();
 }
 
 - (void)load
@@ -126,6 +185,7 @@ static NSString* MapsAddress()
 
 - (void)shutdown
 {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [_web.configuration.userContentController removeScriptMessageHandlerForName:@"maps"];
     _web.navigationDelegate = nil;
     [_web stopLoading];
@@ -291,6 +351,12 @@ static float MapsNumber(id value)
     if (![message.body isKindOfClass:[NSDictionary class]])
         return;
     NSDictionary* body = message.body;
+    NSString* step = [body[@"step"] isKindOfClass:[NSString class]] ? body[@"step"] : nil;
+    if (step != nil)
+        s_MapsStatus[5] = [step isEqualToString:@"page"] ? 1 : [step isEqualToString:@"program"] ? 2 : 3;
+    // Opened before the page that was getting ready was there to be told so.
+    if (s_MapsStatus[5] == 1 && step != nil && !_rests)
+        [self askToOpen];
     if (body[@"ready"] != nil)
         s_MapsStatus[0] = 1;
     if (body[@"street"] != nil)
@@ -324,12 +390,22 @@ static float MapsNumber(id value)
 
 - (void)failed:(NSError*)error
 {
-    if (error.code != NSURLErrorCancelled)
+    if (error.code == NSURLErrorCancelled)
+        return;
+    // Nobody is waiting for it yet, and opening Maps then starts afresh instead of waiting for a page that won't come.
+    if (_rests && self == s_Maps)
+        CardboardXR_MapsShutdown();
+    else
         s_MapsProblem = [@"Google Maps didn't open: " stringByAppendingString:error.localizedDescription ?: @""];
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView
 {
+    if (_rests && self == s_Maps)
+    {
+        CardboardXR_MapsShutdown();
+        return;
+    }
     s_MapsProblem = @"The phone ran short of memory and closed the map. It's opening again.";
     [self load];
 }
@@ -354,13 +430,33 @@ static char* MapsTake(NSString* __strong* text)
 
 extern "C" void CardboardXR_MapsPrepare(const char* page, const char* key)
 {
-    if (s_Maps != nil)
-        return;
     s_MapsNote = s_MapsProblem = nil;
     s_MapsBadKey = nil;
+    if (s_Maps != nil && [s_Maps.key isEqualToString:MapsText(key)])
+    {
+        if (s_Maps.rests)
+            [s_Maps reopen];
+        return;
+    }
+    CardboardXR_MapsShutdown();
     s_Maps = [[CardboardXRMaps alloc] init];
-    [s_Maps prepare:MapsText(page) key:MapsText(key)];
+    [s_Maps prepare:MapsText(page) key:MapsText(key) warm:NO];
 }
+
+// A little later, so that the menu that's just opening isn't held up, and not on a phone that's hot already.
+extern "C" void CardboardXR_MapsWarm(const char* page, const char* key)
+{
+    NSString* pageText = MapsText(page);
+    NSString* keyText = MapsText(key);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (s_Maps != nil || NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious)
+            return;
+        s_Maps = [[CardboardXRMaps alloc] init];
+        [s_Maps prepare:pageText key:keyText warm:YES];
+    });
+}
+
+extern "C" void CardboardXR_MapsRest() { [s_Maps close]; }
 
 extern "C" void CardboardXR_MapsShutdown()
 {

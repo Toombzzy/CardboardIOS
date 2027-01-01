@@ -93,6 +93,7 @@ namespace CardboardXR.UI
             text.textWrappingMode = TextWrappingModes.Normal;
             text.overflowMode = TextOverflowModes.Ellipsis;
             text.raycastTarget = false;
+            text.textPreprocessor = M3Readable.For(text.font);
             text.text = content;
             return text;
         }

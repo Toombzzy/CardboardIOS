@@ -58,6 +58,8 @@ namespace Gpu
     retro_vulkan_context s_Device;
     retro_hw_render_interface_vulkan s_Interface;
     std::atomic<bool> s_IsOn{false};
+    // For how long the game has waited for the chip, in seconds, all in all.
+    std::atomic<double> s_Waited{0};
 
     // One at a time to the chip.
     pthread_mutex_t s_QueueLock = PTHREAD_MUTEX_INITIALIZER;
@@ -389,7 +391,9 @@ namespace Gpu
             if (underWay < k_Copies - 1)
                 return;
             timespec moment = { 0, 500000 };
+            double from = Now();
             nanosleep(&moment, NULL);
+            s_Waited = s_Waited + (Now() - from);
         }
     }
 

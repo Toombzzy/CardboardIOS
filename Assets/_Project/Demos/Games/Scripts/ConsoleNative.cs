@@ -31,6 +31,12 @@ namespace CardboardXR.Demos.Games
         public static bool Frame(IntPtr pixels, int[] size, out float aspect) => CardboardXR_ConsoleFrame(pixels, size, out aspect) != 0;
         public static void Sound(float[] samples, int frames, int channels, int rate) => CardboardXR_ConsoleSound(samples, frames, channels, rate);
 
+        public static void Stats(float[] into) => CardboardXR_ConsoleStats(into);
+        // The app is late with the game beside it: draw it less sharp, if this console can.
+        public static void Ease() => CardboardXR_ConsoleEase();
+
+        [DllImport("__Internal")] static extern void CardboardXR_ConsoleStats([Out] float[] into);
+        [DllImport("__Internal")] static extern void CardboardXR_ConsoleEase();
         [DllImport("__Internal")] static extern int CardboardXR_ConsoleState();
         [DllImport("__Internal")] static extern string CardboardXR_ConsoleProblem();
         [DllImport("__Internal")] static extern int CardboardXR_ConsoleStart(string core, string game, string saves, string system, string options);
@@ -56,6 +62,8 @@ namespace CardboardXR.Demos.Games
             return false;
         }
         public static void Sound(float[] samples, int frames, int channels, int rate) { }
+        public static void Stats(float[] into) { }
+        public static void Ease() { }
 #endif
     }
 }

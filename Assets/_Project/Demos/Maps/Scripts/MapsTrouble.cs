@@ -4,8 +4,25 @@ namespace CardboardXR.Demos.Maps
     // window said nothing at all. Pure, for testing.
     public static class MapsTrouble
     {
-        // Without the map for this long, in seconds, something's wrong.
-        public const float k_PatienceSeconds = 20f;
+        // How long to wait, in seconds, before trying again. Nothing at all from Google after the first is a connection that hangs, and a fresh one often doesn't; each
+        // try waits longer, for one that's only slow. Once its program is in, starting over would throw that away, so it gets long.
+        const float k_PatienceSeconds = 12f;
+        const float k_LongPatienceSeconds = 45f;
+        public static float Patience(int tries, int step) => step >= k_Program ? k_LongPatienceSeconds : k_PatienceSeconds * (tries + 1);
+
+        // How far the page has got (MapsNative.Status).
+        public const int k_Page = 1;
+        public const int k_Program = 2;
+        public const int k_Tiles = 3;
+
+        // What the window says meanwhile.
+        public static string Progress(int step) => step switch
+        {
+            0 => "Google Maps is opening…",
+            k_Page => "Getting Google Maps from the internet…",
+            _ => "Drawing the map…",
+        };
+
         // How often it's tried again by itself.
         public const int k_Tries = 2;
 

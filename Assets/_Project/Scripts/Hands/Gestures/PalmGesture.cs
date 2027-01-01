@@ -82,6 +82,35 @@ namespace CardboardXR.Hands
         }
     }
 
+    // Whether the palm's button may be pinched yet. In the logs a third of its presses came 0.10 to 0.16 s after it showed, when nobody can have seen it: the hand came up with its fingers
+    // together. So it has to have shown for a moment, and the fingers have to have been apart meanwhile.
+    public class PalmButtonGate
+    {
+        public const float k_ShownSeconds = 0.35f;
+        public const float k_OpenSeconds = 0.08f;
+        // The thumb and index fingertips' distance in the image over the palm's size there: about 0.23 pinched, 1.8 to 2.1 open.
+        public const float k_OpenGap = 0.8f;
+
+        float m_ShownFor;
+        float m_OpenFor;
+        bool m_HasOpened;
+
+        public bool IsReady => m_HasOpened && m_ShownFor >= k_ShownSeconds;
+
+        public void Update(bool shown, float gap, float deltaTime)
+        {
+            if (!shown)
+            {
+                m_ShownFor = m_OpenFor = 0f;
+                m_HasOpened = false;
+                return;
+            }
+            m_ShownFor += deltaTime;
+            m_OpenFor = gap > k_OpenGap ? m_OpenFor + deltaTime : 0f;
+            m_HasOpened |= m_OpenFor >= k_OpenSeconds;
+        }
+    }
+
     // Whether the hand is turning over, from how fast its palm-facing reading (PalmGesture.Facing)
     // changes: a pinch shouldn't start then. An open hand turned from its back to its palm passes
     // edge-on, where the hand model squeezes the thumb and index fingertips together for a few

@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Demos.Crunchyroll
 {
-    // A site in a window as it is, with the user's own account: Crunchyroll, and Netflix, Spotify and Safari in their own folders. Of the first two only one at a time: each
+    // A site in a window as it is, with the user's own account: Crunchyroll, and Netflix, Disney+, Spotify and Safari in their own folders. Of the first three only one at a time: each
     // holds much of the phone's memory. Under a video is the same bar as YouTube's (PlayerBar), with the big screen and the cinema (DemoManager.ShowTheatre).
     //   While browsing, the window shows pictures of the site, as YouTube's
     // does. Its videos are protected: only the phone itself may show them, and a picture of one would be black. So for an episode the

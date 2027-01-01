@@ -17,6 +17,9 @@ namespace CardboardXR.Stereo
         const int k_ToBelieve = 3;
         // Fewer of the points than this on the room's surfaces says nothing about where it is.
         public const float k_Fits = 0.55f;
+        // To move everything by a big one at once, this much has to be: where little more than half fits, several places a good way apart do, and a log had the room jump between
+        // them three times in four seconds.
+        public const float k_FitsToJump = 0.7f;
         // This many comparisons in a row that don't fit, and it has to be looked for again.
         const int k_ToLose = 12;
         public const int k_ToLoseInDoubt = 4;
@@ -54,6 +57,7 @@ namespace CardboardXR.Stereo
                 m_Agreed = 0;
                 return false;
             }
+            var unfit = m_Unfit;
             m_Unfit = 0;
             var off = Off(Room, room, spot, out var turn);
             LastOff = off.magnitude;
@@ -62,6 +66,13 @@ namespace CardboardXR.Stereo
                 m_Agreed = 0;
                 var part = quick ? k_QuickShare : k_Share;
                 Room = Moved(Room, spot, turn * part, off * part);
+                return false;
+            }
+            if (share < k_FitsToJump)
+            {
+                // Neither here nor surely there: after a few of these it's looked for again.
+                m_Unfit = unfit + 1;
+                m_Agreed = 0;
                 return false;
             }
             var agrees = m_Agreed > 0 && Off(m_Other, room, spot, out var otherTurn).magnitude < k_Agree && Mathf.Abs(otherTurn) < k_AgreeDegrees;
@@ -74,7 +85,7 @@ namespace CardboardXR.Stereo
         }
 
         // How one place for the room differs from another at a spot in the session: the turn, in degrees, then the way.
-        static Vector3 Off(Pose from, Pose to, Vector3 spot, out float turn)
+        public static Vector3 Off(Pose from, Pose to, Vector3 spot, out float turn)
         {
             turn = RoomMatch.Heading(to.rotation * Quaternion.Inverse(from.rotation));
             var inRoom = RoomMatch.Inverse(from);

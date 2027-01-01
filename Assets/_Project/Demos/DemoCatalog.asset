@@ -84,6 +84,22 @@ MonoBehaviour:
     PlaysGames: 0
     ClosesMenu: 0
     Original: 0
+  - Id: disney
+    Title: Disney+
+    Description: Watch Disney+ in a window in your room, with your own account. Sign in once by touch, then look and pinch.
+    Tagline: Films and series in a window
+    Icon: movie
+    Tint: {r: 0.07, g: 0.2, b: 0.55, a: 1}
+    ScenePath: Assets/_Project/Demos/Disney/Disney.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
+    PlaysGames: 0
+    ClosesMenu: 0
+    Original: 0
   - Id: safari
     Title: Safari
     Description: Any website in a window in your room. Search by typing or speaking, or type an address.
@@ -246,10 +262,10 @@ MonoBehaviour:
     Original: 1
   - Id: bramble
     Title: Bramble
-    Description: 'A pink creature that lives in your room like a cat: it walks around, jumps on the furniture, naps, and comes to sit with you.'
+    Description: 'A gray and white cat that lives in your room: it walks around, jumps on the furniture, naps, and comes to sit with you.'
     Tagline: A creature that lives in your room
     Icon: pets
-    Tint: {r: 0.85, g: 0.12, b: 0.45, a: 1}
+    Tint: {r: 0.36, g: 0.44, b: 0.56, a: 1}
     ScenePath: Assets/_Project/Demos/Bramble/Bramble.unity
     Requirements:
       SixDof: 2

@@ -11,7 +11,7 @@ namespace CardboardXR.Demos.Maps
 {
     // Google's map in a window. Pinching and moving the hand pulls it along; two quick pinches on a place put the user there, in Street View all around,
     // which turns with the head. There, a pinch walks on along the street, and looking down at the ground and pinching goes back to the map.
-    //   Both are Google's own web page parts, shown by the phone over Unity's picture (CardboardXRMaps.mm, page.html), with the user's own key (MapsKey),
+    //   Both are Google's own web page parts, shown by the phone over Unity's picture (CardboardXRMaps.mm, maps-page.html), with the user's own key (MapsKey),
     // which Google asks for. iOS only. Logs [Maps].
     public class MapsDemo : Demo, IPinchHandler, IControllerHandler
     {
@@ -24,9 +24,6 @@ namespace CardboardXR.Demos.Maps
         // A look that's never drawn, as while a place is still loading, is asked for again after this long.
         const float k_LookAgainSeconds = 0.25f;
         const float k_Far = 100f;
-
-        [Tooltip("The page with the map and Street View (page.html).")]
-        [SerializeField] TextAsset m_PageText;
 
         CoreServices m_Core;
         RectTransform m_Panel;
@@ -45,6 +42,9 @@ namespace CardboardXR.Demos.Maps
         float m_WaitedFor;
         int m_Tries;
         bool m_WasReady;
+        // When it was opened, and how far the page has got.
+        float m_OpenedAt;
+        int m_Step;
         bool m_Satellite;
         readonly float[] m_Status = new float[MapsNative.k_Status];
 
@@ -142,7 +142,7 @@ namespace CardboardXR.Demos.Maps
             Application.onBeforeRender -= Place;
             core.Settings.OpenChanged -= OnSettingsOpened;
             m_Voice.Stop();
-            MapsNative.Shutdown();
+            MapsNative.Rest();
             m_InStreet = false;
         }
 
@@ -159,13 +159,15 @@ namespace CardboardXR.Demos.Maps
             m_Opened = 0;
             m_Key = key;
             m_WaitedFor = 0f;
+            m_OpenedAt = Time.realtimeSinceStartup;
+            m_Step = -1;
             m_WasReady = false;
             m_Paste.gameObject.SetActive(!m_HasKey);
             m_Again.gameObject.SetActive(false);
-            m_Words.text = !MapsNative.k_Available ? "Google Maps only works on an iPhone." : m_HasKey ? "Google Maps is opening…" : k_NoKey;
+            m_Words.text = !MapsNative.k_Available ? "Google Maps only works on an iPhone." : m_HasKey ? MapsTrouble.Progress(0) : k_NoKey;
             m_Hint.text = k_Hint;
             if (m_HasKey)
-                MapsNative.Prepare(m_PageText != null ? m_PageText.text : "", key);
+                MapsNative.Prepare(MapsWarmth.Page(), key);
             Debug.Log($"[Maps] {(m_HasKey ? "Opened" : "There's no key yet")}");
         }
 
@@ -199,10 +201,21 @@ namespace CardboardXR.Demos.Maps
 
         void Wait()
         {
+            var step = (int)m_Status[5];
+            if (step != m_Step)
+            {
+                // It counts from the last thing that came.
+                m_WaitedFor = 0f;
+                m_Step = step;
+                Debug.Log($"[Maps] {(step switch { 0 => "Waiting for the page", MapsTrouble.k_Page => "The page", MapsTrouble.k_Program => "Google's program", _ => "The map's pictures" })}, " +
+                          $"{Time.realtimeSinceStartup - m_OpenedAt:F1} s after it was opened");
+                if (m_Status[0] <= 0f)
+                    m_Words.text = MapsTrouble.Progress(step);
+            }
             if (m_Status[0] > 0f)
             {
                 if (!m_WasReady)
-                    Debug.Log($"[Maps] The map came after {m_WaitedFor:F1} s");
+                    Debug.Log($"[Maps] The map came {Time.realtimeSinceStartup - m_OpenedAt:F1} s after it was opened");
                 m_WasReady = true;
                 m_Tries = 0;
                 m_WaitedFor = 0f;
@@ -210,7 +223,7 @@ namespace CardboardXR.Demos.Maps
             }
             // Loading a page or coming back to the app takes one long frame, which isn't waiting.
             m_WaitedFor += Mathf.Min(Time.unscaledDeltaTime, 0.25f);
-            if (m_WaitedFor < MapsTrouble.k_PatienceSeconds)
+            if (m_WaitedFor < MapsTrouble.Patience(m_Tries, step))
                 return;
             if (m_Tries++ < MapsTrouble.k_Tries)
             {

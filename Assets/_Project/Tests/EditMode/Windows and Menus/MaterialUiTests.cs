@@ -27,6 +27,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void SignsTheFontDoesntHaveAreLeftOut()
+        {
+            var readable = M3Readable.For(M3Assets.Instance.Medium);
+            const string plain = "Café · 10 – “Live”…";
+            Assert.AreSame(plain, readable.PreprocessText(plain), "nothing to leave out, and nothing copied");
+            // Scissors with what makes them an emoji, and one that's two halves.
+            Assert.AreEqual("Easy cut at home", readable.PreprocessText("Easy \u2702\uFE0F cut at home \uD83D\uDE00"));
+            Assert.AreEqual("", readable.PreprocessText("\uD83D\uDE00"));
+            Assert.AreEqual("", readable.PreprocessText(""));
+        }
+
+        [Test]
         public void TextColorsAreLegibleOnTheirSurfaces()
         {
             Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.OnSurface, M3Theme.SurfaceContainerHigh), 4.5f);

@@ -102,7 +102,8 @@ namespace CardboardXR.Stereo.Tests
             }
             CollectionAssert.AreEquivalent(new[] { "youtube", "netflix", "spotify", "crunchyroll" }, shown.GetRange(0, 4));
             CollectionAssert.Contains(shown, "safari");
-            Assert.AreEqual("my-room", shown[6], "the seventh, before 3Dpencil");
+            Assert.AreEqual("disney", shown[4], "first of the next page");
+            Assert.AreEqual("my-room", shown[7], "the eighth, before 3Dpencil");
             foreach (var id in new[] { "sandbox", "portal", "rush", "video" })
                 Assert.IsTrue(catalog.TryGet(catalog.IndexOf(id), out var entry) && entry.Original, id);
             foreach (var entry in catalog.Demos)

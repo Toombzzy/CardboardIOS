@@ -6,7 +6,7 @@ using UnityEditor.iOS.Xcode;
 
 namespace ProjectBootstrap
 {
-    // Links what CardboardXRControllers.mm uses, and tells iOS that the app takes game controllers.
+    // Links what CardboardXRControllers.mm and CardboardXRDeviceState.mm use, and tells iOS that the app takes game controllers.
     class IosControllers : IPostprocessBuildWithReport
     {
         public int callbackOrder => 2;

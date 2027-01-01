@@ -9,6 +9,10 @@
 #include "libretro_vulkan.h"
 #include <math.h>
 #include <pthread.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <pthread/qos.h>
+#endif
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -38,6 +42,9 @@
 
 namespace
 {
+    // In seconds, from any moment.
+    double Now();
+
 #include "CardboardXRConsolesVulkan.h"
 
     enum { Off, Loading, Running, Failed };
@@ -50,6 +57,13 @@ namespace
     // the second of these the game doesn't wait for the next picture to be asked for.
     const double k_SoundAhead = 0.035;
     const double k_SoundShort = 0.03;
+    // Each time that wasn't enough, more is kept from then on, by this much up to this much, and less again after this long without trouble, in seconds. A hot phone is
+    // late more often, and its music crackled: a little later is never noticed, and a gap always is.
+    const double k_SoundMore = 0.02, k_SoundMost = 0.1, k_SoundCalm = 30;
+    // A game that runs slower than it should has its sound played as much slower, down to this, rather than drawn out again and again, which crackles.
+    const double k_SlowestSound = 0.8;
+    // Pictures made early for their sound, one after another, before one waits its turn.
+    const int k_MostEarly = 3;
     // Without anything new for this long, in seconds, it goes quiet. Until then what was just heard is drawn out.
     const double k_SoundGone = 0.15;
     const double k_SaveSeconds = 3.0;
@@ -90,6 +104,8 @@ namespace
     // An emulator that stopped for good in the middle of a game. It can't be ended, nor started again before the app is.
     std::string s_Stuck;
     std::map<std::string, std::string> s_Options;
+    // One of them was changed while the game runs (Ease). Only on the game's thread, as they are then.
+    bool s_HasNewOptions;
 
     // Guards what follows, up to the pictures.
     pthread_mutex_t s_Lock = PTHREAD_MUTEX_INITIALIZER;
@@ -162,10 +178,45 @@ namespace
     // What had been written when it last looked, and how much has been taken since that grew.
     uint32_t s_LastWritten;
     double s_SinceNew;
-    // How often it was drawn out, and went quiet, for the test.
+    // How often it was drawn out, and went quiet, for the test and the log.
     std::atomic<int> s_Drawn{0}, s_Quiet{0};
+    // How much more is kept ready than at first, in seconds, and for how long that has been enough.
+    std::atomic<double> s_More{0};
+    double s_Calm;
+    // How fast the game makes its sound, of how fast it should, and since when and from where that's being measured.
+    std::atomic<double> s_Speed{1};
+    double s_MeasuredAt;
+    uint32_t s_MeasuredFrom;
 
-    double SoundWanted() { return s_Rate * k_SoundAhead + 2 * s_Block; }
+    double SoundWanted() { return s_Rate * (k_SoundAhead + s_More) + 2 * s_Block; }
+
+    // Twice a second. Once enough is ready again it's played faster, whatever was measured: the game goes by how much is ready, and would stay slow with it.
+    void MeasureSpeed(uint32_t written, double from, bool isEnough)
+    {
+        double now = Now(), took = now - s_MeasuredAt;
+        if (took < 0.5)
+            return;
+        // After a pause there's nothing to go by.
+        if (took < 1 && from > 0)
+        {
+            double made = (written - s_MeasuredFrom) / (took * from), speed = s_Speed;
+            if (isEnough || made > 0.97)
+                speed = fmin(1, speed + 0.03);
+            else
+                speed += 0.3 * (fmax(k_SlowestSound, made) - speed);
+            s_Speed = speed;
+        }
+        else
+        {
+            s_Speed = 1;
+        }
+        s_MeasuredAt = now;
+        s_MeasuredFrom = written;
+    }
+
+    // What the log says of how the game runs: pictures, how long they took altogether and the longest, in seconds, and how many were early.
+    std::atomic<int> s_Runs{0}, s_Early{0}, s_Helpers{0};
+    std::atomic<double> s_Took{0}, s_Longest{0};
 
     // Whether the game should go on at once, or its sound would run out.
     bool IsSoundShort()
@@ -173,7 +224,7 @@ namespace
         if (s_Rate <= 0 || Now() - s_TakenAt > 0.2)
             return false;
         uint32_t ready = s_Written.load(std::memory_order_acquire) - s_Read.load(std::memory_order_acquire);
-        return ready < s_Block + s_Rate * k_SoundShort;
+        return ready < s_Block + s_Rate * (k_SoundShort + s_More);
     }
 
     float Sample(uint32_t at, int side) { return s_Ring[at % k_Ring][side] / 32768.0f; }
@@ -474,7 +525,8 @@ namespace
                 return asked->value != NULL;
             }
             case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-                *(bool*)data = false;
+                *(bool*)data = s_HasNewOptions;
+                s_HasNewOptions = false;
                 return true;
             case RETRO_ENVIRONMENT_SHUTDOWN:
                 pthread_mutex_lock(&s_Lock);
@@ -614,14 +666,191 @@ namespace
         }
     };
 
+#ifdef __APPLE__
+    // An emulator's own threads, such as the one that draws a DS's 3D, aren't marked as anything the user waits for, so a busy phone puts them on its slow cores, and the
+    // game's thread then waits for them. These are the threads there were before it, and what it has been asked for since.
+    std::vector<pthread_t> s_Before;
+    std::vector<pthread_override_t> s_Hurried;
+
+    // Each is used the moment it's found: iOS ends threads of its own at any time, and one that's gone can't be asked anything.
+    template <typename T> void ForThreads(T use)
+    {
+        thread_act_array_t ports = NULL;
+        mach_msg_type_number_t count = 0;
+        if (task_threads(mach_task_self(), &ports, &count) != KERN_SUCCESS)
+            return;
+        for (mach_msg_type_number_t i = 0; i < count; i++)
+        {
+            pthread_t each = pthread_from_mach_thread_np(ports[i]);
+            if (each != NULL)
+                use(each);
+            mach_port_deallocate(mach_task_self(), ports[i]);
+        }
+        vm_deallocate(mach_task_self(), (vm_address_t)ports, count * sizeof(thread_act_t));
+    }
+
+    void HurryHelpers()
+    {
+        ForThreads([](pthread_t each) {
+            for (pthread_t before : s_Before)
+            {
+                if (before == each)
+                    return;
+            }
+            qos_class_t kind = QOS_CLASS_UNSPECIFIED;
+            if (pthread_get_qos_class_np(each, &kind, NULL) != 0 || (kind != QOS_CLASS_UNSPECIFIED && kind != QOS_CLASS_DEFAULT))
+                return;
+            pthread_override_t hurried = pthread_override_qos_class_start_np(each, QOS_CLASS_USER_INTERACTIVE, 0);
+            if (hurried != NULL)
+                s_Hurried.push_back(hurried);
+        });
+        s_Helpers = (int)s_Hurried.size();
+        s_Before.clear();
+    }
+
+    void NoteThreads()
+    {
+        s_Before.clear();
+        ForThreads([](pthread_t each) { s_Before.push_back(each); });
+    }
+
+    void LetHelpersBe()
+    {
+        for (pthread_override_t each : s_Hurried)
+            pthread_override_qos_class_end_np(each);
+        s_Hurried.clear();
+        s_Helpers = 0;
+    }
+#else
+    void NoteThreads() {}
+    void HurryHelpers() {}
+    void LetHelpersBe() {}
+#endif
+
+    // ---- A game that's too heavy ----
+
+    // Only the 3DS's has these: how many times finer than the console it draws, and how fast the console's processor is, in percent. A game that's too slow for the phone
+    // is made lighter while it's played, by whichever of the two it's waiting for, rather than left to stutter. Less sharp is hardly seen in a window. A slower processor
+    // leaves less to work out for each picture; a game that needs all of it then moves slower, so it's only kept if it helped.
+    const char* const k_Sharpness = "citra_resolution_factor";
+    const char* const k_Clock = "citra_cpu_clock_percentage";
+    const int k_ClockStep = 25, k_LeastClock = 50;
+    // It's judged by this many seconds at a time, and has to be too slow twice in a row: most of its pictures, since a few slow ones are only something being loaded.
+    const double k_EaseSeconds = 3;
+    // The processor is only slowed after this many of those, since a loading screen can be slow for that long and would leave the whole game with it.
+    const int k_LongSlow = 4;
+    // This much of its time spent waiting for the graphics chip is what holds it up.
+    const double k_ChipShare = 0.25;
+    // A slower processor has to save at least this much.
+    const double k_Saves = 0.07;
+    // If it didn't, it's tried again after this long, in seconds: it may have been loading then.
+    const double k_TryAgain = 60;
+
+    // Unity has asked for a lighter game, since the app itself is late with it.
+    std::atomic<bool> s_EaseAsked{false};
+    // For the log.
+    std::atomic<int> s_SharpnessNow{0}, s_ClockNow{0};
+    std::atomic<double> s_WaitedAll{0};
+
+    struct Ease
+    {
+        double since = 0, took = 0, waited = 0, before = 0, notUntil = 0;
+        int pictures = 0, slow = 0, slowInARow = 0;
+        bool isTrying = false;
+        int sharpness = Option(k_Sharpness), clock = Option(k_Clock);
+
+        static int Option(const char* key)
+        {
+            auto found = s_Options.find(key);
+            return found == s_Options.end() ? 0 : atoi(found->second.c_str());
+        }
+
+        void Set(const char* key, int& now, int value)
+        {
+            now = value;
+            s_Options[key] = std::to_string(value);
+            s_HasNewOptions = true;
+            Tell();
+        }
+
+        void Tell()
+        {
+            s_SharpnessNow = sharpness;
+            s_ClockNow = clock;
+        }
+
+        void Restart(double now)
+        {
+            since = now;
+            took = waited = 0;
+            pictures = slow = 0;
+        }
+
+        // After each picture: how long it took and how much of that it waited for the chip, in seconds. rate: how many a second there should be.
+        void Add(double now, double each, double wait, double rate)
+        {
+            if (sharpness == 0)
+                return;
+            took += each;
+            waited += wait;
+            pictures++;
+            slow += each > 1 / rate;
+            if (now - since < k_EaseSeconds)
+                return;
+            double typical = took / pictures, share = took > 0 ? waited / took : 0;
+            bool isSlow = slow * 2 > pictures;
+            Restart(now);
+            // The app is late, and the game's drawing is the first thing to take less of. Not below twice as sharp for that.
+            if (s_EaseAsked.exchange(false) && sharpness > 2)
+            {
+                Set(k_Sharpness, sharpness, sharpness - 1);
+                slowInARow = 0;
+                isTrying = false;
+                return;
+            }
+            if (isTrying)
+            {
+                isTrying = false;
+                if (isSlow && typical > before * (1 - k_Saves))
+                {
+                    Set(k_Clock, clock, clock + k_ClockStep);
+                    notUntil = now + k_TryAgain;
+                    slowInARow = 0;
+                    return;
+                }
+            }
+            slowInARow = isSlow ? slowInARow + 1 : 0;
+            if (slowInARow < 2)
+                return;
+            if (share > k_ChipShare)
+            {
+                slowInARow = 0;
+                if (sharpness > 1)
+                    Set(k_Sharpness, sharpness, sharpness - 1);
+            }
+            else if (slowInARow >= k_LongSlow && now >= notUntil && clock - k_ClockStep >= k_LeastClock)
+            {
+                slowInARow = 0;
+                before = typical;
+                isTrying = true;
+                Set(k_Clock, clock, clock - k_ClockStep);
+            }
+        }
+    };
+
     // Until it's stopped, a picture at a time.
     void Play(double rate)
     {
+        Ease ease;
+        ease.Restart(Now());
+        ease.Tell();
         // Nearly as many a second as the app shows: one each, so that movement is even. Otherwise by the clock.
         bool together = fabs(rate - k_AppRate) < 1.0;
         double next = Now(), saved = next;
-        // The last picture was made early for its sound. The one after that waits its turn, so it's never more than twice as fast.
-        bool early = false;
+        // How many pictures in a row were made early for their sound. After a few one waits its turn.
+        int inARow = 0;
+        // Its threads are all there after the first few pictures.
+        int first = 3;
         while (true)
         {
             pthread_mutex_lock(&s_Lock);
@@ -635,14 +864,14 @@ namespace
                 while (s_Paused && !s_Stop)
                     pthread_cond_wait(&s_Changed, &s_Lock);
                 next = Now();
+                ease.Restart(next);
             }
             // With the app, it still goes on by itself when a picture isn't asked for in time.
             double due = next + (together ? 0.5 / rate : 0);
-            bool wasEarly = early;
-            early = false;
+            bool early = false;
             while (!s_Stop && !s_Paused && !(together && s_Asked > 0))
             {
-                early = !wasEarly && IsSoundShort();
+                early = inARow < k_MostEarly && IsSoundShort();
                 if (early)
                     break;
                 double left = due - Now();
@@ -662,9 +891,21 @@ namespace
             // Not to catch up after the phone was busy.
             if (!early)
                 next = together || now > next + 0.1 ? now + 1 / rate : next + 1 / rate;
+            inARow = early ? inARow + 1 : 0;
+            double waited = Gpu::s_Waited;
             s_Core.run();
             if (s_IsEmpty)
                 return;
+            double took = Now() - now;
+            waited = Gpu::s_Waited - waited;
+            s_WaitedAll = s_WaitedAll + waited;
+            ease.Add(Now(), took, waited, rate);
+            s_Runs++;
+            s_Early += early;
+            s_Took = s_Took + took;
+            s_Longest = fmax(s_Longest.load(), took);
+            if (first > 0 && --first == 0)
+                HurryHelpers();
             if (now - saved > k_SaveSeconds)
             {
                 WriteSave();
@@ -689,6 +930,7 @@ namespace
         s_Core.set_audio_sample_batch(OnSoundBatch);
         s_Core.set_input_poll(OnPoll);
         s_Core.set_input_state(OnButtons);
+        NoteThreads();
         s_Core.init();
         retro_system_info about = {};
         s_Core.get_system_info(&about);
@@ -720,6 +962,7 @@ namespace
             s_State = Running;
             Play(shape.timing.fps > 1 ? shape.timing.fps : k_AppRate);
             WriteSave();
+            LetHelpersBe();
             if (draws && s_Hardware.context_destroy != NULL)
                 s_Hardware.context_destroy();
             if (!s_IsEmpty)
@@ -774,6 +1017,9 @@ extern "C"
         s_SaveFolder = saveFolder;
         s_SystemFolder = systemFolder;
         s_Options.clear();
+        s_HasNewOptions = false;
+        s_EaseAsked = false;
+        s_SharpnessNow = s_ClockNow = 0;
         for (const char* line = options; *line != 0;)
         {
             size_t length = strcspn(line, "\n");
@@ -792,6 +1038,8 @@ extern "C"
         s_Asked = 0;
         s_Format = RETRO_PIXEL_FORMAT_0RGB1555;
         s_Buttons = s_Touching = 0;
+        s_Speed = 1;
+        s_More = 0;
         for (auto& stick : s_Sticks)
             stick = 0;
         s_IsNew = false;
@@ -894,11 +1142,13 @@ extern "C"
         s_SinceNew = written != s_LastWritten ? 0 : s_SinceNew + (double)frames / rate;
         s_LastWritten = written;
         double wanted = SoundWanted();
+        MeasureSpeed(written, from, ready > wanted);
+        int trouble = s_Drawn + s_Quiet;
         // Ready for this and some more, before it starts again after running out.
         if (s_Filling && from > 0 && ready > wanted)
             s_Filling = false;
         double off = wanted > 0 ? (ready - wanted) / wanted : 0;
-        double step = from / rate * (1 + 0.005 * fmax(-1, fmin(1, off)));
+        double step = from / rate * (s_Speed + 0.005 * fmax(-1, fmin(1, off)));
         // Far too much, as after a pause: only the newest.
         if (from > 0 && ready > wanted * 6)
         {
@@ -946,5 +1196,42 @@ extern "C"
                 samples[i * channels + channel] = channels == 1 ? (both[0] + both[1]) / 2 : channel < 2 ? both[channel] : 0;
         }
         s_Read.store(read, std::memory_order_release);
+        s_Calm += (double)frames / rate;
+        if (s_Drawn + s_Quiet != trouble)
+        {
+            // Once for a gap, which is often several of these.
+            if (s_Calm > 0.2)
+                s_More = fmin(k_SoundMost, s_More + k_SoundMore);
+            s_Calm = 0;
+        }
+        else if (s_Calm > k_SoundCalm)
+        {
+            s_More = fmax(0, s_More - k_SoundMore);
+            s_Calm = 0.2;
+        }
     }
+
+    // How the game has run since this was last asked: pictures made, how long each took on average and the longest, in milliseconds, how many were early, how often its sound
+    // was drawn out and went quiet, how fast that plays now, of 1, how much is kept ready, in milliseconds, how many of the emulator's own threads were hurried,
+    // how long each picture waited for the graphics chip, in milliseconds, and, of a 3DS game, how many times finer than the console it's drawn and how fast its processor is, in percent.
+    void CardboardXR_ConsoleStats(float* into)
+    {
+        int runs = s_Runs.exchange(0);
+        into[0] = (float)runs;
+        into[1] = runs > 0 ? (float)(s_Took.exchange(0) * 1000 / runs) : 0;
+        into[2] = (float)(s_Longest.exchange(0) * 1000);
+        into[3] = (float)s_Early.exchange(0);
+        into[4] = (float)s_Drawn.exchange(0);
+        into[5] = (float)s_Quiet.exchange(0);
+        into[6] = (float)s_Speed;
+        into[7] = s_Rate > 0 ? (float)(SoundWanted() / s_Rate * 1000) : 0;
+        into[8] = (float)s_Helpers;
+        double waited = s_WaitedAll.exchange(0);
+        into[9] = runs > 0 ? (float)(waited * 1000 / runs) : 0;
+        into[10] = (float)s_SharpnessNow;
+        into[11] = (float)s_ClockNow;
+    }
+
+    // The app is late with this game beside it: draw it less sharp, if it can.
+    void CardboardXR_ConsoleEase() { s_EaseAsked = true; }
 }

@@ -256,8 +256,8 @@ namespace CardboardXR.Stereo
             "How far around you games reach full screen. Lower it to see their corners more easily", 70f, 120f, 5f, () => 110f, Degrees);
 
         public static readonly VisionSetting GameSharpness = Choice(VisionPage.Comfort, "gameSharpness", "3DS sharpness",
-            "How much finer 3DS games are drawn than on the console. Lower it if one stutters. From the next time a game opens", new[] { 2f, 3f, 4f },
-            3f, v => Mathf.RoundToInt(v) + "x");
+            "How much finer 3DS games are drawn than on the console. It's lowered by itself if one stutters. From the next time a game opens", new[] { 1f, 2f, 3f, 4f },
+            2f, v => Mathf.RoundToInt(v) + "x");
 
         public static readonly VisionSetting WindowShadows = Toggle(VisionPage.Picture, "windowShadows", "Window shadows",
             "A soft dark line right under each large window", true);
@@ -286,7 +286,7 @@ namespace CardboardXR.Stereo
             v => Number(v, "0") + "/s");
 
         public static readonly VisionSetting FlatVideo = Toggle(VisionPage.Speed, "flatVideo", "Flat site video",
-            "Keeps Crunchyroll and Netflix videos flat on their window. Turn off if one stays black or stutters", true);
+            "Keeps Crunchyroll, Netflix and Disney+ videos flat on their window. Turn off if one stays black or stutters", true);
 
         // Controls, with a row below them showing whether the hand and its pinches are seen (VisionPanel).
         public static readonly VisionSetting PinchSensitivity = Choice(VisionPage.Controls, "pinchSensitivity", "Pinch sensitivity",

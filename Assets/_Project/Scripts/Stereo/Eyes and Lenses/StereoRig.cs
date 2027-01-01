@@ -195,6 +195,13 @@ namespace CardboardXR.Stereo
         {
             var graphics = FrameTimingManager.GetLatestTimings(1, m_Timing) > 0 ? (float)m_Timing[0].gpuFrameTime : 0f;
             var changed = m_Pace.Update(Time.unscaledDeltaTime, graphics, m_IsHot, m_RenderScale);
+            var news = DeviceState.FrameBegan(out var freeFor);
+            if (news != DeviceState.News.None)
+            {
+                changed |= m_Pace.Queue < 2;
+                m_Pace.Spare();
+                Debug.Log($"[Stereo] {news}: this frame took {Time.unscaledDeltaTime * 1000f:F0} ms, {freeFor * 1000f:F0} of them waiting for the screen with nothing else to do; a spare frame for {FramePace.k_SpareSeconds:F0} s");
+            }
             if (!changed && Time.unscaledTime < m_NextPaceCheck)
                 return;
             m_NextPaceCheck = Time.unscaledTime + 1f;

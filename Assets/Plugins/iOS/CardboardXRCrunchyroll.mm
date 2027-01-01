@@ -1,4 +1,4 @@
-// The sites that show in a window as they are: Crunchyroll, Netflix and Spotify (SiteDemo.cs), each in a page of its own. While the user browses, the web view sits unseen under
+// The sites that show in a window as they are: Crunchyroll, Netflix, Disney+, Spotify and Safari (SiteDemo.cs), each in a page of its own. While the user browses, the web view sits unseen under
 // Unity's view, and Unity shows pictures of it on the window, as it does YouTube's site. An episode is protected, so it's never
 // copied: the web view itself then lies over Unity's view, shown once per eye and bent as the lens needs to look flat on the window.
 // For signing in it takes the whole screen instead, to use by touch; what's typed there goes to the site and nowhere else.
@@ -87,7 +87,7 @@ static NSMutableData* CrunchyrollPixels(CGImageRef image)
 }
 
 // As in SitePage.cs.
-static const int k_Sites = 4;
+static const int k_Sites = 5;
 
 // Shows what's in it twice: as it is, and moved by instanceTransform.
 @interface CardboardXRTwiceView : UIView

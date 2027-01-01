@@ -101,4 +101,4 @@ licenses don't all allow being passed on together, so an app with them in isn't 
 
 ## Names and logos
 
-The names and logos of YouTube, Netflix, Spotify, Crunchyroll, Google Maps, Safari and other apps and sites belong to their owners. They are shown only to tell which app or site a tile opens. This project is not made, sponsored or approved by any of them.
+The names and logos of YouTube, Netflix, Disney+, Spotify, Crunchyroll, Google Maps, Safari and other apps and sites belong to their owners. They are shown only to tell which app or site a tile opens. This project is not made, sponsored or approved by any of them.

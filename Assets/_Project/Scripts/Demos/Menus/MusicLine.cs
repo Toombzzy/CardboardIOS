@@ -65,7 +65,12 @@ namespace CardboardXR.Demos
             {
                 m_Title = NowPlaying.Title;
                 m_Artist = NowPlaying.Artist;
-                m_Song.text = m_Artist.Length > 0 ? $"{m_Title}  ·  {m_Artist}" : m_Title;
+                // One in letters the app doesn't have is called by its app's name.
+                var readable = M3Readable.For(m_Song.font);
+                var title = readable != null ? readable.PreprocessText(m_Title) : m_Title;
+                if (title.Trim().Length == 0)
+                    title = CoreServices.Instance != null && CoreServices.Instance.Demos is { } demos && demos.Catalog.TryGet(demos.Catalog.IndexOf(NowPlaying.App), out var entry) ? entry.Title : "";
+                m_Song.text = m_Artist.Length > 0 ? $"{title}  ·  {m_Artist}" : title;
             }
             if (m_App != NowPlaying.App)
             {

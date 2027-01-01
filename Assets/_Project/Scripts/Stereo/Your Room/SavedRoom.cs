@@ -177,6 +177,10 @@ namespace CardboardXR.Stereo
         // Whether the room is recognized and the view has settled on it, so places in it can be used.
         public bool IsKnown => State == RoomState.Recognized && m_KnownFor >= (Hurries ? k_HurrySettleSeconds : k_SettleSeconds) && m_Fusion.IsArTracking;
 
+        // The same, and what LiDAR sees right now fits the scan there: sure enough to put a locked window back by.
+        const float k_CheckedSeconds = 3f;
+        public bool IsSure => IsKnown && LastCheck.share >= RoomFix.k_FitsToJump && Time.unscaledTime - LastCheck.at < k_CheckedSeconds;
+
         // A scan is under way: the room isn't looked for.
         public bool IsScanning { get; private set; }
 

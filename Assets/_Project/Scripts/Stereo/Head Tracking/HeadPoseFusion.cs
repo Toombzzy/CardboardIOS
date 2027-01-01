@@ -66,9 +66,15 @@ namespace CardboardXR.Stereo
         // restart, and the view carries on from where it was after all.
         const float k_OtherSpace = 1.5f;
         const float k_OtherSpaceDegrees = 30f;
-        // In a scanned room a jump this far in one go is taken for AR's mistake, and the view and the windows stay. The scan says which it was within a second (RoomFinder), and
-        // only if AR was right after all do they move. Going along with it moved the windows twice: with the mistake, and back.
+        // A jump this far in one go, while nothing was missed, is AR changing its mind and not the head moving, and the view and the windows stay. In a scanned room the scan says
+        // within a second which it was (RoomFinder), and only if AR was right after all do they move. Going along with it once took every window, locked ones too, as much as a
+        // meter and a half across the room. The head can only have gone so much farther for each second nobody saw it.
         const float k_FarJump = 0.2f;
+        const float k_UnseenSpeed = 0.5f;
+        // The same for its heading, which the gyroscope goes on following while AR is lost: it drifts a little, in degrees, and a second. At two meters a turn of 28 degrees,
+        // which a log had, is a window a meter away from where it was.
+        const float k_FarTurn = 8f;
+        const float k_UnseenTurn = 0.5f;
         // How far off the room has to be to move the world back, and how fast that then goes, in meters and degrees, and a second.
         const float k_LockedNear = 0.05f;
         const float k_LockedNearDegrees = 2f;
@@ -139,6 +145,9 @@ namespace CardboardXR.Stereo
         const float k_ViewShiftSpeed = 0.2f;
         // The heading correction in use while YawAligner starts over.
         Quaternion m_HeldCorrection = Quaternion.identity;
+        // Since when it has been, and the longest frame, in seconds, whose turns the gyroscope's samples still cover.
+        float m_LostAt;
+        const float k_GyroscopeKeeps = 1f;
         // The full rotation from the tracker's space to ARCore's at the latest consistent pose, for
         // accelerations. It includes the tilt the two disagree on, which would leak gravity in.
         Quaternion m_AccelerationCorrection = Quaternion.identity;
@@ -187,8 +196,10 @@ namespace CardboardXR.Stereo
         // Whether AR has got into another space, rather than put its place in the same one right. Public, for testing.
         public static bool IsOtherSpace(Vector3 jump, float turned) => jump.magnitude > k_OtherSpace || Mathf.Abs(turned) > k_OtherSpaceDegrees;
 
-        // Whether a jump of AR's position is one to wait for the scan to confirm. Public, for testing.
-        public static bool IsDoubtful(Vector3 jump, bool knowsRoom) => knowsRoom && jump.magnitude > k_FarJump;
+        // Whether a jump of AR's position, or a turn of its space, is more than the head can have moved, or the gyroscope drifted, in the seconds that nobody saw it: then the
+        // windows stay where the user sees them. Public, for testing.
+        public static bool IsDoubtful(Vector3 jump, float unseen) => jump.magnitude > k_FarJump + k_UnseenSpeed * unseen;
+        public static bool IsDoubtfulTurn(float degrees, float unseen) => Mathf.Abs(degrees) > k_FarTurn + k_UnseenTurn * unseen;
 
         // Whether the floor is so far from where it was met that the world has to meet it again. Public, for testing.
         public static bool IsFloorWrong(float off) => Mathf.Abs(off) > k_FloorWrong;
@@ -233,8 +244,25 @@ namespace CardboardXR.Stereo
         void TellSpaceMoved(Pose before)
         {
             var by = before.GetTransformedBy(RoomMatch.Inverse(SessionToWorld));
-            m_RoomAnchor = m_RoomAnchor.GetTransformedBy(by);
+            if (m_IsRoomScan)
+                m_RoomAnchor = m_RoomAnchor.GetTransformedBy(by);
+            // An anchor of AR's own stays where AR has it, and going back by that would take the windows along after all, a few seconds later. It's right where it is now.
+            else
+                ForgetRoomAnchor();
             SpaceMoved?.Invoke(by);
+        }
+
+        // When AR last said where the head is, and the last frame long enough to miss something in, and how long that was.
+        float m_SeenAt;
+        float m_MissedAt = float.NegativeInfinity;
+        float m_Missed;
+        const float k_MissedSeconds = 1.5f;
+
+        // For how long nobody has seen the head move: since AR was lost, or in a frame that took long.
+        float Unseen(bool wasLost)
+        {
+            var now = Time.unscaledTime;
+            return Mathf.Max(wasLost ? now - m_SeenAt : 0f, now - m_MissedAt < k_MissedSeconds ? m_Missed : 0f);
         }
 
         // From where AR's space was in the world to where it is, which moves what was seen in one place to be seen there still. Public, for testing.
@@ -490,6 +518,8 @@ namespace CardboardXR.Stereo
             m_LastHitchFrame = Time.frameCount;
             m_Hitches++;
             m_LastArArrivalNs = nowNs;
+            m_MissedAt = Time.unscaledTime;
+            m_Missed = Time.unscaledDeltaTime;
         }
 
         // Whether the head is still, by the sensors, and the user wants the view held then.
@@ -690,7 +720,7 @@ namespace CardboardXR.Stereo
 
             if (!m_Tracking)
             {
-                Reanchor(sample, keepBias: true);
+                Reanchor(sample, keepBias: true, wasLost: true);
                 m_Tracking = true;
                 m_FoundAt = Time.unscaledTime;
                 Debug.Log("[Pose] ARCore tracking");
@@ -700,20 +730,21 @@ namespace CardboardXR.Stereo
             if (m_Filter.AddPosition(sample.timestampNs, ToVector3d(sample.position + m_ArOffset)))
             {
                 m_ConsecutiveRejections = 0;
+                m_SeenAt = Time.unscaledTime;
             }
             else if (++m_ConsecutiveRejections >= k_RejectionsToReanchor)
             {
                 var jump = m_Filter.LastRejectedInnovation.Length;
                 m_Reanchors++;
                 Stability.Report(StabilityEvent.Jump, (float)jump, "AR's position");
-                Reanchor(sample, keepBias: m_Filter.AccelerometerBias.Length < k_TrustedBias);
+                Reanchor(sample, keepBias: m_Filter.AccelerometerBias.Length < k_TrustedBias, wasLost: false);
                 Debug.Log($"[Pose] ARCore's position jumped {jump * 100:F0} cm; re-anchoring");
             }
         }
 
         // Carries on from where the view is: ARCore's positions are offset to meet the eyes, and the
         // filter restarts there at rest.
-        void Reanchor(ArPoseSource.Sample sample, bool keepBias)
+        void Reanchor(ArPoseSource.Sample sample, bool keepBias, bool wasLost)
         {
             m_Anchors++;
             m_Ease = Vector3.zero;
@@ -721,18 +752,25 @@ namespace CardboardXR.Stereo
             m_Steady.Reset();
             var before = m_ArOffset;
             var offset = m_LastEyes - ToVector3(m_Hold.Offset) - (sample.position + sample.rotation * CameraToEyes);
-            // AR lost track or put itself right, but its space is the same, and so the world stays where it is in it.
+            // AR lost track or put itself right by a little, but its space is the same, and so the world stays where it is in it.
             var jump = offset - before;
+            var unseen = Unseen(wasLost);
             if (!IsLocked || !m_HasAnchored)
             {
                 m_ArOffset = offset;
             }
-            else if (m_NewPlace || IsOtherSpace(jump, 0f) || IsDoubtful(jump, m_HasRoomAnchor && m_IsRoomScan))
+            else if (m_NewPlace || IsOtherSpace(jump, 0f) || IsDoubtful(jump, unseen))
             {
                 var was = SessionToWorld;
                 m_ArOffset = offset;
                 TellSpaceMoved(was);
+                Debug.Log($"[Pose] The windows stay, though AR went {jump.magnitude * 100f:F0} cm after {unseen:F1} s unseen");
             }
+            else if (jump.magnitude > k_LockedNear)
+            {
+                Debug.Log($"[Pose] The windows go along with AR's {jump.magnitude * 100f:F0} cm after {unseen:F1} s unseen");
+            }
+            m_SeenAt = Time.unscaledTime;
             m_NewPlace = false;
             if (m_HasAnchored)
                 Stability.Report(StabilityEvent.Reanchor, (m_ArOffset - before).magnitude, "the view held while AR's space moved under it");
@@ -751,6 +789,7 @@ namespace CardboardXR.Stereo
                 // ARCore turned its space, as when it relocalizes: keep the old heading correction
                 // meanwhile, stop accelerations, and re-anchor the position at this fix.
                 m_HeldCorrection = before;
+                m_LostAt = Time.unscaledTime;
                 m_Drift.Restart();
                 StopAccelerations();
                 if (m_Tracking)
@@ -771,11 +810,23 @@ namespace CardboardXR.Stereo
                 {
                     TurnRecentering(turned);
                 }
-                else if (m_NewHeading || IsOtherSpace(Vector3.zero, Mathf.DeltaAngle(0f, turned.eulerAngles.y)))
+                else
                 {
-                    var was = SessionToWorld;
-                    TurnRecentering(turned);
-                    TellSpaceMoved(was);
+                    // In a long frame the gyroscope may have missed a turn of the head, so then only a far one is AR's.
+                    var degrees = Mathf.DeltaAngle(0f, turned.eulerAngles.y);
+                    var unseen = Time.unscaledTime - m_LostAt;
+                    var missed = Unseen(false) > k_GyroscopeKeeps;
+                    if (m_NewHeading || IsOtherSpace(Vector3.zero, degrees) || !missed && IsDoubtfulTurn(degrees, unseen))
+                    {
+                        var was = SessionToWorld;
+                        TurnRecentering(turned);
+                        TellSpaceMoved(was);
+                        Debug.Log($"[Pose] The windows stay, though AR turned {degrees:F0} deg");
+                    }
+                    else if (Mathf.Abs(degrees) > k_LockedNearDegrees)
+                    {
+                        Debug.Log($"[Pose] The windows go along with AR's turn of {degrees:F1} deg");
+                    }
                 }
                 m_NewHeading = false;
                 m_HasAligned = true;
@@ -829,6 +880,7 @@ namespace CardboardXR.Stereo
             m_ConsecutiveRejections = 0;
             m_HasAccelerationCorrection = false;
             m_HeldCorrection = Correction;
+            m_LostAt = Time.unscaledTime;
             m_Yaw.Reset();
             m_Drift.Restart();
             Debug.Log("[Pose] ARCore tracking lost; holding position");

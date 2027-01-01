@@ -209,7 +209,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   anything moved since, and for people and pets.
   The first time a scan is opened, the phone builds a clean model of it: flat walls, floor and roof that share their corners, with holes filled, and the furniture closed and rounded off. Large holes it can't be sure
   about are marked in orange once you walk in, with *Fill* and *Leave open* on a card beside each. Virtual things stand on that model too, while lining up still goes by the scan itself.
-- **Bramble** (6DoF) is a hot pink creature that lives in your room as a cat would: it walks around, jumps onto the sofa or a table and down again, washes, naps, and comes to sit in front of you every minute or two. It goes on
+- **Bramble** (6DoF) is a gray and white cat that lives in your room: it walks around, jumps onto the sofa or a table and down again, washes, naps, and comes to sit in front of you every minute or two. It goes on
   wherever you look. *Call* makes it come, and *Put here* puts it on the floor in front of you. Hold your hand to it and it closes its eyes. It knows its way around best in a room you've scanned.
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. Keep still at the volume you want and it settles, and stays while you take your hand away; turn your thumb clearly and it
@@ -260,13 +260,15 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   protected, so for an episode the phone shows the page itself over the window instead of a copy, and your hand is behind it. It's bent to look
   flat through the lenses by a part of iOS that Apple doesn't document; if an episode stays black, turn off *Flat site video* on the Speed page.
 - **Netflix** (iPhone only) is Netflix's own site in a window, the same way as Crunchyroll. Netflix itself only says its site plays on computers and iPads. Only one of
-  the two is open at a time, since each needs much of the phone's memory: opening one closes the other.
+  the two, or Disney+, is open at a time, since each needs much of the phone's memory: opening one closes the other.
+- **Disney+** (iPhone only) is Disney+'s own site in a window, the same way as Netflix, with your own account. Disney lists Safari on a Mac, which the app's page says it is, but not iPhone browsers.
+  Its search has no address of its own for words, so the app opens the search page and types them there.
 - **Spotify** (iPhone only) is Spotify's own site, signed in once with *By touch*. As a song starts, the window turns into a small player with the cover, and the
   site behind it isn't drawn; *Browse* goes back to it. The music goes on while you use other apps, and while it plays, the menu you open with your palm has
   a second line with the song and *Previous*, *Pause* and *Next*, and its logo, which opens the window. Videos have the same line. Closing its window stops it.
 - **Safari** (iPhone only) is a window for any website: *Search* takes an address or words to search for, typed or spoken. It isn't Apple's Safari itself, so it doesn't have your bookmarks or passwords.
-- **The same buttons for every video**: YouTube, Netflix, Crunchyroll and videos in Safari have one bar, with *Big screen* and *Theatre*, and *Speak* to search by voice.
-- YouTube, Crunchyroll, Netflix, Spotify and your own videos play **one at a time**: starting one pauses the others, which stay paused. Games aren't part of it: a game goes on for 3 seconds after you look away from it, then waits until you look at it again.
+- **The same buttons for every video**: YouTube, Netflix, Disney+, Crunchyroll and videos in Safari have one bar, with *Big screen* and *Theatre*, and *Speak* to search by voice.
+- YouTube, Crunchyroll, Netflix, Disney+, Spotify and your own videos play **one at a time**: starting one pauses the others, which stay paused. Games aren't part of it: a game goes on for 3 seconds after you look away from it, then waits until you look at it again.
 - **Maps** (iPhone only) is Google Maps in a window: pinch and move your hand to pull it along, and pinch twice on a place to stand there in
   Street View, which fills your view and turns with your head. The blue lines show where there is any. There, a pinch walks on along the street the way you look;
   look down at the ground and pinch to go back to the map. Street View is flat pictures from one spot, so there's no depth in it, and leaning doesn't move you.
@@ -284,7 +286,7 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
 - **Console games** (iPhone only): your own, one at a time in a window, with a Bluetooth controller: Nintendo DS (`.nds`), Game Boy
   Advance, Color and Game Boy (`.gba`, `.gbc`, `.gb`), NES (`.nes`), Super Nintendo (`.sfc`, `.smc`), Mega Drive, Master System and Game
   Gear (`.md`, `.gen`, `.smd`, `.sms`, `.gg`), PlayStation (`.cue`, `.chd`, `.pbp`, `.m3u`) and PC Engine (`.pce`), and Nintendo
-  3DS (`.cci`, `.3ds`, `.cxi`, `.3dsx`), which only plays decrypted copies of your own games. The first time something new is drawn it may show a moment late, as it's made ready beside the game; that's kept for the next time. *3DS sharpness* on the *Comfort* page says how finely they're drawn. Put them, unzipped, in
+  3DS (`.cci`, `.3ds`, `.cxi`, `.3dsx`), which only plays decrypted copies of your own games. The first time something new is drawn it may show a moment late, as it's made ready beside the game; that's kept for the next time. *3DS sharpness* on the *Comfort* page says how finely they're drawn; a game that's too heavy lowers it by itself while it's played. Put them, unzipped, in
   *ROMs* as for Mario 64, in folders if you like, and each is a tile under *Games* in the app library, with its console's name on it. *All games* under the picture goes back there. The buttons are where they are on a Switch, + is Start and a
   tap of - is Select. On a DS or 3DS the lower screen is touched by looking at it and pinching, or with the right stick and ZR; on a 3DS that's R, since its own L and R are played with ZL and ZR, the triggers, as drifting in Mario Kart is. Pressing the
   right stick swaps the big and small screens, the circle beside the padlock changes how they lie (one smaller, the same size side by side, or one above the other), and ZL (L on a 3DS) hides the small one full screen. What a game saves by itself is kept in the *Saves*

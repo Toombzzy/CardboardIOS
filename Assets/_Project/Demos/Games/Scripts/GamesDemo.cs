@@ -247,9 +247,52 @@ namespace CardboardXR.Demos.Games
             m_Sound.On = state == ConsoleState.Running && !m_Paused;
             if (state == ConsoleState.Running)
             {
+                LogStats();
+                KeepUp();
                 ShowTouch();
                 ShowPicture();
             }
+        }
+
+        // How the game runs, every so often while it's played: whether the emulator is too slow for the phone, or only late now and then.
+        const float k_StatsSeconds = 10f;
+        readonly float[] m_Stats = new float[12];
+        float m_StatsAt;
+        bool m_StatsPaused;
+
+        void LogStats()
+        {
+            m_StatsPaused |= m_Paused;
+            var seconds = Time.unscaledTime - m_StatsAt;
+            if (seconds < k_StatsSeconds)
+                return;
+            m_StatsAt = Time.unscaledTime;
+            ConsoleNative.Stats(m_Stats);
+            // The first time, and after a stop, it says nothing about how fast it was.
+            if (!m_StatsPaused && seconds < 2f * k_StatsSeconds && m_Stats[0] > 0f)
+                Debug.Log($"[Games] {m_Game.System.Core}: {m_Stats[0] / seconds:F1} pictures a second, {m_Stats[1]:F1} ms each, longest {m_Stats[2]:F0}, {m_Stats[3]:F0} early; sound drawn " +
+                          $"out {m_Stats[4]:F0} times, quiet {m_Stats[5]:F0}, at {m_Stats[6]:P0} speed with {m_Stats[7]:F0} ms ready; {m_Stats[8]:F0} of its threads hurried; " +
+                          $"{m_Stats[9]:F1} ms of each waiting for the graphics chip" + (m_Stats[10] > 0f ? $", drawn {m_Stats[10]:F0}x, its processor at {m_Stats[11]:F0}%" : ""));
+            m_StatsPaused = false;
+        }
+
+        // The game draws with the same graphics chip as the app. When the app falls behind for a few seconds with it, the game is drawn less sharp first.
+        const float k_LateSeconds = 4f;
+        const float k_LateRate = 54f;
+        float m_RateSince;
+        int m_RateFrames;
+
+        void KeepUp()
+        {
+            m_RateFrames++;
+            var seconds = Time.unscaledTime - m_RateSince;
+            if (seconds < k_LateSeconds)
+                return;
+            // After a pause there's nothing to go by.
+            if (!m_Paused && seconds < k_LateSeconds + 1f && m_RateFrames / seconds < k_LateRate)
+                ConsoleNative.Ease();
+            m_RateSince = Time.unscaledTime;
+            m_RateFrames = 0;
         }
 
         void ShowTouch()

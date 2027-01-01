@@ -10,7 +10,7 @@ namespace CardboardXR.Demos.Bramble
     [DefaultExecutionOrder(50)]
     public class BrambleLife : MonoBehaviour
     {
-        public const float k_Walk = 0.34f;
+        public const float k_Walk = 0.42f;
         public const float k_Run = 0.95f;
         // How much higher or lower something may be to jump to, in meters.
         public const float k_HighestJump = 1.15f;
@@ -24,6 +24,13 @@ namespace CardboardXR.Demos.Bramble
         const float k_VisitDistance = 0.85f;
         const float k_LostSeconds = 1.5f;
         const int k_LooksUp = 30;
+        const float k_TurnSpeed = 170f;
+        // From its middle to its nose, its rump and its sides, and the room its tail wants, in meters.
+        const float k_ToNose = 0.28f;
+        const float k_ToRump = 0.2f;
+        const float k_ToSide = 0.1f;
+        const float k_Tail = 0.3f;
+        const float k_BackSpeed = 0.14f;
         // All around.
         const int k_Ways = 12;
 
@@ -60,6 +67,9 @@ namespace CardboardXR.Demos.Bramble
         float m_LookUntil;
         Vector3? m_LookAt;
         bool m_LooksAtUser;
+        // What it's about to do here, once it isn't up against something.
+        Act m_Wants;
+        bool m_IsCrowded;
 
         public Goal Goal => m_Mind?.Goal ?? Goal.Sit;
         public bool IsHere => m_Step != Step.Nowhere;
@@ -87,6 +97,7 @@ namespace CardboardXR.Demos.Bramble
             gameObject.AddComponent<RoomObject>();
             m_Walker = gameObject.AddComponent<RoomWalker>();
             m_Walker.Room = room;
+            m_Walker.TurnSpeed = k_TurnSpeed;
             m_Walker.enabled = false;
             m_Walker.Arrived += () => m_Arrived = true;
             m_Body = new BrambleBody(transform, shape, fur, solid);
@@ -194,6 +205,8 @@ namespace CardboardXR.Demos.Bramble
                     Go();
                     break;
                 case Step.Doing:
+                    // First a step back from a wall that its nose would be in.
+                    m_Body.Act = m_IsCrowded && m_Since < 2f ? Act.Stand : m_Wants;
                     if (m_Since > m_Mind.Seconds)
                         Begin(m_Mind.Next(IsHigh));
                     break;
@@ -213,7 +226,35 @@ namespace CardboardXR.Demos.Bramble
             }
             Look(time);
             if (m_Step != Step.InTheAir)
+            {
                 KeepOnTheGround(deltaTime);
+                KeepClear(deltaTime);
+            }
+        }
+
+        // Out of walls and furniture: its way leads only its middle around them. It steps back from what's nearer than its nose or its sides reach, if there's ground to step on.
+        void KeepClear(float deltaTime)
+        {
+            m_IsCrowded = false;
+            if (!IsHere || m_Walker.IsWalking || m_Body.Act is Act.Lie or Act.Sleep or Act.Crouch)
+                return;
+            var away = Vector3.zero;
+            for (var i = 0; i < 4; i++)
+            {
+                var way = Quaternion.Euler(0f, transform.eulerAngles.y + 90f * i, 0f) * Vector3.forward;
+                var reach = i == 0 ? k_ToNose : i == 2 ? k_ToRump : k_ToSide;
+                if (RoomSurfaces.TryHit(transform.position + 0.16f * Vector3.up, way, reach, out var hit, transform))
+                    away -= (reach - hit.distance) * way;
+            }
+            if (away.magnitude < 0.01f)
+                return;
+            var next = transform.position + Vector3.ClampMagnitude(away, k_BackSpeed * deltaTime);
+            var behind = next + 0.12f * away.normalized;
+            if (!RoomSurfaces.TryHit(next + 0.1f * Vector3.up, Vector3.down, 0.2f, out var under, transform) || !RoomSurfaces.TryHit(behind + 0.1f * Vector3.up, Vector3.down, 0.2f, out _, transform) ||
+                Mathf.Abs(under.point.y - transform.position.y) > 0.03f)
+                return;
+            m_IsCrowded = away.magnitude > 0.02f;
+            Place(new Vector3(next.x, transform.position.y, next.z), transform.rotation);
         }
 
         void LateUpdate() => Move(Time.deltaTime, Time.time);
@@ -228,6 +269,8 @@ namespace CardboardXR.Demos.Bramble
             m_Body.IsPleased = near < 0.24f;
             m_Body.ShowFur(BrambleBody.ShellsAt(Vector3.Distance(m_Eyes.position, transform.position)));
             m_Body.Update(deltaTime, m_Step == Step.InTheAir ? 0f : m_Walker.Speed, near < 0.9f ? hand : m_LooksAtUser ? m_Eyes.position : m_LookAt, m_Ground);
+            var back = Flat(-transform.forward).normalized;
+            m_Body.TailRoom = RoomSurfaces.TryHit(transform.position + 0.17f * Vector3.up, back, k_ToRump + k_Tail, out var behind, transform) ? behind.distance - k_ToRump : k_Tail;
             if (m_Light == null)
                 m_Light = RenderSettings.sun != null ? RenderSettings.sun : FindAnyObjectByType<Light>();
             var ground = m_Step == Step.InTheAir ? RoomSurfaces.TryHit(transform.position + 0.1f * Vector3.up, Vector3.down, 2f, out var under, transform) ? under.point.y : m_To.y : transform.position.y;
@@ -246,7 +289,7 @@ namespace CardboardXR.Demos.Bramble
             m_Walker.Stop();
             m_Walker.Facing = null;
             m_Walker.WalkSpeed = m_Mind.Runs ? k_Run : k_Walk;
-            m_Body.Act = goal switch
+            m_Body.Act = m_Wants = goal switch
             {
                 Goal.Sit => Act.Sit,
                 Goal.Groom => Act.Groom,
@@ -336,7 +379,7 @@ namespace CardboardXR.Demos.Bramble
         {
             m_Step = Step.Doing;
             m_Since = 0f;
-            m_Body.Act = Act.Sit;
+            m_Body.Act = m_Wants = Act.Sit;
             m_LooksAtUser = true;
             m_Walker.Facing = m_Eyes.position;
         }
@@ -364,7 +407,7 @@ namespace CardboardXR.Demos.Bramble
         }
 
         // How far over the higher of the two it goes.
-        static float Height(Vector3 from, Vector3 to) => 0.07f + 0.08f * Flat(to - from).magnitude;
+        static float Height(Vector3 from, Vector3 to) => 0.1f + 0.08f * Flat(to - from).magnitude;
 
         // Where it is on the way, from 0 to 1: as something thrown, under its own weight.
         public static Vector3 InTheAir(Vector3 from, Vector3 to, float share)

@@ -35,16 +35,20 @@ static void Move()
 }
 
 // Unity's own kind of sound goes silent with the phone's silent switch. This kind doesn't, and mixes with the web players' instead of stopping them.
+// Not on the main thread: iOS only returns once the sound is switched over, which takes longer with Bluetooth headphones.
 extern "C" void CardboardXR_PlayAloud()
 {
-    AVAudioSession* session = AVAudioSession.sharedInstance;
-    // A voice search has the microphone, and puts things back itself.
-    if ([session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
-        return;
-    NSError* error = nil;
-    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] ||
-        ![session setActive:YES error:&error])
-        NSLog(@"[Sound] The phone won't play aloud: %@", error);
+    static dispatch_queue_t queue = dispatch_queue_create("CardboardXR sound", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        AVAudioSession* session = AVAudioSession.sharedInstance;
+        // A voice search has the microphone, and puts things back itself.
+        if ([session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
+            return;
+        NSError* error = nil;
+        if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] ||
+            ![session setActive:YES error:&error])
+            NSLog(@"[Sound] The phone won't play aloud: %@", error);
+    });
 }
 
 extern "C" float CardboardXR_Volume()

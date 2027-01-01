@@ -115,13 +115,26 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void AKnownRoomIsOnlyFoundAgainForCertain()
         {
-            Assert.IsTrue(RoomFinder.IsCertain(0.74f, false, 0), "the first time anything clear will do");
-            Assert.IsFalse(RoomFinder.IsCertain(0.74f, true, 0), "the windows went nearly there, and then again");
-            Assert.IsTrue(RoomFinder.IsCertain(0.9f, true, 0));
-            Assert.IsTrue(RoomFinder.IsCertain(0.74f, true, 6), "there's no more to be seen of it");
-            Assert.IsTrue(HeadPoseFusion.IsDoubtful(0.376f * Vector3.right, true));
-            Assert.IsFalse(HeadPoseFusion.IsDoubtful(0.129f * Vector3.right, true));
-            Assert.IsFalse(HeadPoseFusion.IsDoubtful(0.376f * Vector3.right, false), "nothing to check it by");
+            Assert.IsTrue(RoomFinder.IsCertain(0.74f, false, 1, 0f, 0f, false), "the first time anything clear will do");
+            Assert.IsFalse(RoomFinder.IsCertain(0.74f, true, 1, 0.3f, 2f, false), "the windows went nearly there, and then again");
+            Assert.IsFalse(RoomFinder.IsCertain(0.9f, true, 1, 0.3f, 2f, false), "one look is never enough to move them");
+            Assert.IsTrue(RoomFinder.IsCertain(0.9f, true, 2, 0.3f, 2f, false));
+            Assert.IsTrue(RoomFinder.IsCertain(0.74f, true, 4, 0.3f, 2f, false), "there again and again, and near");
+            // Across the room, or turned: a place that only looks alike.
+            Assert.IsFalse(RoomFinder.IsCertain(0.74f, true, 50, 2.5f, 0f, false));
+            Assert.IsFalse(RoomFinder.IsCertain(0.74f, true, 50, 0.2f, 180f, false));
+            Assert.IsFalse(RoomFinder.IsCertain(0.9f, true, 3, 2.5f, 0f, false));
+            Assert.IsTrue(RoomFinder.IsCertain(0.9f, true, 4, 2.5f, 0f, false));
+            Assert.IsTrue(RoomFinder.IsCertain(0.74f, true, 2, 2.5f, 0f, true), "the user asked for it");
+            // What the logs had while AR went on tracking: 38 cm is AR's mistake, 13 cm it putting itself right.
+            Assert.IsTrue(HeadPoseFusion.IsDoubtful(0.376f * Vector3.right, 0f));
+            Assert.IsFalse(HeadPoseFusion.IsDoubtful(0.129f * Vector3.right, 0f));
+            // The head may have gone that far in a second that nobody saw it.
+            Assert.IsFalse(HeadPoseFusion.IsDoubtful(0.376f * Vector3.right, 1f));
+            Assert.IsTrue(HeadPoseFusion.IsDoubtful(1.4f * Vector3.right, 1f), "across the room");
+            // And the turn after the phone's sensors failed.
+            Assert.IsTrue(HeadPoseFusion.IsDoubtfulTurn(-28.2f, 1.8f));
+            Assert.IsFalse(HeadPoseFusion.IsDoubtfulTurn(2f, 0.5f), "the gyroscope's drift");
         }
 
         [Test]
@@ -218,6 +231,12 @@ namespace CardboardXR.Stereo.Tests
             AssertNear(k_Room, fix.Room, 1e-3f, 0.05f);
             Assert.IsTrue(fix.Add(far, 0.9f, eyes));
             AssertNear(far, fix.Room, 1e-3f, 0.05f);
+            // With little more than half of it fitting, there may be a better place still.
+            fix.Set(k_Room);
+            for (var i = 0; i < 20; i++)
+                Assert.IsFalse(fix.Add(far, 0.6f, eyes));
+            AssertNear(k_Room, fix.Room, 1e-3f, 0.05f);
+            Assert.IsTrue(fix.IsLost, "so it's looked for again");
         }
 
         [Test]

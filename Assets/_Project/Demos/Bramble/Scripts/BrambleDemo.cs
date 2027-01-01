@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CardboardXR.Demos.Bramble
 {
-    // Bramble, a pink creature that lives in the user's room as a cat would (BrambleLife). Its window only says what it's up to, and has a button to call it: the animal is out in the
+    // Bramble, a gray and white cat that lives in the user's room (BrambleLife). Its window only says what it's up to, and has a button to call it: the animal is out in the
     // room, goes on by itself, and is there to be turned to. Logs [Bramble].
     public class BrambleDemo : Demo
     {

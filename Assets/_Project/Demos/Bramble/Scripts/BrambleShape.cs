@@ -26,17 +26,18 @@ namespace CardboardXR.Demos.Bramble
         // Where each bone turns, standing.
         public static readonly Vector3[] Rest = MakeRest();
 
-        static readonly Color k_Pink = new(1f, 0.17f, 0.56f);
-        static readonly Color k_DeepPink = new(0.7f, 0.05f, 0.36f);
-        static readonly Color k_Berry = new(0.24f, 0.03f, 0.16f);
-        static readonly Color k_Cream = new(0.97f, 0.88f, 0.80f);
-        static readonly Color k_Ear = new(0.95f, 0.62f, 0.62f);
-        static readonly Color k_Nose = new(0.30f, 0.07f, 0.16f);
+        // A shorthair, blue-gray and white.
+        static readonly Color k_Gray = new(0.47f, 0.51f, 0.58f);
+        static readonly Color k_DeepGray = new(0.35f, 0.385f, 0.45f);
+        static readonly Color k_Line = new(0.15f, 0.155f, 0.18f);
+        static readonly Color k_White = new(0.95f, 0.94f, 0.925f);
+        static readonly Color k_Ear = new(0.86f, 0.67f, 0.65f);
+        static readonly Color k_Nose = new(0.78f, 0.47f, 0.47f);
         // The right eye's middle and how large it is; the left one is across from it.
         public static readonly Vector3 Eye = new(0.0225f, 0.3165f, 0.2315f);
         public const float k_EyeRadius = 0.0145f;
         // Of its eyelids, which have no fur.
-        public static Color Lid => Color.Lerp(k_Pink, k_DeepPink, 0.35f);
+        public static Color Lid => Color.Lerp(k_Gray, k_DeepGray, 0.35f);
 
         struct Piece
         {
@@ -92,51 +93,51 @@ namespace CardboardXR.Demos.Bramble
             void Add(Bone a, Bone b, Vector3 from, Vector3 to, float ra, float rb, Color color, float fur, float soft = 0.02f, float thin = 1f) =>
                 pieces.Add(new Piece { A = from, B = to, RadiusA = ra, RadiusB = rb, BoneA = a, BoneB = b, Color = color, Fur = fur, Soft = soft, Thin = thin });
 
-            Add(Bone.Hips, Bone.Belly, new Vector3(0f, 0.19f, -0.135f), new Vector3(0f, 0.19f, -0.03f), 0.057f, 0.056f, k_Pink, 0.42f, 0.03f);
-            Add(Bone.Belly, Bone.Chest, new Vector3(0f, 0.188f, -0.01f), new Vector3(0f, 0.192f, 0.1f), 0.057f, 0.059f, k_Pink, 0.45f, 0.03f);
-            Add(Bone.Chest, Bone.Neck, new Vector3(0f, 0.198f, 0.118f), new Vector3(0f, 0.24f, 0.148f), 0.05f, 0.041f, k_Pink, 0.55f, 0.03f);
-            // The ruff.
-            Add(Bone.Chest, Bone.Neck, new Vector3(0f, 0.185f, 0.14f), new Vector3(0f, 0.23f, 0.168f), 0.034f, 0.037f, k_Cream, 1f);
-            Add(Bone.Neck, Bone.Head, new Vector3(0f, 0.242f, 0.15f), new Vector3(0f, 0.285f, 0.178f), 0.038f, 0.038f, k_Pink, 0.5f);
+            Add(Bone.Hips, Bone.Belly, new Vector3(0f, 0.19f, -0.135f), new Vector3(0f, 0.19f, -0.03f), 0.059f, 0.06f, k_Gray, 0.24f, 0.03f);
+            Add(Bone.Belly, Bone.Chest, new Vector3(0f, 0.188f, -0.01f), new Vector3(0f, 0.192f, 0.1f), 0.06f, 0.061f, k_Gray, 0.24f, 0.03f);
+            Add(Bone.Chest, Bone.Neck, new Vector3(0f, 0.198f, 0.118f), new Vector3(0f, 0.24f, 0.148f), 0.052f, 0.043f, k_Gray, 0.26f, 0.03f);
+            // The throat.
+            Add(Bone.Chest, Bone.Neck, new Vector3(0f, 0.185f, 0.14f), new Vector3(0f, 0.23f, 0.168f), 0.034f, 0.036f, k_White, 0.34f);
+            Add(Bone.Neck, Bone.Head, new Vector3(0f, 0.242f, 0.15f), new Vector3(0f, 0.285f, 0.178f), 0.04f, 0.04f, k_Gray, 0.26f);
             // The head: skull, cheeks, brow, muzzle and chin.
-            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.31f, 0.183f), new Vector3(0f, 0.308f, 0.2f), 0.047f, 0.046f, k_Pink, 0.2f);
+            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.31f, 0.183f), new Vector3(0f, 0.308f, 0.2f), 0.048f, 0.047f, k_Gray, 0.15f);
             for (var side = -1; side <= 1; side += 2)
             {
-                Add(Bone.Head, Bone.Head, new Vector3(side * 0.027f, 0.294f, 0.19f), new Vector3(side * 0.022f, 0.29f, 0.208f), 0.025f, 0.023f, k_Cream, 0.4f);
-                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0095f, 0.2895f, 0.232f), new Vector3(side * 0.0085f, 0.289f, 0.245f), 0.013f, 0.012f, k_Cream, 0.07f, 0.006f);
+                Add(Bone.Head, Bone.Head, new Vector3(side * 0.027f, 0.294f, 0.19f), new Vector3(side * 0.022f, 0.29f, 0.208f), 0.0265f, 0.025f, k_White, 0.2f);
+                Add(Bone.Head, Bone.Head, new Vector3(side * 0.0095f, 0.2895f, 0.232f), new Vector3(side * 0.0085f, 0.289f, 0.245f), 0.013f, 0.012f, k_White, 0.07f, 0.006f);
             }
-            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.315f, 0.213f), new Vector3(0f, 0.3f, 0.244f), 0.016f, 0.0105f, k_Pink, 0.07f, 0.012f);
-            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.279f, 0.215f), new Vector3(0f, 0.279f, 0.234f), 0.012f, 0.009f, k_Cream, 0.12f, 0.008f);
+            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.315f, 0.213f), new Vector3(0f, 0.3f, 0.244f), 0.016f, 0.0105f, k_White, 0.07f, 0.012f);
+            Add(Bone.Head, Bone.Head, new Vector3(0f, 0.279f, 0.215f), new Vector3(0f, 0.279f, 0.234f), 0.012f, 0.009f, k_White, 0.12f, 0.008f);
             Add(Bone.Head, Bone.Head, new Vector3(-0.0038f, 0.3f, 0.2545f), new Vector3(0.0038f, 0.3f, 0.2545f), 0.0052f, 0.0052f, k_Nose, 0f, 0.002f);
             for (var side = -1; side <= 1; side += 2)
             {
                 var ear = side < 0 ? Bone.EarLeft : Bone.EarRight;
-                Add(ear, ear, new Vector3(side * 0.031f, 0.337f, 0.186f), new Vector3(side * 0.045f, 0.384f, 0.184f), 0.0265f, 0.0075f, k_DeepPink, 0.14f, 0.008f, 0.42f);
-                // The tuft at its tip.
-                Add(ear, ear, new Vector3(side * 0.045f, 0.383f, 0.184f), new Vector3(side * 0.05f, 0.406f, 0.181f), 0.0052f, 0.0026f, k_Berry, 0.45f, 0.004f);
+                Add(ear, ear, new Vector3(side * 0.031f, 0.337f, 0.186f), new Vector3(side * 0.042f, 0.366f, 0.184f), 0.026f, 0.0085f, k_Gray, 0.07f, 0.008f, 0.42f);
+                // To a point, no thinner than the squares of its skin.
+                Add(ear, ear, new Vector3(side * 0.0415f, 0.364f, 0.184f), new Vector3(side * 0.0445f, 0.383f, 0.183f), 0.0065f, 0.0034f, k_Gray, 0.07f, 0.006f);
             }
             for (var i = 0; i < k_TailBones; i++)
             {
                 var from = At(Bone.Tail0 + i);
                 var to = i + 1 < k_TailBones ? At(Bone.Tail0 + i + 1) : from + new Vector3(0f, -0.003f, -0.04f);
-                var radii = new[] { 0.0155f, 0.0165f, 0.0195f, 0.0215f, 0.021f, 0.017f, 0.009f };
-                Add(Bone.Tail0 + i, Bone.Tail0 + i, from, to, radii[i], radii[i + 1], i % 2 == 1 ? k_Berry : k_DeepPink, 0.55f + 0.07f * i, 0.008f);
+                var radii = new[] { 0.015f, 0.0135f, 0.0128f, 0.0124f, 0.0118f, 0.0105f, 0.007f };
+                Add(Bone.Tail0 + i, Bone.Tail0 + i, from, to, radii[i], radii[i + 1], i < 3 ? k_Gray : k_DeepGray, 0.27f, 0.0012f);
             }
             for (var side = -1; side <= 1; side += 2)
             {
                 var front = side < 0 ? Bone.FrontLeftUpper : Bone.FrontRightUpper;
-                Add(front, front, At(front) + new Vector3(-side * 0.006f, 0f, 0f), At(front + 1), 0.032f, 0.0195f, k_Pink, 0.35f, 0.018f);
-                Add(front + 1, front + 1, At(front + 1), At(front + 2), 0.0185f, 0.0135f, k_Pink, 0.22f, 0.01f);
-                Add(front + 2, front + 2, At(front + 2), new Vector3(side * 0.044f, 0.0155f, 0.13f), 0.0135f, 0.0155f, k_Cream, 0.13f, 0.01f);
+                Add(front, front, At(front) + new Vector3(-side * 0.006f, 0f, 0f), At(front + 1), 0.032f, 0.0195f, k_Gray, 0.2f, 0.018f);
+                Add(front + 1, front + 1, At(front + 1), At(front + 2), 0.0185f, 0.0135f, k_White, 0.13f, 0.01f);
+                Add(front + 2, front + 2, At(front + 2), new Vector3(side * 0.044f, 0.0155f, 0.13f), 0.0135f, 0.0155f, k_White, 0.13f, 0.01f);
                 for (var toe = -1; toe <= 1; toe++)
-                    Add(front + 2, front + 2, new Vector3(side * 0.044f + toe * 0.0095f, 0.011f, 0.136f), new Vector3(side * 0.044f + toe * 0.01f, 0.0092f, 0.1425f), 0.0088f, 0.0078f, k_Cream, 0.07f, 0.003f);
+                    Add(front + 2, front + 2, new Vector3(side * 0.044f + toe * 0.0095f, 0.011f, 0.136f), new Vector3(side * 0.044f + toe * 0.01f, 0.0092f, 0.1425f), 0.0088f, 0.0078f, k_White, 0.07f, 0.003f);
                 var hind = side < 0 ? Bone.HindLeftUpper : Bone.HindRightUpper;
-                Add(hind, hind, At(hind) + new Vector3(-side * 0.006f, -0.006f, 0f), At(hind + 1), 0.046f, 0.026f, k_Pink, 0.38f, 0.022f);
-                Add(hind + 1, hind + 1, At(hind + 1), At(hind + 2), 0.0245f, 0.0135f, k_Pink, 0.25f, 0.012f);
-                Add(hind + 2, hind + 2, At(hind + 2), new Vector3(side * 0.048f, 0.0165f, -0.142f), 0.0125f, 0.0145f, k_Cream, 0.14f, 0.008f);
-                Add(hind + 2, hind + 2, new Vector3(side * 0.048f, 0.0155f, -0.142f), new Vector3(side * 0.048f, 0.0145f, -0.126f), 0.0145f, 0.0145f, k_Cream, 0.12f, 0.008f);
+                Add(hind, hind, At(hind) + new Vector3(-side * 0.006f, -0.006f, 0f), At(hind + 1), 0.046f, 0.026f, k_Gray, 0.22f, 0.022f);
+                Add(hind + 1, hind + 1, At(hind + 1), At(hind + 2), 0.0245f, 0.0135f, k_Gray, 0.15f, 0.012f);
+                Add(hind + 2, hind + 2, At(hind + 2), new Vector3(side * 0.048f, 0.0165f, -0.142f), 0.0125f, 0.0145f, k_White, 0.14f, 0.008f);
+                Add(hind + 2, hind + 2, new Vector3(side * 0.048f, 0.0155f, -0.142f), new Vector3(side * 0.048f, 0.0145f, -0.126f), 0.0145f, 0.0145f, k_White, 0.12f, 0.008f);
                 for (var toe = -1; toe <= 1; toe++)
-                    Add(hind + 2, hind + 2, new Vector3(side * 0.048f + toe * 0.0095f, 0.0108f, -0.118f), new Vector3(side * 0.048f + toe * 0.01f, 0.009f, -0.112f), 0.0087f, 0.0077f, k_Cream, 0.07f, 0.003f);
+                    Add(hind + 2, hind + 2, new Vector3(side * 0.048f + toe * 0.0095f, 0.0108f, -0.118f), new Vector3(side * 0.048f + toe * 0.01f, 0.009f, -0.112f), 0.0087f, 0.0077f, k_White, 0.07f, 0.003f);
             }
             return pieces;
         }
@@ -298,7 +299,7 @@ namespace CardboardXR.Demos.Bramble
                 // Short around the eyes, with a dark line along them.
                 var toEye = Vector3.Distance(new Vector3(Mathf.Abs(p.x), p.y, p.z), Eye);
                 fur *= Mathf.SmoothStep(0.03f, 1f, (toEye - 0.017f) / 0.02f);
-                color = Color.Lerp(color, k_Berry, Mathf.SmoothStep(0f, 1f, (0.0195f - toEye) / 0.003f));
+                color = Color.Lerp(color, k_Line, 0.85f * Mathf.SmoothStep(0f, 1f, (0.0166f - toEye) / 0.002f));
                 // Linear, as the shader takes it.
                 Colors[i] = new Color(Mathf.GammaToLinearSpace(color.r), Mathf.GammaToLinearSpace(color.g), Mathf.GammaToLinearSpace(color.b), fur);
                 // Backwards and a little down; on the legs, down; on the face, away from the nose.
@@ -317,24 +318,28 @@ namespace CardboardXR.Demos.Bramble
             }
         }
 
-        // The cream belly, the darker back with its rings of spots, the insides of the ears and the mask by the eyes.
+        // The white of its belly, chest and the blaze between its eyes, its darker back, and the insides of its ears.
         static Color Marked(Color color, Vector3 p, Vector3 way)
         {
-            var isPink = Mathf.Clamp01(1f - 4f * Mathf.Abs(color.g - k_Pink.g)) * Mathf.Clamp01(1f - 4f * Mathf.Abs(color.r - k_Pink.r));
-            if (p.z > -0.18f && p.z < 0.17f && p.y > 0.1f && p.y < 0.26f)
+            var isGray = Mathf.Clamp01(1f - 4f * Mathf.Abs(color.g - k_Gray.g));
+            // No coat is one even color.
+            var uneven = 0.5f * Mathf.Sin(61f * p.z + 23f * p.y + 2f * Mathf.Sin(47f * p.x)) + 0.5f * Mathf.Sin(38f * p.y - 29f * p.z + 71f * p.x);
+            color = Color.Lerp(color, k_DeepGray, isGray * Mathf.Clamp01(0.14f + 0.12f * uneven));
+            if (p.z > -0.18f && p.z < 0.19f && p.y > 0.1f && p.y < 0.27f)
             {
-                color = Color.Lerp(color, k_Cream, isPink * Mathf.SmoothStep(0f, 1f, (-way.y - 0.45f) / 0.35f));
-                var back = Mathf.SmoothStep(0f, 1f, (way.y - 0.45f) / 0.4f);
-                float along = p.z * 27f, around = Mathf.Atan2(p.x, p.y - 0.185f) * 1.75f + 0.5f * (Mathf.FloorToInt(along) & 1);
-                var fromSpot = new Vector2(Mathf.Repeat(along, 1f) - 0.5f, Mathf.Repeat(around, 1f) - 0.5f).magnitude;
-                var ring = Mathf.SmoothStep(0f, 1f, 1f - Mathf.Abs(fromSpot - 0.24f) / 0.14f);
-                color = Color.Lerp(color, k_DeepPink, isPink * Mathf.Max(0.35f * back, ring * Mathf.Clamp01(0.55f + way.y)));
+                // Not on its legs.
+                float edge = 0.05f * uneven, middle = Mathf.SmoothStep(0f, 1f, (0.042f - Mathf.Abs(p.x)) / 0.01f);
+                color = Color.Lerp(color, k_DeepGray, isGray * 0.4f * Mathf.SmoothStep(0f, 1f, (way.y - 0.45f) / 0.4f));
+                color = Color.Lerp(color, k_White, isGray * middle * Mathf.SmoothStep(0f, 1f, (-way.y - 0.42f + edge) / 0.14f));
+                if (p.z > 0.09f)
+                    color = Color.Lerp(color, k_White, isGray * middle * Mathf.SmoothStep(0f, 1f, (way.z - 0.5f + edge) / 0.14f));
             }
-            if (p.y > 0.342f && way.z > 0.25f && Mathf.Abs(p.x) > 0.018f && p.y < 0.395f)
-                color = Color.Lerp(color, k_Ear, Mathf.Clamp01((way.z - 0.25f) * 2.5f));
-            // Two lines from the eyes up over the head.
-            if (p.z > 0.15f && p.y > 0.325f && p.y < 0.36f && Mathf.Abs(p.x) < 0.03f)
-                color = Color.Lerp(color, k_DeepPink, isPink * Mathf.SmoothStep(0f, 1f, 1f - Mathf.Abs(Mathf.Abs(p.x) - 0.012f) / 0.006f));
+            // Narrower toward the top of its head.
+            if (p.z > 0.19f && p.y > 0.29f && p.y < 0.352f)
+                color = Color.Lerp(color, k_White, isGray * Mathf.SmoothStep(0f, 1f, 1f - Mathf.Abs(p.x) / (0.3f * (0.352f - p.y) + 0.001f)));
+            if (way.z > 0.25f && p.y > 0.345f)
+                color = Color.Lerp(color, k_Ear, Mathf.Clamp01((way.z - 0.25f) * 2.5f) * Mathf.Clamp01((p.y - 0.345f) / 0.005f) * Mathf.Clamp01((0.374f - p.y) / 0.006f) *
+                                                 Mathf.Clamp01((0.0125f - Mathf.Abs(Mathf.Abs(p.x) - 0.038f)) / 0.004f));
             return color;
         }
 

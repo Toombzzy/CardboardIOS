@@ -1,4 +1,4 @@
-// Added to every frame of Crunchyroll's, Netflix's and Spotify's sites, and Safari's (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
+// Added to every frame of Crunchyroll's, Netflix's, Disney+'s and Spotify's sites, and Safari's (CardboardXRCrunchyroll.mm): does there what looking and pinching in the room
 // asks for, and says how the video is doing. It only presses, scrolls and plays, as a finger would: the video itself is the phone's
 // to show, and nothing here reads it. Text by name, since Unity only takes text files by a few extensions.
 (() => {
@@ -20,11 +20,18 @@ const tell = message => { try { webkit.messageHandlers.cr.postMessage(message); 
 const frames = () => [...document.querySelectorAll("iframe")];
 const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
 const largest = list => list.filter(e => area(e) > 40000).sort((a, b) => area(b) - area(a))[0] ?? null;
-const video = () => largest([...document.querySelectorAll("video")]);
+// Disney+ may build its player of parts whose insides the page itself doesn't list.
+const onDisney = /(^|\.)disneyplus\.com$/.test(location.hostname);
+function inside(root, what, found = []) {
+  for (const e of root.querySelectorAll("*")) { if (e.matches(what)) found.push(e); if (e.shadowRoot) inside(e.shadowRoot, what, found); }
+  return found;
+}
+const video = () => largest([...document.querySelectorAll("video")]) ?? (onDisney && watching() ? largest(inside(document, "video")) : null);
 const field = e => e?.closest?.("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]") ?? null;
 function press(x, y) {
-  const e = document.elementFromPoint(x, y);
+  let e = document.elementFromPoint(x, y);
   if (!e) return;
+  if (onDisney) for (let in_ = e; (in_ = in_.shadowRoot?.elementFromPoint(x, y)) && in_ !== e;) e = in_;
   // The player may be a page of its own inside the page, which only its own script can press in.
   if (e.tagName === "IFRAME") { const r = e.getBoundingClientRect(); e.contentWindow.postMessage({ crDo: ["press", x - r.left, y - r.top] }, "*"); return; }
   const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0 };
@@ -52,10 +59,10 @@ function setQuiet(on) {
 }
 for (const name of ["play", "volumechange"]) document.addEventListener(name, e => { if (e.target instanceof HTMLMediaElement) hush(e.target); }, true);
 // Whether a video is what the user came for, rather than one that plays by itself to decorate a page of titles.
-const watching = () => window !== top || /\/watch\//.test(location.pathname);
-// Netflix's previews have sound too, but only what's opened is watched.
+const watching = () => window !== top || (onDisney ? /\/(play|video)\// : /\/watch\//).test(location.pathname);
+// Netflix's and Disney+'s previews have sound too, but only what's opened is watched.
 const onNetflix = /(^|\.)netflix\.com$/.test(location.hostname);
-const wanted = v => watching() || (!v.muted || hushed.has(v)) && !onNetflix;
+const wanted = v => watching() || (!v.muted || hushed.has(v)) && !onNetflix && !onDisney;
 // Pages of titles are kept calm, since all they do costs the phone work: nothing plays or moves on its own there, or is blurred. And
 // behind an episode that fills the window nothing is drawn (data-cr-rest).
 const calm = document.createElement("style");
@@ -115,18 +122,42 @@ function act([what, a, b]) {
 window.crDo = (what, a, b) => act(what === "press" ? [what, a * innerWidth, b * innerHeight] : [what, a, b]);
 addEventListener("message", e => { if (window !== top && e.source === parent && Array.isArray(e.data?.crDo)) act(e.data.crDo); });
 
+// Disney+'s search takes no words by its address, so they come behind it (DisneyDemo) and are typed in once its field is there.
+let sought = null, soughtUntil = 0;
+function takeSearch() {
+  const words = onDisney && window === top ? /^#cr-search=(.+)/.exec(location.hash)?.[1] : null;
+  if (!words) return;
+  try { sought = decodeURIComponent(words); } catch { return; }
+  soughtUntil = Date.now() + 20000;
+}
+function typeSearch() {
+  if (sought === null) return;
+  if (Date.now() > soughtUntil) { sought = null; tell({ note: "Its search field didn't turn up" }); return; }
+  const e = inside(document, "input").find(e => /^(search|text)$/.test(e.type) && area(e) > 0);
+  if (!e || !/\/search/.test(location.pathname)) return;
+  e.focus();
+  // As typing does it, or the site doesn't notice.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, sought);
+  e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: sought, inputType: "insertText" }));
+  e.blur();
+  sought = null;
+}
+takeSearch();
+addEventListener("hashchange", takeSearch);
+
 // What the video does, and for the log why it doesn't.
 let last = "", asked = false, called = "";
 // What's on, for the menu's line. Spotify's own script says it for songs (music.txt).
 function sayTitle() {
   if (window !== top || /(^|\.)spotify\.com$/.test(location.hostname)) return;
   const shown = navigator.mediaSession?.metadata?.title || document.querySelector('[data-uia="video-title"]')?.textContent || document.title;
-  const title = shown.replace(/\s+/g, " ").replace(/^\(\d+\) /, "").replace(/ [-|\u2013] (Watch on )?(Crunchyroll|Netflix|YouTube)$/i, "").trim().slice(0, 120);
+  const title = shown.replace(/\s+/g, " ").replace(/^\(\d+\) /, "").replace(/ [-|\u2013] (Watch on )?(Crunchyroll|Netflix|YouTube|Disney\+)$/i, "").trim().slice(0, 120);
   // Its player's own name for the page is no title.
-  if (title && title !== called && title !== "Netflix") tell({ track: called = title });
+  if (title && title !== called && title !== "Netflix" && title !== "Disney+") tell({ track: called = title });
 }
 setInterval(() => {
   keepCalm();
+  typeSearch();
   sayTitle();
   const v = video();
   if (!v || !wanted(v)) { if (last) { last = ""; tell({ status: [0, 0, 0] }); } return; }

@@ -10,6 +10,7 @@ namespace CardboardXR.Demos.Crunchyroll
         public static readonly SitePage Netflix = new(1);
         public static readonly SitePage Spotify = new(2);
         public static readonly SitePage Safari = new(3);
+        public static readonly SitePage Disney = new(4);
 
         readonly int m_Site;
 

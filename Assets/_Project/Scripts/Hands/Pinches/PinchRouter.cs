@@ -51,7 +51,7 @@ namespace CardboardXR.Hands
     }
 
     // Every pinch in every scene, from either source, goes through here in one order:
-    //   1. the palm's settings gear, while it shows, opens the settings panel;
+    //   1. the palm's settings gear, while it shows, opens the settings panel, or does nothing if it came too soon;
     //   2. a button under the gaze is clicked, so panels work in every demo whatever it does with
     //      pinches (Orb Rush takes all of them during a round, and was swallowing the panel's);
     //   3. the scene's demo (Handler) is asked, unless the settings panel is open and it doesn't work beside that;
@@ -62,7 +62,7 @@ namespace CardboardXR.Hands
     // nothing: both sources sometimes see one pinch as two, opening and closing again 0.1-0.3 s apart,
     // which clicked a button two or three times (cycling the video format through three settings).
     // In a list that scrolls, a hand's pinch only clicks as it ends, and only if it hasn't pulled the list along.
-    // Demo pinches and grabs aren't locked out. Only one source runs at a time (PinchInput hands the
+    // Demo pinches and grabs aren't locked out. For a moment after the settings panel opened or closed no pinch does anything (Quiet). Only one source runs at a time (PinchInput hands the
     // camera over between modes). Logs [Pinch].
     public static class PinchRouter
     {
@@ -73,6 +73,7 @@ namespace CardboardXR.Hands
         static GazePointer s_Gaze;
         static GazePointer.HeldClick s_Held;
         static float s_LastClick = float.NegativeInfinity;
+        static float s_QuietUntil = float.NegativeInfinity;
 
         // When the last pinch closed, whatever it did, for showing the user that it was seen.
         public static float LastPinch { get; private set; } = float.NegativeInfinity;
@@ -86,6 +87,9 @@ namespace CardboardXR.Hands
 
         // Whether End has to be told of this pinch's end: something follows it.
         public static bool IsFollowed => s_Claimed != null || s_Scroll != null;
+
+        // From now on for so many seconds a hand's pinches do nothing. A controller's button still does.
+        public static void Quiet(float seconds) => s_QuietUntil = Time.unscaledTime + seconds;
 
         // The order, pure, for testing. demoTakes is asked only once it's the demo's turn. lockedOut:
         // a click was too recent, so what would click does nothing.
@@ -119,8 +123,16 @@ namespace CardboardXR.Hands
             if (!controller)
                 LastPinch = now;
             var lockedOut = !controller && now - s_LastClick < k_ClickLockoutSeconds;
+            if (!controller && now < s_QuietUntil)
+            {
+                Debug.Log($"[Pinch] {source} pinch just after the menu opened or closed: ignored");
+                return PinchRoute.Ignored;
+            }
+            var onPalm = !controller && SettingsSummoner.IsButtonShown;
+            if (onPalm && !SettingsSummoner.TakePinch(lockedOut))
+                return PinchRoute.Ignored;
             var menuInTheWay = SettingsSummoner.IsPanelOpen && (handler == null || !handler.WorksBesideMenus);
-            var route = Order(!controller && !lockedOut && SettingsSummoner.TryConsumePinch(), menuInTheWay, IsButton(target),
+            var route = Order(onPalm, menuInTheWay, IsButton(target),
                 handler != null ? () => handler.TryBeginPinch(target, source) : null,
                 canGrab, source == PinchSource.Hand && target != null && target.GetComponentInParent<PlacedObject>() != null, lockedOut);
             var name = target != null ? target.name : "nothing";

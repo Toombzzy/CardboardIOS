@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace CardboardXR.Demos
 {
-    // Of the apps that stream or play videos and music, one plays at a time: YouTube, Crunchyroll, Netflix, Spotify and the user's own videos. The one started last
+    // Of the apps that stream or play videos and music, one plays at a time: YouTube, Crunchyroll, Netflix, Disney+, Spotify and the user's own videos. The one started last
     // does, and the others are paused, and stay so. Games aren't in it, so music can go with them.
     public static class OnePlayer
     {

@@ -148,7 +148,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8d3d0564151736c4e935786ea3b72f05, type: 3}
   m_Name: 
   m_EditorClassIdentifier: CardboardXR.Demos.Maps::CardboardXR.Demos.Maps.MapsDemo
-  m_PageText: {fileID: 4900000, guid: 5afbd75fccbc0b743984e38d09695dcb, type: 3}
 --- !u!4 &1107078496
 Transform:
   m_ObjectHideFlags: 0

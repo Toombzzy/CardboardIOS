@@ -96,6 +96,27 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(2, pace.Queue, "one at a time needs more room than that");
         }
 
+        // As in the log of 2026-12-31: a Joy-Con connected, and the picture stopped for a second, twice.
+        [Test]
+        public void ADeviceThatConnectsGetsASpareFrameForAWhileAndNothingElseChanges()
+        {
+            var pace = new FramePace();
+            Run(pace, 5f, 60f, 7f);
+            pace.Spare();
+            Assert.AreEqual(2, pace.Queue, "at once");
+            pace.Update(1f, 7f, false, k_Scale);
+            Assert.AreEqual(0, Run(pace, FramePace.k_SpareSeconds - 0.5f, 60f, 7f));
+            Assert.AreEqual(2, pace.Queue, "the stop itself doesn't use it up");
+            Assert.AreEqual(1, Run(pace, 1f, 60f, 7f), "it's told once");
+            Assert.AreEqual(1, pace.Queue);
+            Assert.AreEqual(k_Scale, pace.Scale(k_Scale));
+            // Slow frames meanwhile say nothing about the rest.
+            pace.Spare();
+            Run(pace, FramePace.k_SpareSeconds + 0.1f, 30f, 24f);
+            Assert.AreEqual(1, pace.Queue);
+            Assert.AreEqual(0, pace.Step);
+        }
+
         [Test]
         public void AHotPhoneIsntGivenMoreAndLoadingDoesntCount()
         {

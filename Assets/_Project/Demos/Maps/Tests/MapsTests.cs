@@ -90,5 +90,14 @@ namespace CardboardXR.Demos.Maps.Tests
             Assert.Greater(2f * Mathf.Atan(StreetPlace.HalfWidth(0.7f)) * Mathf.Rad2Deg, 100f);
             Assert.IsFalse(StreetPlace.TryOnPicture(Vector3.back, Vector2.zero, 1f, out _));
         }
+
+        [Test]
+        public void ASlowConnectionIsNotStartedOver()
+        {
+            Assert.Less(MapsTrouble.Patience(0, 0), MapsTrouble.Patience(1, MapsTrouble.k_Page), "longer each time");
+            Assert.Greater(MapsTrouble.Patience(0, MapsTrouble.k_Program), 30f, "Google's program is in, and would have to come again");
+            Assert.AreNotEqual(MapsTrouble.Progress(0), MapsTrouble.Progress(MapsTrouble.k_Page));
+            StringAssert.Contains("mapsOpen", MapsWarmth.Page(), "the page is where the app looks for it");
+        }
     }
 }
