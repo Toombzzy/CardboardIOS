@@ -69,6 +69,38 @@ enum
     STEAM_NUMBER_WIFI,
 };
 
+// How far the stream is, as SteamStream in SteamNative.cs.
+enum
+{
+    STEAM_STREAM_OFF,
+    // Starting it on the PC, and then the connection.
+    STEAM_STREAM_STARTING,
+    STEAM_STREAM_ON,
+    // It ended by itself, or didn't begin: StreamProblem says why.
+    STEAM_STREAM_ENDED,
+};
+
+// As SteamStreamProblem there.
+enum
+{
+    STEAM_STREAM_FINE,
+    // The PC didn't answer.
+    STEAM_STREAM_NO_ANSWER,
+    // It no longer knows this phone.
+    STEAM_STREAM_FORGOTTEN,
+    // It has no screen it could show, or can't make a video of it.
+    STEAM_STREAM_NO_SCREEN,
+    // It wouldn't start it.
+    STEAM_STREAM_DECLINED,
+    // It said yes, but what's sent doesn't come through.
+    STEAM_STREAM_BLOCKED,
+    STEAM_STREAM_NO_VIDEO,
+    STEAM_STREAM_LOST,
+    // Somebody ended it on the PC.
+    STEAM_STREAM_ENDED_THERE,
+    STEAM_STREAM_PROTECTED,
+};
+
 // host: a name or an address, IPv6 without brackets. port: Sunshine's for plain requests, 47989 unless it was changed.
 void CardboardSteam_Look(const char* host, int port);
 // Needs a Look first.
@@ -85,6 +117,26 @@ int CardboardSteam_TailscaleIsOn(void);
 int CardboardSteam_Number(int what);
 // To be freed with free().
 char* CardboardSteam_Text(int what);
+
+// Starts one of the apps on the PC and shows it, or goes on with it if it's running there. Needs a Look that got as far as STEAM_READY.
+void CardboardSteam_Play(int app, int width, int height, int perSecond, int kilobits);
+// Ends the stream. What runs on the PC goes on there.
+void CardboardSteam_Leave(void);
+int CardboardSteam_Stream(void);
+int CardboardSteam_StreamProblem(void);
+int CardboardSteam_StreamDetail(void);
+// The newest picture since the last call, a CVPixelBufferRef to be released, or NULL if there's no newer one.
+void* CardboardSteam_Picture(void);
+// Fills in the sound, on any thread.
+void CardboardSteam_Sound(float* samples, int frames, int channels, int rate);
+// buttons: Limelight.h's flags. The triggers from 0 to 255, the sticks from -1 to 1, up and right above 0.
+void CardboardSteam_Pad(int buttons, int leftTrigger, int rightTrigger, float leftX, float leftY, float rightX, float rightY);
+// The mouse, from 0 to 1 across and down the picture, and its left button.
+void CardboardSteam_Point(float x, float y);
+void CardboardSteam_Press(int down);
+// Pictures that arrived, were read, were overtaken and couldn't be read; milliseconds to read one; milliseconds there and back, and how much that swings; megabytes, from 0 again after 4295; packets made good and
+// lost; gaps in the sound; 1 for HEVC; what the video chip last complained of. The counts are since it began.
+void CardboardSteam_Stats(float* into, int count);
 
 #ifdef __cplusplus
 }

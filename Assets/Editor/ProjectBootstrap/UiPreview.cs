@@ -762,6 +762,15 @@ namespace ProjectBootstrap
                 As("steam-asleep.png", CardboardXR.Demos.Steam.SteamState.Failed, CardboardXR.Demos.Steam.SteamProblem.NoAnswer, "", "");
                 Call(steam, "Type");
                 Render(camera, Path.Combine(folder, "steam-address.png"), 0f, 0f, scene);
+                Call(steam, "ShowStream", true);
+                Call(steam, "Say", "Opening Steam Big Picture on your PC…");
+                Render(camera, Path.Combine(folder, "steam-stream.png"), 0f, 0f, scene);
+                // Over a bright game.
+                ((GameObject)Get(steam, "m_NumbersBack")).SetActive(true);
+                ((TMP_Text)Get(steam, "m_Numbers")).text = "60 fps   38 ms delay   6 ms to read   0 lost   15.2 Mb/s";
+                ((TMP_Text)Get(steam, "m_Words")).text = "";
+                ((UnityEngine.UI.RawImage)Get(steam, "m_Picture")).color = new Color(0.8f, 0.85f, 0.9f);
+                Render(camera, Path.Combine(folder, "steam-numbers.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
         }

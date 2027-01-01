@@ -337,6 +337,16 @@ namespace CardboardXR.Stereo
         }
 
         // Switches between the two eyes through the viewer's lenses and one view on the whole screen.
+        // How many of an eye's pixels something straight ahead is across that's this wide for its distance, or 0 if it isn't drawn for two eyes.
+        public float PixelsAcross(float widthForDistance)
+        {
+            var eye = m_Mono ? null : m_EyeTextures[0];
+            if (eye == null)
+                return 0f;
+            var view = m_Lens.GetFieldOfView(Eye.Left);
+            return widthForDistance * eye.width / (Mathf.Tan(view.x) + Mathf.Tan(view.y));
+        }
+
         // Where an eye sees a point of the world on the phone's screen, through its lens: shares from the bottom left. False if it's
         // behind the eye or far out of its view. In mono either eye is the one view.
         public bool TryToScreen(Eye eye, Vector3 world, out Vector2 at)

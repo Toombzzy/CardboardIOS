@@ -35,8 +35,8 @@ READY = "https://github.com/moonlight-stream/moonlight-mobile-deps/releases/down
 READY_SHA256 = "977ad42fa611ee7556b742b1c6aa7e4661a8b4fa8ddcb076e231806f9c9e8e27"
 READY_PARTS = ("openssl/", "libexpat/", "opus/")
 LIBRARIES = ("openssl/lib/iOS/libssl.a", "openssl/lib/iOS/libcrypto.a", "libexpat/lib/iOS/libexpat.a", "opus/lib/iOS/libopus.a")
-FRAMEWORKS = ("Foundation", "Security", "UIKit")
-OURS = ("pc.m",)
+FRAMEWORKS = ("Foundation", "Security", "UIKit", "CoreFoundation", "CoreMedia", "CoreVideo", "VideoToolbox")
+OURS = ("pc.m", "stream.m")
 # As Moonlight's own project for iPhones.
 DEFINES = ("NDEBUG", "__APPLE_USE_RFC_3542", "HAS_SOCKLEN_T")
 FLAGS = ("-O2", "-fPIC", "-fvisibility=hidden")

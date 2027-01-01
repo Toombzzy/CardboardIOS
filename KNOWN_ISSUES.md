@@ -160,11 +160,12 @@ ARKit's shape of a room leaves out much of thin, dark or shiny tops and of seats
 at least four times and isn't in the scan. Tried with made-up depth images only. A scan of only a part of a room is no longer closed into a tiny one: if less than 70% of it fits in the model,
 it's made flat as it is, with its tables whole (`RoomModel.WithTops`). Rooms saved before have to be scanned again for the tables; the rest is built anew by itself.
 
-### Steam hasn't met a real PC yet
+### Steam's picture hasn't met a real PC yet
 
-Finding a PC, pairing and its list of apps (`Native/Steam/pc.m`) were written without a Mac, an iPhone or a PC with Sunshine to try them on: the library and that file compile, and everything they
-need is there to link, but they've never run. The first thing to look at is `[Steam]` in `session.log`. `Failed: Keys` with -34018 means the signing left the app without a Keychain; `NotAllowed` is iOS's
-Local Network switch. iOS gives the same answer, "not connected", for that switch and for no internet, so the two are told apart by whether the phone has an address at all.
+Finding a PC, pairing and the list work on the iPhone (2027-01-01). The stream (`Native/Steam/stream.m`) was written without a Mac, an iPhone or a PC with Sunshine to try it on: it compiles and
+links, and has never run. `[Steam]` in `session.log` says how far it got: `Playing`, `The first picture after`, and then every ten seconds how many pictures came, were read and were overtaken, the delay,
+and what was lost. `Blocked` has the library's stage in front of its error number (`LiGetStageName`): 400000 and up is the handshake, 800000 and up the ports for the picture and the controls.
+The chip gives pictures as BGRA, which needs no shader of its own; reading its two planes directly would save it a little work.
 
 iOS normally stops an app from opening plain `http` and certificates nobody vouches for. Sunshine uses both, at an address only the user knows, so that's switched off for the app
 (`NSAllowsArbitraryLoads`), as Moonlight does. Sites in the app's web windows still have their certificates checked, and for the PC the app checks that it has the very key it was paired with.

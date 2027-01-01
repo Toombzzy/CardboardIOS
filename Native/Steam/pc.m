@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include "Limelight.h"
 #include "cardboard_steam.h"
+#include "stream.h"
 
 static const int k_HttpsPort = 47984;
 static const NSTimeInterval k_Timeout = 6;
@@ -44,6 +45,13 @@ static NSString* s_Apps;
 static NSString* s_Host;
 static int s_Port;
 static NSURLSessionTask* s_Task;
+// What the PC said about itself, which the stream needs again.
+static int s_Https;
+static NSString* s_Version;
+static NSString* s_Gfe;
+static int s_Stream;
+static int s_StreamProblem;
+static int s_StreamDetail;
 // Goes up with everything that's asked for; what's still being done for an earlier one stops.
 static atomic_int s_Turn;
 
@@ -79,11 +87,16 @@ static int NextTurn(int state)
     s_State = state;
     s_Problem = STEAM_FINE;
     s_Detail = s_Delay = s_Worst = 0;
+    s_Stream = STEAM_STREAM_OFF;
+    s_StreamProblem = s_StreamDetail = 0;
     s_Pin = nil;
     NSURLSessionTask* task = s_Task;
     s_Task = nil;
     os_unfair_lock_unlock(&s_Lock);
     [task cancel];
+    SteamStreamInterrupt();
+    // Whatever was streaming ends before anything else is done.
+    dispatch_async(Queue(), ^{ SteamStreamStop(); });
     return turn;
 }
 
@@ -595,7 +608,16 @@ static int AskWho(NSString* host, int port, int turn)
     }
     os_unfair_lock_unlock(&s_Lock);
     int https = answer.values[@"HttpsPort"].intValue;
-    return https > 0 && https < 65536 ? https : k_HttpsPort;
+    https = https > 0 && https < 65536 ? https : k_HttpsPort;
+    os_unfair_lock_lock(&s_Lock);
+    if (IsCurrent(turn))
+    {
+        s_Https = https;
+        s_Version = answer.values[@"appversion"];
+        s_Gfe = answer.values[@"GfeVersion"];
+    }
+    os_unfair_lock_unlock(&s_Lock);
+    return https;
 }
 
 static void AskApps(NSString* host, int port, int https, NSData* pc, NSString* phone, int turn)
@@ -738,6 +760,122 @@ static void Pair(NSString* host, int port, int turn)
         AskApps(host, port, https, pc, keys[@"id"], turn);
 }
 
+// ---- The stream
+
+static void TellStream(int turn, int state, int problem, int detail)
+{
+    os_unfair_lock_lock(&s_Lock);
+    if (IsCurrent(turn))
+    {
+        s_Stream = state;
+        s_StreamProblem = problem;
+        s_StreamDetail = detail;
+    }
+    os_unfair_lock_unlock(&s_Lock);
+}
+
+// Nil if it didn't work, which was told.
+static SteamAnswer* AskPrivately(NSString* host, int https, NSData* pc, NSString* path, NSString* query, NSTimeInterval timeout, int turn)
+{
+    SteamRequest* asked = [SteamRequest to:host port:https path:path query:query post:nil type:nil pinned:pc https:YES timeout:timeout turn:turn];
+    if (asked.body == nil)
+    {
+        TellStream(turn, STEAM_STREAM_ENDED, asked.isOther ? STEAM_STREAM_FORGOTTEN : STEAM_STREAM_NO_ANSWER, (int)asked.error.code);
+        return nil;
+    }
+    SteamAnswer* answer = [SteamAnswer from:asked.body];
+    NSInteger status = asked.status == 401 || answer == nil ? asked.status : answer.status;
+    if (answer != nil && status == 200)
+        return answer;
+    // Sunshine's own numbers: 503 is a screen it can't show.
+    TellStream(turn, STEAM_STREAM_ENDED, status == 401 ? STEAM_STREAM_FORGOTTEN : status == 503 ? STEAM_STREAM_NO_SCREEN : STEAM_STREAM_DECLINED, (int)status);
+    return nil;
+}
+
+static void Play(int app, int width, int height, int perSecond, int kilobits, int turn)
+{
+    if (!IsCurrent(turn))
+        return;
+    os_unfair_lock_lock(&s_Lock);
+    NSString* host = s_Host;
+    NSString* version = s_Version;
+    NSString* gfe = s_Gfe;
+    int https = s_Https, video = s_Video;
+    os_unfair_lock_unlock(&s_Lock);
+    OSStatus status;
+    NSDictionary<NSString*, NSString*>* keys = Keys(&status);
+    NSData* pc = PairedPc();
+    SteamStream what = { .video = video, .width = width, .height = height, .perSecond = perSecond, .kilobits = kilobits };
+    if (host == nil || version == nil || keys == nil || pc == nil || SecRandomCopyBytes(kSecRandomDefault, sizeof(what.key), what.key) != errSecSuccess)
+    {
+        TellStream(turn, STEAM_STREAM_ENDED, STEAM_STREAM_FORGOTTEN, 0);
+        return;
+    }
+    // For this stream only. The number is the beginning of the other half, the highest byte first.
+    uint32_t number = arc4random_uniform(0x7fffffff);
+    uint32_t first = htonl(number);
+    memcpy(what.iv, &first, sizeof(first));
+    NSMutableString* key = [NSMutableString string];
+    for (size_t i = 0; i < sizeof(what.key); i++)
+        [key appendString:[NSString stringWithFormat:@"%02x", (uint8_t)what.key[i]]];
+
+    SteamAnswer* now = AskPrivately(host, https, pc, @"/serverinfo", [@"uniqueid=" stringByAppendingString:keys[@"id"]], k_Timeout, turn);
+    if (now == nil)
+        return;
+    int running = now.values[@"currentgame"].intValue;
+    // Something else, which has to end first.
+    if (running != 0 && running != app && AskPrivately(host, https, pc, @"/cancel", [@"uniqueid=" stringByAppendingString:keys[@"id"]], 20, turn) == nil)
+        return;
+    bool goesOn = running == app;
+    NSString* query = [NSString stringWithFormat:@"uniqueid=%@&appid=%d&mode=%dx%dx%d&additionalStates=1&sops=0&rikey=%@&rikeyid=%u&localAudioPlayMode=0&surroundAudioInfo=%d&"
+        "remoteControllersBitmap=1&gcmap=1&gcpersist=0%s", keys[@"id"], app, width, height, perSecond, key, number, SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(AUDIO_CONFIGURATION_STEREO),
+        LiGetLaunchUrlQueryParameters()];
+    SteamAnswer* answer = AskPrivately(host, https, pc, goesOn ? @"/resume" : @"/launch", query, 60, turn);
+    if (answer == nil)
+        return;
+    if (answer.values[goesOn ? @"resume" : @"gamesession"].intValue == 0)
+    {
+        TellStream(turn, STEAM_STREAM_ENDED, STEAM_STREAM_DECLINED, 0);
+        return;
+    }
+    NSString* url = answer.values[@"sessionUrl0"];
+    what.address = host.UTF8String;
+    what.version = version.UTF8String;
+    what.gfe = gfe.UTF8String;
+    what.url = url.UTF8String;
+    what.isVpn = NeedsTailscale(host);
+    if (!IsCurrent(turn))
+        return;
+    int detail = 0;
+    int problem = SteamStreamStart(&what, ^(int why, int number) {
+        TellStream(turn, STEAM_STREAM_ENDED, why, number);
+        dispatch_async(Queue(), ^{
+            if (IsCurrent(turn))
+                SteamStreamStop();
+        });
+    }, &detail);
+    memset(what.key, 0, sizeof(what.key));
+    if (problem != STEAM_STREAM_FINE)
+    {
+        TellStream(turn, STEAM_STREAM_ENDED, problem, detail);
+        return;
+    }
+    // Unless it ended while it began.
+    os_unfair_lock_lock(&s_Lock);
+    if (IsCurrent(turn) && s_Stream == STEAM_STREAM_STARTING)
+        s_Stream = STEAM_STREAM_ON;
+    os_unfair_lock_unlock(&s_Lock);
+}
+
+__attribute__((visibility("default"))) void CardboardSteam_Play(int app, int width, int height, int perSecond, int kilobits)
+{
+    int turn = NextTurn(STEAM_READY);
+    TellStream(turn, STEAM_STREAM_STARTING, STEAM_STREAM_FINE, 0);
+    dispatch_async(Queue(), ^{ Play(app, width, height, perSecond, kilobits, turn); });
+}
+
+__attribute__((visibility("default"))) void CardboardSteam_Leave(void) { NextTurn(STEAM_READY); }
+
 __attribute__((visibility("default"))) void CardboardSteam_Look(const char* host, int port)
 {
     NSString* to = @(host);
@@ -798,6 +936,9 @@ static int Read(const int* from)
 __attribute__((visibility("default"))) int CardboardSteam_State(void) { return Read(&s_State); }
 __attribute__((visibility("default"))) int CardboardSteam_Problem(void) { return Read(&s_Problem); }
 __attribute__((visibility("default"))) int CardboardSteam_Detail(void) { return Read(&s_Detail); }
+__attribute__((visibility("default"))) int CardboardSteam_Stream(void) { return Read(&s_Stream); }
+__attribute__((visibility("default"))) int CardboardSteam_StreamProblem(void) { return Read(&s_StreamProblem); }
+__attribute__((visibility("default"))) int CardboardSteam_StreamDetail(void) { return Read(&s_StreamDetail); }
 __attribute__((visibility("default"))) int CardboardSteam_TailscaleIsOn(void) { return TailscaleIsOn(); }
 
 __attribute__((visibility("default"))) int CardboardSteam_Number(int what)

@@ -18,7 +18,7 @@ namespace CardboardXR.Demos.Steam
                     ? $"{name} no longer knows this phone. Press Pair to let it in again."
                     : $"{name} is there. Press Pair to let this phone in.",
                 SteamState.Pairing => hasPin ? "On the PC, open Sunshine's page, choose PIN, and type this number. Any device name will do." : "Getting a PIN ready…",
-                SteamState.Ready => $"Paired with {name}. This is what it can start:",
+                SteamState.Ready => $"Paired with {name}. Pick what to open:",
                 SteamState.Failed => For(problem),
                 _ => "Press Connect to look for your PC.",
             };
@@ -40,6 +40,25 @@ namespace CardboardXR.Demos.Steam
             SteamProblem.Keys => "The phone couldn't keep its keys safe. Restart the phone, then press Connect.",
             _ => "Something answered, but not the way Sunshine does. Update Sunshine on your PC, then press Connect.",
         };
+
+        // Why there's no picture, or no longer.
+        public static string For(SteamStreamProblem problem) => problem switch
+        {
+            SteamStreamProblem.NoAnswer => "Your PC stopped answering. Check that it's awake, then press Connect.",
+            SteamStreamProblem.Forgotten => "Your PC no longer knows this phone. Press Connect, then Pair.",
+            SteamStreamProblem.NoScreen => "Your PC has no picture to send. Its screen has to be on, and nobody may be locked out at the sign-in page. Then press Connect.",
+            SteamStreamProblem.Declined => "Your PC couldn't open that. Try Desktop, or restart Sunshine, then press Connect.",
+            SteamStreamProblem.Blocked => "Your PC started it, but the connection for the picture didn't open. Restart Sunshine on it, then press Connect.",
+            SteamStreamProblem.NoVideo => "Your PC started it, but no picture came through. Its firewall may be stopping Sunshine. Then press Connect.",
+            SteamStreamProblem.EndedThere => "It was ended on the PC. Press Connect to open something again.",
+            SteamStreamProblem.Protected => "What's on the PC's screen may not be shown elsewhere. Close it there, then press Connect.",
+            _ => "The connection was lost. Press Connect to go on where you were.",
+        };
+
+        // Worth trying again by itself, if it ran before.
+        //   A PC that still thinks the lost connection is there, or whose screen is only just waking up, says it has no screen.
+        public static bool MayComeBack(SteamStreamProblem problem) =>
+            problem is SteamStreamProblem.Lost or SteamStreamProblem.NoAnswer or SteamStreamProblem.NoVideo or SteamStreamProblem.Blocked or SteamStreamProblem.NoScreen;
 
         // How playing over this connection will feel, from how long the PC takes to answer, in milliseconds. 0 while it's being measured.
         public static string Speed(int delay, int worst)

@@ -293,8 +293,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and Azahar for the 3DS, and are only in an
   app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
   the loader on a computer.
-- **Steam** (iPhone only) is your own gaming PC, over Tailscale or your home network. So far it finds the PC, pairs with it and shows what it can start; the picture, the sound and
-  the controller come next. Under the list it says how quickly the PC answers, and so how games will feel. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine). Press *Address* and type the number Tailscale shows for the PC, or copy it on the phone and press
+- **Steam** (iPhone only) is your own gaming PC, over Tailscale or your home network. It finds the PC, pairs with it, and opens Steam Big Picture,
+  the desktop or whatever else Sunshine offers, with picture and sound, in the window, filling the view or in the cinema. Joy-Cons are an Xbox controller there, by what's printed on their buttons; *Steam menu*
+  is its logo button, and Home stays the app's. A pinch on the picture is a mouse click, and on the desktop the mouse goes where you look. *Leave* ends the picture, and what runs on the PC goes on. *Numbers* shows the frame rate, the delay and what got
+  lost, and a phone that iOS calls critically hot gets 720p by itself. Under the list it says how quickly the PC answers, and so how games will feel. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine). Press *Address* and type the number Tailscale shows for the PC, or copy it on the phone and press
   *Paste*, then *Pair*, and type the PIN from the window on Sunshine's own page, under *PIN*. If something's in the way, the window says what: the PC asleep, Tailscale off, Sunshine not running or the phone
   not paired. The keys are in the iOS Keychain, on this phone only, and *Forget*, pressed twice, deletes them. It's only in an app that `python3 Native/Steam/build.py --app <the .app>` has added it to, as
   `codemagic.yaml` does.

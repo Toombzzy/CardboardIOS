@@ -196,8 +196,15 @@ namespace CardboardXR.Stereo
             var result = await m_Anchors.TryAddAnchorAsync(pose);
             // It may have been removed while ARCore added the anchor.
             var index = m_Placed.FindIndex(entry => entry.placed == placed);
-            if (this == null || placed == null || index < 0)
+            if (this == null)
                 return;
+            if (placed == null || index < 0)
+            {
+                // Then nothing will use it.
+                if (result.status.IsSuccess() && result.value != null)
+                    m_Anchors.TryRemoveAnchor(result.value);
+                return;
+            }
             if (!result.status.IsSuccess() || result.value == null)
             {
                 Debug.LogWarning($"[Anchor] ARCore didn't anchor {placed.name} where it was put down: {result.status}");

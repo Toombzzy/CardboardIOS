@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using CardboardXR.Hands;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace CardboardXR.Demos.Steam.Tests
 {
@@ -118,7 +120,94 @@ namespace CardboardXR.Demos.Steam.Tests
                 .Select(match => Plain(match.Groups[1].Value)).ToList();
             var states = Enum.GetNames(typeof(SteamState)).Select(Plain).ToList();
             var problems = Enum.GetNames(typeof(SteamProblem)).Select(name => name == "None" ? "fine" : Plain(name)).ToList();
-            CollectionAssert.AreEqual(states.Concat(problems).Concat(new[] { "textpin", "textname", "textapps", "numberdelay", "numberworst", "numbervideo", "numberwifi" }), names);
+            CollectionAssert.AreEqual(states.Concat(problems).Concat(new[] { "textpin", "textname", "textapps", "numberdelay", "numberworst", "numbervideo", "numberwifi" })
+                .Concat(Enum.GetNames(typeof(SteamStream)).Select(name => "stream" + Plain(name)))
+                .Concat(Enum.GetNames(typeof(SteamStreamProblem)).Select(name => "stream" + (name == "None" ? "fine" : Plain(name)))), names);
+        }
+
+        [Test]
+        public void JoyConsAreAnXboxController()
+        {
+            var pad = new XboxPad(PadButtons.A | PadButtons.Plus | PadButtons.ZR | PadButtons.L | PadButtons.Home, new Vector2(0.03f, 0.02f), new Vector2(0f, 1.2f));
+            // A, Start and the left shoulder; Home stays the app's.
+            Assert.AreEqual(0x1000 | 0x0010 | 0x0100, pad.Buttons);
+            Assert.AreEqual(0, pad.LeftTrigger);
+            Assert.AreEqual(255, pad.RightTrigger);
+            // One stick is at rest, and the other all the way up.
+            Assert.AreEqual(Vector2.zero, pad.Left);
+            Assert.AreEqual(0f, pad.Right.x, 0.001f);
+            Assert.AreEqual(1f, pad.Right.y, 0.001f);
+            Assert.AreEqual(XboxPad.k_Steam, new XboxPad(PadButtons.None, Vector2.zero, Vector2.zero, true).Buttons);
+        }
+
+        [Test]
+        public void NothingHeldIsTheSameAsNoController() => Assert.IsTrue(default(XboxPad).Equals(new XboxPad(PadButtons.None, new Vector2(0.05f, 0f), Vector2.zero)));
+
+        [Test]
+        public void TheQualitiesGoAround()
+        {
+            Assert.AreEqual(1080, StreamQuality.At(0).Height);
+            Assert.AreEqual(15, StreamQuality.At(-5).Megabits);
+            var at = 0;
+            for (var i = 0; i < 3; i++)
+                at = StreamQuality.Next(at);
+            Assert.AreEqual(0, at);
+            Assert.AreEqual(720, StreamQuality.Lightest.Height);
+            Assert.AreEqual(6.75f, StreamQuality.At(0).GigabytesAnHour, 0.001f);
+        }
+
+        [Test]
+        public void EveryReasonForNoPictureHasWords()
+        {
+            foreach (SteamStreamProblem problem in Enum.GetValues(typeof(SteamStreamProblem)))
+                StringAssert.Contains("press Connect", SteamWords.For(problem).Replace("Press", "press"));
+            Assert.IsTrue(SteamWords.MayComeBack(SteamStreamProblem.Lost));
+            Assert.IsTrue(SteamWords.MayComeBack(SteamStreamProblem.NoScreen));
+            Assert.IsFalse(SteamWords.MayComeBack(SteamStreamProblem.EndedThere));
+        }
+
+        [Test]
+        public void MegabytesGoOnPastTheirEnd()
+        {
+            Assert.AreEqual(5f, SteamDemo.Grown(10f, 15f), 0.001f);
+            Assert.AreEqual(5f, SteamDemo.Grown(4292.967f, 3f), 0.01f);
+        }
+
+        [Test]
+        public void OnlyASmallWindowHalvesThePicture()
+        {
+            Assert.IsTrue(HalfPicture.IsBetter(1920, 700f, false));
+            Assert.IsFalse(HalfPicture.IsBetter(1920, 1300f, false));
+            // Not back and forth in between.
+            Assert.IsTrue(HalfPicture.IsBetter(1920, 1000f, true));
+            Assert.IsFalse(HalfPicture.IsBetter(1920, 1000f, false));
+            Assert.IsFalse(HalfPicture.IsBetter(1920, 0f, true));
+        }
+
+        [Test]
+        public void HalfAPictureIsTheSameWayUp()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("No graphics here");
+            // White at the bottom left, black elsewhere, in quarters.
+            var picture = new Texture2D(8, 8, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            for (var y = 0; y < 8; y++)
+            for (var x = 0; x < 8; x++)
+                picture.SetPixel(x, y, x < 4 && y < 4 ? Color.white : Color.black);
+            picture.Apply(false);
+            var half = new HalfPicture();
+            var made = (RenderTexture)half.Of(picture, 1f);
+            Assert.AreEqual(4, made.width);
+            var read = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            RenderTexture.active = made;
+            read.ReadPixels(new Rect(0f, 0f, 4f, 4f), 0, 0);
+            RenderTexture.active = null;
+            for (var y = 0; y < 4; y++)
+            for (var x = 0; x < 4; x++)
+                Assert.AreEqual(x < 2 && y < 2 ? 1f : 0f, read.GetPixel(x, y).r, 0.02f, $"{x}, {y}");
+            half.Dispose();
+            UnityEngine.Object.DestroyImmediate(picture);
+            UnityEngine.Object.DestroyImmediate(read);
         }
     }
 }

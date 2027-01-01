@@ -2,6 +2,7 @@
     "name": "CardboardXR.Demos.Steam.Tests",
     "rootNamespace": "CardboardXR.Demos.Steam.Tests",
     "references": [
+        "CardboardXR.Hands",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "CardboardXR.Demos",
