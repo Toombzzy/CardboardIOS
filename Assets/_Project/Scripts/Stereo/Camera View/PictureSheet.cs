@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 namespace CardboardXR.Stereo
 {
     // How far out each part of the camera's picture is drawn (CardboardXR/Passthrough): like one rubber sheet with the picture printed on it, pushed
-    // toward the viewer where something is near. Near things keep their own depth, a little beyond their edges, and from there it slopes gently back
+    // toward the viewer where something is near. Near things keep their own depth, a little beyond their edges, and from there it slopes back
     // to the smooth depth of the room (RoomDepth). So each eye gets every part of the picture exactly once. Near things were once cut out along their edges, with
     // the room behind them filled in from elsewhere: the sensor's edges are coarse and a little late, and whatever they were off by showed as a
     // second outline beside every hand. Here the picture beside a hand is only stretched a little. It changes over a few images, so it
@@ -24,8 +24,9 @@ namespace CardboardXR.Stereo
         // The sheet is smooth, and needs even less.
         public const int k_Width = 96;
         public const int k_Height = 72;
-        // How long most of a change takes to show, in seconds: at once, nearly, when something comes near, as a hand does, and slower as it goes.
-        const float k_NearerSeconds = 0.03f;
+        // How long most of a change takes to show, in seconds: at once when something comes near, as a hand does, or its edge would move out from under its own depth and bend;
+        // and slower as it goes.
+        const float k_NearerSeconds = 0.008f;
         const float k_FartherSeconds = 0.12f;
         static readonly int k_CameraImageId = Shader.PropertyToID("_CameraImage");
         static readonly int k_DepthMapId = Shader.PropertyToID("_DepthMap");
@@ -43,6 +44,8 @@ namespace CardboardXR.Stereo
         static readonly int k_NowToPastId = Shader.PropertyToID("_NowToPast");
         static readonly int k_FrustumId = Shader.PropertyToID("_Frustum");
         static readonly int k_PastFrustumId = Shader.PropertyToID("_PastFrustum");
+        static readonly int k_EyesId = Shader.PropertyToID("_Eyes");
+        static readonly int k_EdgeId = Shader.PropertyToID("_Edge");
         static readonly int k_SharesId = Shader.PropertyToID("_Shares");
 
         // Its own copy: DepthSteady uses settings of the same names.
@@ -61,6 +64,20 @@ namespace CardboardXR.Stereo
         // The image, small, with one over its depth in alpha; and the room behind near things, alike, if it was asked for.
         public RenderTexture Small { get; }
         public RenderTexture Fill { get; }
+
+        // Where the middle between the eyes is from the camera, and how far they are apart, in meters: the less, the closer to things the picture can bend.
+        public Vector3 Eyes { get; set; } = new(0f, 0f, -0.066f);
+        public float Apart { get; set; } = 0.063f;
+
+        // How far past its edges a near thing keeps its own depth, at unit distance.
+        public float Edge { get; set; } = k_LeastEdge;
+        const float k_LeastEdge = 0.018f;
+        const float k_MostEdge = 0.06f;
+        // As far as a hand gets while the sensor is an image late, by how quickly it crosses the view, in radians a second. Half a meter a second at 40 cm needs no more
+        // than a hand at rest, and at 1.2 the margin is whole. The less there is of it, the less of the room bends.
+        const float k_Slow = 1.4f;
+        const float k_Quick = 3f;
+        public static float EdgeFor(float speed) => Mathf.Lerp(k_LeastEdge, k_MostEdge, Mathf.InverseLerp(k_Slow, k_Quick, speed));
 
         // One over how far out the picture is drawn, by the image's own coordinates.
         public RenderTexture Map => m_Sheets[m_Latest];
@@ -101,6 +118,8 @@ namespace CardboardXR.Stereo
             m_Material.SetMatrix(k_NowToPastId, m_CameraToSession.inverse * cameraToSession);
             m_Material.SetVector(k_FrustumId, frustum);
             m_Material.SetVector(k_PastFrustumId, m_Frustum);
+            m_Material.SetVector(k_EyesId, new Vector4(Eyes.x, Eyes.y, -Eyes.z, Mathf.Max(Apart, 0.001f) / 2f));
+            m_Material.SetFloat(k_EdgeId, Edge);
             m_Material.SetVector(k_SharesId, new Vector4(1f - Mathf.Exp(-since / k_NearerSeconds), 1f - Mathf.Exp(-since / k_FartherSeconds)));
             m_Commands ??= new CommandBuffer { name = "Picture Sheet" };
             m_Commands.Clear();

@@ -17,6 +17,20 @@ extern "C" int CardboardXR_ScreenMaximumFramesPerSecond()
     return (int)[UIScreen mainScreen].maximumFramesPerSecond;
 }
 
+// Whether Unity can be asked for one frame at a time. Only its Metal display link takes that. Before it has one, as while the first scene loads, and on a hot phone, where
+// it uses the older kind, it hands the number to CAMetalLayer.maximumDrawableCount, which takes 2 or 3 and ends the app over anything else.
+extern "C" int CardboardXR_TakesOneFrame()
+{
+#if UNITY_USES_METAL_DISPLAY_LINK
+    if (@available(iOS 17.0, *))
+    {
+        UnityAppController* app = GetAppController();
+        return app.unityUsesMetalDisplayLink && app.unityMetalDisplayLink != nil ? 1 : 0;
+    }
+#endif
+    return 0;
+}
+
 // How many frames there are from when a frame is begun to when it's shown. Unity goes back to its own choice whenever it makes a new display link, which it
 // does as the phone heats up and cools down, so this is asked for again and again. Gives what it is, or 0 with the older kind of link, which has none.
 extern "C" int CardboardXR_FrameLatency(int frames)

@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace CardboardXR.Hands
 {
-    // Tells passthrough while a hand is in the image, so it isn't remembered as part of the room. Brief
+    // Tells passthrough while a hand is in the image, so it isn't remembered as part of the room, and how quickly it moves. Brief
     // tracking gaps still count.
     public class PassthroughHandFocus : MonoBehaviour
     {
@@ -17,6 +17,7 @@ namespace CardboardXR.Hands
         // Before PassthroughController places the image in LateUpdate.
         void Update()
         {
+            m_Passthrough.FollowHand(m_Tracker.IsTracking ? m_Tracker.Joints[9] : null);
             if (m_Tracker.IsTracking)
             {
                 m_LastSeen = Time.unscaledTime;

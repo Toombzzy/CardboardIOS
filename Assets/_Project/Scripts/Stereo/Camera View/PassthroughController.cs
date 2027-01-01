@@ -143,6 +143,34 @@ namespace CardboardXR.Stereo
             $"{m_CameraManager.permissionGranted}, AR {ARSession.state}, {ARSession.notTrackingReason}, last image " +
             (float.IsNegativeInfinity(m_LastImage) ? "never" : $"{Time.unscaledTime - m_LastImage:F1} s ago");
 
+        // How quickly the user's hand crosses the view, in radians a second: at once when it gets quicker, and easing off after. palm: in the world, or null without one.
+        public void FollowHand(Vector3? palm)
+        {
+            var dt = Time.unscaledDeltaTime;
+            var speed = 0f;
+            if (palm is { } at)
+            {
+                // From the camera, but not as it turns: the sheet turns along.
+                var from = at - m_ArCamera.transform.position;
+                if (m_HandFrom is { } last && dt > 0f)
+                    speed = Vector3.ProjectOnPlane(from - last, from.normalized).magnitude / dt / Mathf.Max(from.magnitude, 0.2f);
+                m_HandFrom = from;
+            }
+            else
+            {
+                m_HandFrom = null;
+            }
+            // Over a few frames, as a joint that jitters isn't a hand that moves.
+            m_HandNow = Mathf.Lerp(m_HandNow, speed, 1f - Mathf.Exp(-dt / k_HandSeconds));
+            m_HandSpeed = Mathf.Max(m_HandNow, m_HandSpeed * Mathf.Exp(-dt / k_HandSlowsSeconds));
+        }
+
+        const float k_HandSeconds = 0.025f;
+        const float k_HandSlowsSeconds = 0.2f;
+        Vector3? m_HandFrom;
+        float m_HandNow;
+        float m_HandSpeed;
+
         // How far away a hand in the image is, in meters, or null without one. The room memory isn't painted
         // over with it.
         public float? FocusDistance
@@ -431,8 +459,14 @@ namespace CardboardXR.Stereo
             AddToSheet(depth);
         }
 
-        void AddToSheet(Texture depth) => m_Sheet.Add(m_Texture != null ? m_Texture : m_Screen.material.mainTexture, depth, m_RoomDepth.Map, Frustum, CameraToSession,
-            1f / Distance, Time.unscaledTime, VisionSettings.FillEdges.On);
+        void AddToSheet(Texture depth)
+        {
+            m_Sheet.Edge = PictureSheet.EdgeFor(m_HandSpeed);
+            m_Sheet.Eyes = m_Fusion.ShownCameraToEyes;
+            m_Sheet.Apart = VisionSettings.LensSpacing.Value / 1000f * VisionSettings.Depth.Value / 100f;
+            m_Sheet.Add(m_Texture != null ? m_Texture : m_Screen.material.mainTexture, depth, m_RoomDepth.Map, Frustum, CameraToSession,
+                1f / Distance, Time.unscaledTime, VisionSettings.FillEdges.On);
+        }
 
         Matrix4x4 CameraToSession => Matrix4x4.TRS(m_ArCamera.transform.localPosition, m_ArCamera.transform.localRotation, Vector3.one);
 

@@ -155,7 +155,8 @@ namespace CardboardXR.Stereo
             // One frame at a time is the least delay, for as long as a frame fits in its time (FramePace). (What once held it at 60 fps was Unity's
             // CADisplayLink, each frame waiting for the last to reach the screen; the Metal display
             // link setting in ProjectSetup fixed that.)
-            if (m_LowLatency)
+            // As the app starts that's too early on an iPhone, and KeepPace does it from the first frame on.
+            if (m_LowLatency && DeviceState.TakesOneFrame)
                 QualitySettings.maxQueuedFrames = 1;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             // Viewers hold the phone landscape-left. With auto-rotation allowed, Unity switched
@@ -200,7 +201,7 @@ namespace CardboardXR.Stereo
             m_IsHot = DeviceState.IsHot;
             // About to overheat, iOS has Unity draw half as often, and one at a time was the slower then. Before that only late frames count: warm alone, two
             // at once was a frame of delay for nothing.
-            var queue = m_IsHot || !m_LowLatency ? 2 : m_Pace.Queue;
+            var queue = FramePace.Allowed(m_IsHot || !m_LowLatency ? 2 : m_Pace.Queue, QualitySettings.maxQueuedFrames, DeviceState.TakesOneFrame);
             if (QualitySettings.maxQueuedFrames != queue)
                 QualitySettings.maxQueuedFrames = queue;
             DeviceState.SetFrameLatency(queue);

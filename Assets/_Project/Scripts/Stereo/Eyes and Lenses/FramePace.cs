@@ -40,6 +40,9 @@ namespace CardboardXR.Stereo
         public int Queue { get; private set; } = 1;
         public int Step { get; private set; }
 
+        // What to ask of Unity: one only when that can be taken (DeviceState.TakesOneFrame), or if it's one already.
+        public static int Allowed(int wanted, int now, bool takesOne) => wanted > 1 || takesOne || now == 1 ? wanted : 2;
+
         // How large to draw the eyes, from the scale the user has set.
         public float Scale(float scale) => ScaleAt(scale, Step);
 

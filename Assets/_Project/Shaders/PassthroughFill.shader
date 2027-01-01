@@ -352,8 +352,10 @@ Shader "CardboardXR/PassthroughFill"
             ENDHLSL
         }
 
-        // Has every near thing reach out past its edges, less and less: hardly at first, so the edge itself is as near as the thing, then down to the room.
-        // First across, then down, which together go around it in a circle.
+        // Has every near thing reach out past its edges: first at its own depth, a little way, so the edge itself is as near as the thing, then straight down to the
+        // room, as steeply as either eye can have it. So the room only bends close by. (Down in a curve, it bent twice as much of it.) First across, then down.
+        //   One slope for both eyes, though each could have its own, steeper where the thing covers the room for it: that bends only a tenth less, and has the eyes
+        // disagree about how far away and how high up the same place is.
         Pass
         {
             Name "Widen"
@@ -362,20 +364,44 @@ Shader "CardboardXR/PassthroughFill"
 
             TEXTURE2D(_NearMap);
             float4 _Way;
+            float4 _Frustum;
+            // The eyes from the camera, in meters: the middle between them across and up, how far back they are, and half of what's between them.
+            float4 _Eyes;
 
-            // How far down it is, in one over the depth, by the square of how far away, at unit distance. An eye is 3 cm from the camera's place, so beside a
-            // hand held close the picture is squeezed or stretched by some two fifths at the most, over about 15 degrees. Over more, it's by less, but more of the room
-            // bends as the hand goes by.
-            #define DOWN 24.0
+            // How much of the picture's width may be squeezed away, how much it may be stretched, and how far a line across it may lean. Squeezed by all of it,
+            // it would fold over itself, and where it changes by more than this from one eye to the other the two can't be seen as one.
+            #define SQUEEZED 0.8
+            #define STRETCHED 0.7
+            #define LEANING 0.8
+            // In one over the depth, over a distance at unit distance.
+            #define STEEPEST 45.0
             #define PLACES 32
+            // How far past its edges a thing keeps its own depth, at unit distance (PictureSheet.EdgeFor).
+            float _Edge;
+
+            // How steep it may be on a side (-1 or 1), where a change of 1 in one over the depth moves the picture by this much for each eye.
+            float Steep(float2 moves, float side)
+            {
+                float2 squeezes = moves * side;
+                float2 most = (squeezes > 0.0 ? SQUEEZED : STRETCHED) / max(abs(squeezes), 1e-3);
+                return min(STEEPEST, min(most.x, most.y));
+            }
 
             float4 Frag(Varyings input) : SV_Target
             {
+                float2 at = _Frustum.xy + (input.uv - 0.5) * _Frustum.zw;
+                float2 across = _Eyes.x + float2(-_Eyes.w, _Eyes.w) + _Eyes.z * at.x;
+                float2 up = _Eyes.y + _Eyes.z * at.y;
+                bool isAcross = _Way.x > 0.0;
+                float2 leans = LEANING / max(abs(isAcross ? up : across), 1e-3);
+                float lean = min(leans.x, leans.y);
+                // Toward what's further along, and what's before.
+                float after = min(lean, Steep(isAcross ? across : up, 1.0)), before = min(lean, Steep(isAcross ? across : up, -1.0));
                 float near = 0.0;
                 for (int i = -PLACES; i <= PLACES; i++)
                 {
-                    float off = i * _Way.z;
-                    near = max(near, SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + i * _Way.xy, 0).r - DOWN * off * off);
+                    float off = max(abs(i * _Way.z) - _Edge, 0.0);
+                    near = max(near, SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + i * _Way.xy, 0).r - (i > 0 ? after : before) * off);
                 }
                 return float4(near, 0.0, 0.0, 0.0);
             }
@@ -402,10 +428,10 @@ Shader "CardboardXR/PassthroughFill"
             float4 Frag(Varyings input) : SV_Target
             {
                 float sum = 0.0, count = 0.0;
-                for (int y = -3; y <= 3; y++)
-                    for (int x = -3; x <= 3; x++)
+                for (int y = -2; y <= 2; y++)
+                    for (int x = -2; x <= 2; x++)
                     {
-                        float weight = exp(-(x * x + y * y) / 6.0);
+                        float weight = exp(-(x * x + y * y) / 2.5);
                         sum += SAMPLE_TEXTURE2D_LOD(_NearMap, sampler_PointClamp, input.uv + float2(x, y) * _SheetSize.xy, 0).r * weight;
                         count += weight;
                     }

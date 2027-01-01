@@ -26,6 +26,10 @@ namespace CardboardXR.Stereo
         // How many frames ahead of the screen to work, 1 or 2 (FramePace). Gives what it is, or 0 with Unity's older display link, which it uses on a hot phone.
         public static int SetFrameLatency(int frames) => CardboardXR_FrameLatency(frames);
 
+        // Whether QualitySettings.maxQueuedFrames may be 1 right now. iOS ends the app if it's set to that at the wrong time (CardboardXRDeviceState.mm).
+        public static bool TakesOneFrame => CardboardXR_TakesOneFrame() != 0;
+
+        [DllImport("__Internal")] static extern int CardboardXR_TakesOneFrame();
         [DllImport("__Internal")] static extern int CardboardXR_FrameLatency(int frames);
         [DllImport("__Internal")] static extern int CardboardXR_ThermalState();
         [DllImport("__Internal")] static extern int CardboardXR_ScreenMaximumFramesPerSecond();
@@ -35,6 +39,7 @@ namespace CardboardXR.Stereo
         public static int ScreenMaximumFramesPerSecond => 0;
         public static bool IsHot => false;
         public static int SetFrameLatency(int frames) => 0;
+        public static bool TakesOneFrame => true;
 #endif
     }
 }

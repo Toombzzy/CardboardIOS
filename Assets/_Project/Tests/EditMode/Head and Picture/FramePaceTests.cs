@@ -24,6 +24,17 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(k_Scale, pace.Scale(k_Scale));
         }
 
+        // The crash of 2027-01-01: one was asked for before the iPhone had what takes it, and iOS ended the app.
+        [Test]
+        public void OneFrameAtATimeIsOnlyAskedForWhenItCanBeTaken()
+        {
+            Assert.AreEqual(2, FramePace.Allowed(1, 2, false));
+            Assert.AreEqual(2, FramePace.Allowed(1, 3, false));
+            Assert.AreEqual(1, FramePace.Allowed(1, 2, true));
+            Assert.AreEqual(1, FramePace.Allowed(1, 1, false), "nothing is asked for, so it stays");
+            Assert.AreEqual(2, FramePace.Allowed(2, 1, false));
+        }
+
         // As in the log of 2026-12-31: a fine 7 ms became 30 frames a second for good.
         [Test]
         public void LateFramesFirstGetASecondFramesTime()

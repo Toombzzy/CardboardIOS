@@ -23,6 +23,12 @@ namespace CardboardXR.Stereo.Tests
         Vector3 m_Eyes = PassthroughController.ViewFrom(k_CameraToEyes, 0f);
         // Whether the depth is off as a real sensor's is: by a little everywhere, and mixed over edges.
         bool m_IsNoisy;
+        // Whether it's off differently in every image, with the depth steadied over them first, as the app does.
+        bool m_Flickers;
+        DepthSteady m_Steady;
+
+        // How far the hand has moved, and where the sensor has it from there.
+        static Vector3 s_HandAt, s_SensorLate;
 
         enum Thing { Room, Bottle, Drawer, Hand }
 
@@ -54,7 +60,7 @@ namespace CardboardXR.Stereo.Tests
             m_Screen = Made(new Material(Shader.Find("CardboardXR/Passthrough")));
             m_Grid = Made(PassthroughController.CreateGrid(128, 96));
             m_Room = new RoomDepth(m_FillMaterial);
-            m_Sheet = new PictureSheet(m_FillMaterial);
+            m_Sheet = new PictureSheet(m_FillMaterial) { Eyes = m_Eyes, Apart = 0.062f };
             m_Time = 100f;
             m_Depth = Made(new Texture2D(k_DepthWidth, k_DepthHeight, TextureFormat.RFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
             m_Picture = Made(new Texture2D(k_DepthWidth * k_Detail, k_DepthHeight * k_Detail, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp });
@@ -72,9 +78,13 @@ namespace CardboardXR.Stereo.Tests
         public void TearDown()
         {
             m_After = null;
+            s_HandAt = s_SensorLate = Vector3.zero;
             RealThings.Hide();
             m_Room?.Dispose();
             m_Sheet?.Dispose();
+            m_Steady?.Dispose();
+            m_Steady = null;
+            m_Flickers = false;
             foreach (var made in m_Made)
             {
                 if (made is RenderTexture texture)
@@ -94,7 +104,7 @@ namespace CardboardXR.Stereo.Tests
             Box(new Vector3(0.02f, -0.12f, 0.46f), new Vector3(0.09f, 0.18f, 0.52f), Thing.Bottle, new Color(0.8f, 0.1f, 0.1f), ref far, ref color);
             Box(new Vector3(-0.6f, -0.6f, 0.75f), new Vector3(-0.12f, 0.05f, 1.1f), Thing.Drawer, new Color(0.1f, 0.6f, 0.15f), ref far, ref color);
             if (hand)
-                Box(new Vector3(-0.1f, 0.0f, 0.38f), new Vector3(-0.01f, 0.12f, 0.4f), Thing.Hand, new Color(0.85f, 0.75f, 0.1f), ref far, ref color);
+                Box(s_HandAt + new Vector3(-0.1f, 0.0f, 0.38f), s_HandAt + new Vector3(-0.01f, 0.12f, 0.4f), Thing.Hand, new Color(0.85f, 0.75f, 0.1f), ref far, ref color);
             return thing;
 
             void Box(Vector3 low, Vector3 high, Thing what, Color paint, ref float nearest, ref Color shown)
@@ -121,10 +131,12 @@ namespace CardboardXR.Stereo.Tests
         {
             var turn = Quaternion.Euler(pitch, yaw, 0f);
             var meters = new float[k_DepthWidth * k_DepthHeight];
+            s_HandAt += s_SensorLate;
             Parallel.For(0, meters.Length, i =>
                 Trace(Vector3.zero, turn * Ray(i % k_DepthWidth, i / k_DepthWidth, k_DepthWidth, k_DepthHeight), hand, out meters[i], out _));
+            s_HandAt -= s_SensorLate;
             if (m_IsNoisy)
-                meters = Sensed(meters);
+                meters = Sensed(meters, m_Flickers ? m_Time * 977f % 500f : 0f);
             m_Depth.SetPixelData(meters, 0);
             m_Depth.Apply(false);
             var colors = new Color[m_Picture.width * m_Picture.height];
@@ -133,8 +145,11 @@ namespace CardboardXR.Stereo.Tests
             m_Picture.SetPixels(colors);
             m_Picture.Apply(false);
 
-            var room = m_Room.Add(m_Depth, Matrix4x4.identity, k_Frustum, Matrix4x4.Rotate(turn), 0.5f, m_Time);
-            m_Sheet.Add(m_Picture, m_Depth, room, k_Frustum, Matrix4x4.Rotate(turn), 0.5f, m_Time);
+            Texture depth = m_Depth;
+            if (m_Flickers)
+                depth = (m_Steady ??= new DepthSteady(m_FillMaterial)).Add(m_Depth, Matrix4x4.identity, k_Frustum, Matrix4x4.Rotate(turn));
+            var room = m_Room.Add(depth, Matrix4x4.identity, k_Frustum, Matrix4x4.Rotate(turn), 0.5f, m_Time);
+            m_Sheet.Add(m_Picture, depth, room, k_Frustum, Matrix4x4.Rotate(turn), 0.5f, m_Time);
             m_Time += 1f / 60f;
             m_Sheet.Show(m_Screen);
             m_Screen.mainTexture = m_Picture;
@@ -146,7 +161,7 @@ namespace CardboardXR.Stereo.Tests
         }
 
         // As a sensor with a third of the map's detail has it, a percent or so off.
-        static float[] Sensed(float[] meters)
+        static float[] Sensed(float[] meters, float flicker)
         {
             var sensed = new float[meters.Length];
             for (var i = 0; i < meters.Length; i++)
@@ -161,7 +176,7 @@ namespace CardboardXR.Stereo.Tests
                         sum += meters[(y + dy) * k_DepthWidth + x + dx];
                         count++;
                     }
-                sensed[i] = sum / count * (1f + 0.03f * (Mathf.PerlinNoise(x * 0.23f, y * 0.23f) - 0.5f));
+                sensed[i] = sum / count * (1f + 0.03f * (Mathf.PerlinNoise(x * 0.23f + flicker, y * 0.23f) - 0.5f));
             }
             return sensed;
         }
@@ -276,6 +291,7 @@ namespace CardboardXR.Stereo.Tests
             commands.SetGlobalVector("_ScreenParams", new Vector4(k_Seen, height, 1f + 1f / k_Seen, 1f + 1f / height));
             commands.SetViewProjectionMatrices(Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Translate(-from),
                 Matrix4x4.Frustum(-half * 0.05f, half * 0.05f, -half * 0.0375f, half * 0.0375f, 0.05f, 100f));
+            commands.SetGlobalVector("_WorldSpaceCameraPos", from);
             commands.DrawMesh(m_Grid, Matrix4x4.identity, m_Screen, 0, 0);
             m_After?.Invoke(commands, from);
             Graphics.ExecuteCommandBuffer(commands);
@@ -410,21 +426,197 @@ namespace CardboardXR.Stereo.Tests
             return System.Array.ConvertAll(read.GetPixels(), p => p.r);
         }
 
-        // The picture has no tears, and beside near things it's stretched for an eye by less than half, so it never folds over itself.
+        // How far the room behind near things is from where an eye would see it, as a tangent: how much of it is off by more than half a degree, how far that is
+        // on average over all of it, and how much of the picture's width is left where it's squeezed the most (0 folds over itself) and where it's stretched the most.
+        (float bent, float usual, float least, float most) Warp(int eye)
+        {
+            var sheet = Sheet();
+            var from = m_Eyes + new Vector3(eye * 0.031f, 0f, 0f);
+            const int width = PictureSheet.k_Width, height = PictureSheet.k_Height;
+            Vector2 Seen(int x, int y, float nearness)
+            {
+                var at = Ray(x, y, width, height) / nearness - from;
+                return new Vector2(at.x / at.z, at.y / at.z);
+            }
+            Vector2 Shown(int x, int y) => Seen(x, y, sheet[y * width + x]);
+            int room = 0, bent = 0;
+            float sum = 0f, least = 9f, most = 0f;
+            for (var y = 0; y < height; y++)
+                for (var x = 0; x < width; x++)
+                {
+                    var now = Shown(x, y);
+                    if (x < width - 1)
+                    {
+                        var share = (Shown(x + 1, y).x - now.x) / (k_Frustum.z / width);
+                        (least, most) = (Mathf.Min(least, share), Mathf.Max(most, share));
+                    }
+                    if (y < height - 1)
+                        least = Mathf.Min(least, (Shown(x, y + 1).y - now.y) / (k_Frustum.w / height));
+                    if (Trace(Vector3.zero, Ray(x, y, width, height), true, out var far, out _) != Thing.Room)
+                        continue;
+                    room++;
+                    var off = (now - Seen(x, y, 1f / far)).magnitude;
+                    sum += off;
+                    bent += off > 0.0087f ? 1 : 0;
+                }
+            return (bent / (float)room, sum / room, least, most);
+        }
+
+        // What of the picture each eye has where, from the app's own shader: across in red, up in green.
+        Color[] Places(int eye)
+        {
+            var from = m_Eyes + new Vector3(eye * 0.031f, 0f, 0f);
+            var height = k_Seen * 3 / 4;
+            const float half = 0.5f;
+            var places = Made(new Texture2D(256, 192, TextureFormat.RGBAFloat, false, true) { wrapMode = TextureWrapMode.Clamp });
+            var colors = new Color[256 * 192];
+            for (var i = 0; i < colors.Length; i++)
+                colors[i] = new Color((i % 256 + 0.5f) / 256f, (i / 256 + 0.5f) / 192f, 0f, 1f);
+            places.SetPixels(colors);
+            places.Apply(false);
+            m_Screen.mainTexture = places;
+            var target = Made(new RenderTexture(k_Seen, height, 24, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear));
+            using var commands = new CommandBuffer();
+            commands.SetRenderTarget(target);
+            commands.ClearRenderTarget(true, true, Color.clear);
+            commands.SetViewProjectionMatrices(Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Translate(-from),
+                Matrix4x4.Frustum(-half * 0.05f, half * 0.05f, -half * 0.0375f, half * 0.0375f, 0.05f, 100f));
+            commands.SetGlobalVector("_WorldSpaceCameraPos", from);
+            commands.DrawMesh(m_Grid, Matrix4x4.identity, m_Screen, 0, 0);
+            Graphics.ExecuteCommandBuffer(commands);
+            var before = RenderTexture.active;
+            RenderTexture.active = target;
+            var read = Made(new Texture2D(k_Seen, height, TextureFormat.RGBAFloat, false, true));
+            read.ReadPixels(new Rect(0, 0, k_Seen, height), 0, 0);
+            RenderTexture.active = before;
+            m_Screen.mainTexture = m_Picture;
+            return read.GetPixels();
+        }
+
+        // Between the eyes, of what both see: how far apart it is in height, as a tangent, and how fast it changes how far apart it is to the side, along the way: more than 1
+        // can't be seen as one surface. In 99 of 100 places, and at the most.
+        (float height, float change, float most) Apart()
+        {
+            Color[] left = Places(-1), right = Places(1);
+            var high = 0f;
+            var changes = new List<float>();
+            const float pixel = 1f / k_Seen;
+            for (var y = 20; y < k_Seen * 3 / 4 - 20; y++)
+            {
+                var at = 0;
+                float lastPlace = 0f, lastX = -1f;
+                for (var x = 20; x < k_Seen - 20; x++)
+                {
+                    var here = left[y * k_Seen + x];
+                    if (here.a < 0.99f)
+                        continue;
+                    while (at < k_Seen - 2 && (right[y * k_Seen + at + 1].a < 0.99f || right[y * k_Seen + at + 1].r < here.r))
+                        at++;
+                    Color a = right[y * k_Seen + at], b = right[y * k_Seen + at + 1];
+                    if (a.a < 0.99f || b.a < 0.99f || a.r > here.r || b.r <= a.r)
+                        continue;
+                    var share = (here.r - a.r) / (b.r - a.r);
+                    // How much of the picture a pixel up is.
+                    var up = (left[(y + 1) * k_Seen + x].g - left[(y - 1) * k_Seen + x].g) / 2f;
+                    high = Mathf.Max(high, Mathf.Abs(Mathf.Lerp(a.g, b.g, share) - here.g) / Mathf.Max(up, 1e-4f) * pixel);
+                    var place = at + share;
+                    if (lastX == x - 1)
+                        changes.Add(Mathf.Abs((place - lastPlace) - 1f) / (((place - lastPlace) + 1f) / 2f));
+                    (lastPlace, lastX) = (place, x);
+                }
+            }
+            changes.Sort();
+            return (high, changes[changes.Count * 99 / 100], changes[^1]);
+        }
+
+        // It once bent two thirds of it, by 1.9 degrees on average.
         [Test]
-        public void ThePictureIsOnlyStretchedALittle()
+        public void OnlyALittleOfTheRoomBendsAroundNearThings()
         {
             m_IsNoisy = true;
             LookAround(true);
-            var sheet = Sheet();
-            var most = 0f;
-            for (var i = 0; i < sheet.Length; i++)
+            foreach (var eye in new[] { -1, 1 })
             {
-                if (i % PictureSheet.k_Width < PictureSheet.k_Width - 1)
-                    most = Mathf.Max(most, Mathf.Abs(sheet[i + 1] - sheet[i]) / (k_Frustum.z / PictureSheet.k_Width) * 0.031f);
+                var warp = Warp(eye);
+                TestContext.WriteLine($"{(eye < 0 ? "Left" : "Right")} eye: {warp.bent:P0} of the room bent, {warp.usual * 57.3f:F2} degrees on average, from {warp.least:F2} to {warp.most:F2} of its width");
+                Assert.Less(warp.bent, 0.45f);
+                Assert.Less(warp.usual * 57.3f, 1.05f);
+                Assert.Greater(warp.least, 0.2f, "it never folds over itself");
+                Assert.Less(warp.most, 1.8f);
             }
-            TestContext.WriteLine($"Stretched by {most * 100f:F0}% at most");
-            Assert.Less(most, 0.45f);
+        }
+
+        // What the two eyes see has to go together, or it strains them: at the same height, and nowhere so different that it can't be seen as one.
+        [Test]
+        public void TheEyesAgree()
+        {
+            m_IsNoisy = true;
+            LookAround(true);
+            var apart = Apart();
+            TestContext.WriteLine($"Apart in height by {apart.height * 57.3f:F3} degrees at most; what's between them to the side changes by {apart.change:F2}, and {apart.most:F2} at the very most");
+            Assert.Less(apart.height * 57.3f, 0.05f);
+            Assert.Less(apart.change, 1.05f);
+        }
+
+        // A hand that goes by, with the sensor an image late: its outline stays where it is, whether it goes at an ordinary speed, in meters a second, or a high one.
+        [Test]
+        public void AMovingHandKeepsItsShape([Values(0.5f, 1.2f)] float speed)
+        {
+            m_IsNoisy = true;
+            m_Sheet.Edge = PictureSheet.EdgeFor(speed / 0.38f);
+            var step = speed / 60f;
+            foreach (var way in new[] { -1f, 1f })
+            {
+                m_Sheet.Reset();
+                for (var i = 0; i < 8; i++)
+                {
+                    s_HandAt = new Vector3(way * step * (i - 7), 0f, 0f);
+                    s_SensorLate = new Vector3(-way * step, 0f, 0f);
+                    See(0f, 0f, true);
+                }
+                foreach (var eye in new[] { -1, 1 })
+                {
+                    var view = Look(eye, true, $"moving-hand-{speed}-{(way < 0f ? "left" : "right")}");
+                    var (astray, missing) = (Astray(view, Thing.Hand), Missing(view, Thing.Hand));
+                    TestContext.WriteLine($"To the {(way < 0f ? "left" : "right")} at {speed}, {(eye < 0 ? "left" : "right")} eye: {astray} pixels astray, {missing} missing");
+                    Assert.Less(astray + missing, 60);
+                }
+            }
+        }
+
+        [Test]
+        public void OnlyAQuickHandGetsAWiderMargin()
+        {
+            Assert.AreEqual(PictureSheet.EdgeFor(0f), PictureSheet.EdgeFor(1.3f));
+            Assert.Greater(PictureSheet.EdgeFor(3f), 3f * PictureSheet.EdgeFor(0f));
+            Assert.AreEqual(PictureSheet.EdgeFor(3f), PictureSheet.EdgeFor(20f));
+        }
+
+        // What's still stays still, though the sensor has it a little off in another way every time: how much the picture moves from one image to the next, in degrees.
+        [Test]
+        public void StillThingsDontShiver()
+        {
+            m_IsNoisy = m_Flickers = true;
+            for (var i = 0; i < 40; i++)
+                See(0f, 0f, true);
+            var before = Sheet();
+            float sum = 0f, most = 0f;
+            const int images = 10;
+            for (var i = 0; i < images; i++)
+            {
+                See(0f, 0f, true);
+                var now = Sheet();
+                for (var at = 0; at < now.Length; at++)
+                {
+                    // As far as an eye to the side and behind the camera sees it move.
+                    var moved = Mathf.Abs(now[at] - before[at]) * 0.07f * Mathf.Rad2Deg;
+                    sum += moved / now.Length / images;
+                    most = Mathf.Max(most, moved);
+                }
+                before = now;
+            }
+            TestContext.WriteLine($"Shivers by {sum:F4} degrees, {most:F3} at most");
+            Assert.Less(sum, 0.02f);
         }
 
         // A hand that comes into view is near within a few images, and gone soon after it leaves.
