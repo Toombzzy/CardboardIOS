@@ -27,6 +27,20 @@ namespace CardboardXR.Demos.Steam
         public float GigabytesAnHour => Megabits * 3600f / 8000f;
 
         public static int Next(int index) => (Clamp(index) + 1) % k_All.Length;
+
+        // The next that asks less of the connection, or the same if there's none.
+        public static int Easier(int index)
+        {
+            index = Clamp(index);
+            var best = index;
+            for (var i = 0; i < k_All.Length; i++)
+            {
+                if (k_All[i].Megabits < k_All[index].Megabits && (best == index || k_All[i].Megabits > k_All[best].Megabits))
+                    best = i;
+            }
+            return best;
+        }
+
         public static StreamQuality At(int index) => k_All[Clamp(index)];
         static int Clamp(int index) => index < 0 || index >= k_All.Length ? 0 : index;
     }

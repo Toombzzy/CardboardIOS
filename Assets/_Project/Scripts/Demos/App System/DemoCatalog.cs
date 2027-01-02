@@ -25,7 +25,7 @@ namespace CardboardXR.Demos
             [Tooltip("The scene's path, such as Assets/_Project/Demos/Video/Video.unity.")]
             public string ScenePath;
             public DemoRequirements Requirements;
-            [Tooltip("It plays games, which the app library shows (GameShelf) instead of the app itself.")]
+            [Tooltip("It plays games, which the app library shows (GameShelf, or a page of the app's own, HomePage) instead of the app itself.")]
             public bool PlaysGames;
             [Tooltip("The app library closes as it opens, since it uses the space around the user.")]
             public bool ClosesMenu;

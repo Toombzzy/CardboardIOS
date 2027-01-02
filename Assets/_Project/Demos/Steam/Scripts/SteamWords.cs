@@ -1,9 +1,10 @@
 namespace CardboardXR.Demos.Steam
 {
-    // What Steam's window says, and what can be done about it.
+    // What Steam's page in the app library and its window say, and what can be done about it.
     public static class SteamWords
     {
-        public const string k_NoAddress = "Press Address and type your gaming PC's number from Tailscale.\nIt starts with 100.\n\nOr copy it on this phone, then press Paste.";
+        public const string k_NoAddress = "Press Address and type your gaming PC's number from Tailscale. It starts with 100.\nOr copy it on this phone, then press Paste.";
+        public const string k_Pick = "Press Your PC and pick what to open.";
         public const string k_BadAddress = "That isn't an address. It looks like 100.101.102.103";
         public const string k_BadPaste = "What you copied isn't a PC's address. In the Tailscale app, press your PC and copy the number that starts with 100.";
 
@@ -18,11 +19,16 @@ namespace CardboardXR.Demos.Steam
                     ? $"{name} no longer knows this phone. Press Pair to let it in again."
                     : $"{name} is there. Press Pair to let this phone in.",
                 SteamState.Pairing => hasPin ? "On the PC, open Sunshine's page, choose PIN, and type this number. Any device name will do." : "Getting a PIN ready…",
-                SteamState.Ready => $"Paired with {name}. Pick what to open:",
+                SteamState.Ready => $"Paired with {name}.",
                 SteamState.Failed => For(problem),
                 _ => "Press Connect to look for your PC.",
             };
         }
+
+        // The same in the window, which has only some of the buttons.
+        public static string InWindow(SteamState state, SteamProblem problem, string pc) => CanPair(state, problem) ? For(state, problem, false, pc) + "\nThat button is under Your PC, below."
+            : state == SteamState.Failed && problem == SteamProblem.NotFound ? For(problem) + "\nIt's under Your PC, below."
+            : state == SteamState.Failed ? For(problem).Replace("press Connect", "press Try again") : "Your PC isn't ready yet. Press Try again.";
 
         static string For(SteamProblem problem) => problem switch
         {
@@ -44,15 +50,15 @@ namespace CardboardXR.Demos.Steam
         // Why there's no picture, or no longer.
         public static string For(SteamStreamProblem problem) => problem switch
         {
-            SteamStreamProblem.NoAnswer => "Your PC stopped answering. Check that it's awake, then press Connect.",
-            SteamStreamProblem.Forgotten => "Your PC no longer knows this phone. Press Connect, then Pair.",
-            SteamStreamProblem.NoScreen => "Your PC has no picture to send. Its screen has to be on, and nobody may be locked out at the sign-in page. Then press Connect.",
-            SteamStreamProblem.Declined => "Your PC couldn't open that. Try Desktop, or restart Sunshine, then press Connect.",
-            SteamStreamProblem.Blocked => "Your PC started it, but the connection for the picture didn't open. Restart Sunshine on it, then press Connect.",
-            SteamStreamProblem.NoVideo => "Your PC started it, but no picture came through. Its firewall may be stopping Sunshine. Then press Connect.",
-            SteamStreamProblem.EndedThere => "It was ended on the PC. Press Connect to open something again.",
-            SteamStreamProblem.Protected => "What's on the PC's screen may not be shown elsewhere. Close it there, then press Connect.",
-            _ => "The connection was lost. Press Connect to go on where you were.",
+            SteamStreamProblem.NoAnswer => "Your PC stopped answering. Check that it's awake, then press Try again.",
+            SteamStreamProblem.Forgotten => "Your PC no longer knows this phone. Press Your PC, then Pair.",
+            SteamStreamProblem.NoScreen => "Your PC has no picture to send. Its screen has to be on, and nobody may be locked out at the sign-in page. Then press Try again.",
+            SteamStreamProblem.Declined => "Your PC couldn't open that. Try Desktop, or restart Sunshine, then press Try again.",
+            SteamStreamProblem.Blocked => "Your PC started it, but the connection for the picture didn't open. Restart Sunshine on it, then press Try again.",
+            SteamStreamProblem.NoVideo => "Your PC started it, but no picture came through. Its firewall may be stopping Sunshine. Then press Try again.",
+            SteamStreamProblem.EndedThere => "It was ended on the PC. Press Try again to open something again.",
+            SteamStreamProblem.Protected => "What's on the PC's screen may not be shown elsewhere. Close it there, then press Try again.",
+            _ => "The connection was lost. Press Try again to go on where you were.",
         };
 
         // Worth trying again by itself, if it ran before.
@@ -65,9 +71,13 @@ namespace CardboardXR.Demos.Steam
         {
             if (delay <= 0)
                 return "Checking the connection…";
-            var words = $"The PC answers in {delay} ms: " + (delay <= k_Quick ? "quick enough for any game." : delay <= k_Fair ? "fine for most games, late for fast ones." : "slow, games will feel late.");
+            var words = Usual(delay);
             return worst - delay > k_Uneven ? words + $" Up to {worst} ms at times, which stutters." : words;
         }
+
+        // Without what it is at times, where there's only room for one line.
+        public static string Usual(int delay) => delay <= 0 ? "Checking the connection…"
+            : $"The PC answers in {delay} ms: " + (delay <= k_Quick ? "quick enough for any game." : delay <= k_Fair ? "fine for most games, late for fast ones." : "slow, games will feel late.");
 
         const int k_Quick = 40;
         const int k_Fair = 80;

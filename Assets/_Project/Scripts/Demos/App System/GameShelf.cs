@@ -16,6 +16,9 @@ namespace CardboardXR.Demos
         // The console it's for.
         public string Console;
         public Color Tint;
+        public string Icon = "sports_esports";
+        // A logo to fill its tile with (AppLogo), or null for the icon and the console.
+        public string Logo;
 
         public bool IsSame(InstalledGame other) => other != null && App == other.App && File == other.File && Title == other.Title;
     }

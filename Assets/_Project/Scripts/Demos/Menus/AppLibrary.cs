@@ -23,6 +23,7 @@ namespace CardboardXR.Demos
     // makes pages shorter, to try paging with few demos.
     //   The round button below the apps shows the player's own games instead, every one a tile that opens straight into it, whichever
     // app plays it (GameShelf), and then goes back to the apps. The apps that only play games aren't among the others.
+    //   One with an app's logo beside it shows that app's own page here (HomePage): Steam's, with what the user's gaming PC can start.
     //   Lives on an object that's always active (the
     // Demos object), and shows and hides m_Root. Logs [Demos].
     public class AppLibrary : MonoBehaviour
@@ -57,6 +58,8 @@ namespace CardboardXR.Demos
         // The round button under the apps, and its name.
         const float k_CircleSize = M3Theme.k_Target;
         const float k_CircleName = 20f;
+        // Between the middles of two of them.
+        const float k_CircleApart = 112f;
         const float k_CircleRoom = 8f + k_CircleSize + 4f + k_CircleName;
         // How often games are looked for while they show: files can be copied in meanwhile.
         const float k_LookSeconds = 2f;
@@ -79,8 +82,8 @@ namespace CardboardXR.Demos
         const string k_FolderTagline = "Cubes, 360 videos, Orb Rush and Portal";
         static readonly Color k_FolderTint = new(0.24f, 0.26f, 0.32f);
 
-        // Which tiles show: the apps, those in the Originals folder, or the games.
-        enum Shelf { Apps, Originals, Games }
+        // Which tiles show: the apps, those in the Originals folder, the games, or those of an app with a page of its own.
+        enum Shelf { Apps, Originals, Games, Page }
 
         // One shelf's tiles, in pages.
         sealed class View
@@ -97,6 +100,18 @@ namespace CardboardXR.Demos
         View m_OriginalsView;
         View m_GamesView;
         List<InstalledGame> m_Games = new();
+        // An app's own page, if one has any, that app, its tiles and what's its own.
+        HomePage m_Page;
+        DemoCatalog.Entry m_PageApp;
+        View m_PageView;
+        List<InstalledGame> m_PageGames = new();
+        RectTransform m_PageOwn;
+        RectTransform m_PageWhole;
+        bool m_PageShows;
+        M3Button m_PageCircle;
+        M3Button m_OwnCircle;
+        TMP_Text m_PageName;
+        string m_LastPrompt;
         Shelf m_Shelf;
         // As many apps as the library is laid out for.
         int m_Room;
@@ -130,7 +145,7 @@ namespace CardboardXR.Demos
         // Whether that's the games', and not the apps'.
         public bool ShowsGames => m_Shelf == Shelf.Games;
 
-        View Current => m_Shelf switch { Shelf.Games => m_GamesView, Shelf.Originals => m_OriginalsView, _ => m_AppsView };
+        View Current => m_Shelf switch { Shelf.Page => m_PageView, Shelf.Games => m_GamesView, Shelf.Originals => m_OriginalsView, _ => m_AppsView };
 
         public static int PerPage(int rows) => k_Columns * Mathf.Max(1, rows);
 
@@ -201,6 +216,8 @@ namespace CardboardXR.Demos
                 m_Settings.AppsAsked += Open;
             if (m_Demos != null)
                 m_Demos.GamesAsked += OpenGames;
+            if (m_Demos != null)
+                m_Demos.PageAsked += OpenPage;
             Layout();
         }
 
@@ -234,6 +251,10 @@ namespace CardboardXR.Demos
                 m_Settings.AppsAsked -= Open;
             if (m_Demos != null)
                 m_Demos.GamesAsked -= OpenGames;
+            if (m_Demos != null)
+                m_Demos.PageAsked -= OpenPage;
+            if (m_PageShows)
+                m_Page.OnShown(false);
         }
 
         // The Apps button.
@@ -247,10 +268,11 @@ namespace CardboardXR.Demos
             {
                 Opened?.Invoke();
                 m_ShownAt = Time.unscaledTime;
-                ShowShelf(m_Demos.Current switch { { PlaysGames: true } => Shelf.Games, { Original: true } => Shelf.Originals, _ => Shelf.Apps });
+                ShowShelf(m_Demos.Current is { } current && current == m_PageApp ? Shelf.Page : m_Demos.Current switch { { PlaysGames: true } => Shelf.Games, { Original: true } => Shelf.Originals, _ => Shelf.Apps });
                 ShowPage(PageOf(RunningIndex(), m_Rows));
             }
             M3Fade.SetShown(m_Root.gameObject, show);
+            TellPage(show && m_Shelf == Shelf.Page);
             if (m_AppsButton != null)
                 m_AppsButton.Selected = show;
             if (show)
@@ -275,6 +297,14 @@ namespace CardboardXR.Demos
         {
             Open();
             ShowGames(true);
+        }
+
+        // From the window of an app with a page of its own.
+        void OpenPage(string app)
+        {
+            Open();
+            if (m_PageApp != null && m_PageApp.Id == app)
+                ShowShelf(Shelf.Page);
         }
 
         // Closed with the panel, so it opens next time as the panel alone.
@@ -311,6 +341,11 @@ namespace CardboardXR.Demos
                 return;
             if (ShowsGames && Time.unscaledTime >= m_NextLook)
                 LookForGames();
+            if (m_Shelf == Shelf.Page)
+            {
+                m_Page.Update();
+                ShowPageOfApp();
+            }
             if (m_Demos.Changes != m_SeenChanges)
                 MarkRunning();
             if (Time.unscaledTime >= m_NextStatus)
@@ -341,8 +376,10 @@ namespace CardboardXR.Demos
             var inFolder = false;
             foreach (var (entry, _, _) in m_OriginalsView.Tiles)
                 inFolder |= m_Demos.IsOpen(entry);
-            foreach (var view in new[] { m_AppsView, m_OriginalsView, m_GamesView })
+            foreach (var view in new[] { m_AppsView, m_OriginalsView, m_GamesView, m_PageView })
             {
+                if (view == null)
+                    continue;
                 // The folder has no app of its own: it's marked for those in it.
                 foreach (var (entry, file, running) in view.Tiles)
                     running.SetActive(entry != null ? m_Demos.IsOpen(entry, file) : inFolder);
@@ -373,7 +410,9 @@ namespace CardboardXR.Demos
             var plays = false;
             foreach (var entry in m_Demos.Catalog.Demos)
             {
-                plays |= entry.PlaysGames;
+                if (m_Page == null && HomePage.Make(entry.Id) is { } page)
+                    (m_Page, m_PageApp) = (page, entry);
+                plays |= entry.PlaysGames && entry != m_PageApp;
                 if (!entry.PlaysGames)
                     Tile(entry.Original ? m_OriginalsView : m_AppsView, entry, null, entry.Title, entry.Tagline, entry.Icon, entry.Tint);
             }
@@ -385,26 +424,42 @@ namespace CardboardXR.Demos
                 "Mega Drive, Master System, Game Gear, PlayStation and PC Engine games work.",
                 M3Theme.Type.BodyLarge, new Vector2(0f, CellPosition(0, m_Room, m_Rows).y), new Vector2(size.x - 2f * (k_Padding + k_ArrowSize + k_ArrowGap), k_CellHeight),
                 M3Theme.OnSurfaceVariant);
+            if (m_Page != null)
+                BuildPageOfApp(size);
             if (Pages(m_Room, m_Rows) > 1)
                 BuildArrows();
             BuildDots(m_AppsView);
             BuildDots(m_OriginalsView);
             BuildDots(m_GamesView);
             BuildFrame(size);
-            if (plays || m_OriginalsView.Cells.Count > 0)
-                BuildCircle(size, plays);
+            if (plays || m_Page != null || m_OriginalsView.Cells.Count > 0)
+                BuildCircles(size, plays);
             Debug.Log($"[Demos] App library: {m_AppsView.Cells.Count} apps on {m_AppsView.Pages} pages of {PerPage(m_Rows)}");
             ShowPage(0);
         }
 
-        // Under the apps, in the middle: to the games, and back.
-        void BuildCircle(Vector2 size, bool plays)
+        // Under the apps, in the middle: to the games, and back. Beside it, to the page of an app that has one, with its logo; there, to what's that app's own.
+        void BuildCircles(Vector2 size, bool plays)
         {
             var y = -size.y / 2f + k_Padding + k_TaglineHeight + k_LineRoom + k_CircleName;
-            m_CircleName = M3.Text("Games Name", m_Grid, "", M3Theme.Type.LabelLarge, new Vector2(0f, y - k_CircleName / 2f + 2f), new Vector2(160f, k_CircleName));
-            m_Circle = M3.IconButton("Games Circle", m_Grid, "sports_esports", M3Button.Variant.Tonal, new Vector2(0f, y + 4f + k_CircleSize / 2f),
+            var middle = y + 4f + k_CircleSize / 2f;
+            TMP_Text Name(string name, float x) => M3.Text(name, m_Grid, "", M3Theme.Type.LabelLarge, new Vector2(x, y - k_CircleName / 2f + 2f), new Vector2(k_CircleApart, k_CircleName));
+            m_CircleName = Name("Games Name", 0f);
+            m_Circle = M3.IconButton("Games Circle", m_Grid, "sports_esports", M3Button.Variant.Tonal, new Vector2(0f, middle),
                 () => ShowShelf(m_Shelf == Shelf.Apps && m_HasGames ? Shelf.Games : Shelf.Apps), k_CircleSize);
             m_HasGames = plays;
+            if (m_Page != null)
+            {
+                m_PageName = Name("Page Name", k_CircleApart / 2f);
+                // As large as the other one without its ring, which nothing shows here.
+                (m_PageCircle, _) = M3.Portrait("Page Circle", m_Grid, AppLogo.For(m_PageApp.Id + "-round"), new Vector2(k_CircleApart / 2f, middle), k_CircleSize + 16f, () => ShowShelf(Shelf.Page));
+                m_OwnCircle = M3.IconButton("Own Circle", m_Grid, m_Page.OwnIcon, M3Button.Variant.Tonal, new Vector2(k_CircleApart / 2f, middle), () =>
+                {
+                    // The pinch that opened the page isn't for this.
+                    if (Time.unscaledTime - m_ShownAt >= k_PickGuardSeconds)
+                        m_Page.WantsOwn = !m_Page.WantsOwn;
+                }, k_CircleSize);
+            }
             NameCircle();
         }
 
@@ -413,10 +468,96 @@ namespace CardboardXR.Demos
             if (m_Circle == null)
                 return;
             var home = m_Shelf == Shelf.Apps;
+            var hasOther = m_Page != null && (home || m_Shelf == Shelf.Page);
             m_Circle.Icon = home ? "sports_esports" : "apps";
             m_CircleName.text = home ? "Games" : "Apps";
             m_Circle.gameObject.SetActive(!home || m_HasGames);
             m_CircleName.gameObject.SetActive(!home || m_HasGames);
+            var x = hasOther && (!home || m_HasGames) ? k_CircleApart / 2f : 0f;
+            MoveTo(m_Circle, -x);
+            MoveTo(m_CircleName, -x);
+            if (m_Page == null)
+                return;
+            m_PageName.text = home ? m_PageApp.Title : m_Page.OwnName;
+            m_PageName.gameObject.SetActive(hasOther);
+            m_PageCircle.gameObject.SetActive(home);
+            m_OwnCircle.gameObject.SetActive(m_Shelf == Shelf.Page);
+            MoveTo(m_PageName, x);
+            MoveTo(m_PageCircle, x);
+            MoveTo(m_OwnCircle, x);
+
+            static void MoveTo(Component what, float x)
+            {
+                var rect = (RectTransform)what.transform;
+                rect.anchoredPosition = new Vector2(x, rect.anchoredPosition.y);
+            }
+        }
+
+        // ---- The page of an app that has one of its own
+
+        void BuildPageOfApp(Vector2 size)
+        {
+            m_PageView = new View { Root = M3.Group("Page", m_Grid, Vector2.zero, size) };
+            m_PageView.Root.gameObject.SetActive(false);
+            m_PageOwn = M3.Group("Own", m_PageView.Root, new Vector2(0f, CellPosition(0, m_Room, m_Rows).y), HomePage.Size);
+            m_PageWhole = M3.Group("Whole", m_Root, Vector2.zero, size);
+            m_Page.Build(m_PageOwn, m_PageWhole);
+            m_PageWhole.gameObject.SetActive(false);
+        }
+
+        // Public, for pictures of it taken outside play mode.
+        public void ShowAppsPage() => ShowShelf(Shelf.Page);
+
+        void TellPage(bool shows)
+        {
+            if (m_Page == null || shows == m_PageShows)
+                return;
+            m_PageShows = shows;
+            m_Page.OnShown(shows);
+            ShowPageOfApp();
+        }
+
+        // Its tiles, if there are others than before, or what's its own.
+        void ShowPageOfApp()
+        {
+            var games = m_Page.Games;
+            var same = games.Count == m_PageGames.Count;
+            for (var i = 0; same && i < games.Count; i++)
+                same = games[i].IsSame(m_PageGames[i]);
+            if (!same)
+            {
+                m_PageGames = new List<InstalledGame>(games);
+                // One that comes up under the gaze just now isn't what was pinched.
+                m_ShownAt = Time.unscaledTime;
+                Fill(m_PageView, m_PageGames, _ => m_PageApp);
+                MarkRunning();
+            }
+            var own = m_Page.ShowsOwn;
+            if (!same || own != m_PageOwn.gameObject.activeSelf)
+            {
+                m_PageOwn.gameObject.SetActive(own);
+                if (m_Shelf == Shelf.Page)
+                    ShowPage(m_PageView.Page);
+            }
+            // There's nothing to go back to without games.
+            if (m_OwnCircle != null)
+            {
+                m_OwnCircle.Interactable = games.Count > 0;
+                m_OwnCircle.Selected = own;
+            }
+            var whole = m_PageShows && m_Page.IsWhole;
+            if (whole != m_PageWhole.gameObject.activeSelf)
+            {
+                m_PageWhole.gameObject.SetActive(whole);
+                m_Grid.gameObject.SetActive(!whole);
+                m_Tagline.gameObject.SetActive(!whole);
+            }
+            // Only if nothing is looked at.
+            if (m_Shelf != Shelf.Page || m_LastPrompt == Prompt)
+                return;
+            if (m_Tagline.text == m_LastPrompt)
+                m_Tagline.text = Prompt;
+            m_LastPrompt = Prompt;
         }
 
         // The player's games instead of the apps, or the apps again.
@@ -437,7 +578,10 @@ namespace CardboardXR.Demos
             m_AppsView.Root.gameObject.SetActive(shelf == Shelf.Apps);
             m_OriginalsView.Root.gameObject.SetActive(shelf == Shelf.Originals);
             m_GamesView.Root.gameObject.SetActive(shelf == Shelf.Games);
-            m_Header.text = shelf switch { Shelf.Games => "Games", Shelf.Originals => "Originals", _ => "Home" };
+            if (m_PageView != null)
+                m_PageView.Root.gameObject.SetActive(shelf == Shelf.Page);
+            TellPage(shelf == Shelf.Page && IsShown);
+            m_Header.text = shelf switch { Shelf.Page => m_PageApp.Title, Shelf.Games => "Games", Shelf.Originals => "Originals", _ => "Home" };
             NameCircle();
             ShowPage(Current.Page);
             MarkRunning();
@@ -456,22 +600,25 @@ namespace CardboardXR.Demos
             if (same)
                 return;
             m_Games = games;
-            foreach (var old in m_GamesView.Cells)
-                Remove(old);
-            foreach (var old in m_GamesView.Dots)
-                Remove(old.gameObject);
-            m_GamesView.Cells.Clear();
-            m_GamesView.Tiles.Clear();
-            m_GamesView.Dots.Clear();
-            foreach (var game in games)
-            {
-                m_Demos.Catalog.TryGet(m_Demos.Catalog.IndexOf(game.App), out var entry);
-                Tile(m_GamesView, entry, game.File, game.Title, $"{game.Title}, {game.Console}", "sports_esports", game.Tint, game.Console);
-            }
-            BuildDots(m_GamesView);
+            Fill(m_GamesView, games, game => m_Demos.Catalog.TryGet(m_Demos.Catalog.IndexOf(game.App), out var entry) ? entry : null);
             Debug.Log($"[Demos] {games.Count} games in the app library");
             ShowPage(m_GamesView.Page);
             MarkRunning();
+        }
+
+        // A tile for each of these games instead of those before.
+        void Fill(View view, List<InstalledGame> games, System.Func<InstalledGame, DemoCatalog.Entry> app)
+        {
+            foreach (var old in view.Cells)
+                Remove(old);
+            foreach (var old in view.Dots)
+                Remove(old.gameObject);
+            view.Cells.Clear();
+            view.Tiles.Clear();
+            view.Dots.Clear();
+            foreach (var game in games)
+                Tile(view, app(game), game.File, game.Title, $"{game.Title}, {game.Console}", game.Icon, game.Tint, game.Console, game.Logo);
+            BuildDots(view);
 
             // Off at once, as destroying waits for the end of the frame.
             static void Remove(GameObject old)
@@ -549,24 +696,29 @@ namespace CardboardXR.Demos
             var view = Current;
             view.Page = Mathf.Clamp(page, 0, view.Pages - 1);
             var perPage = PerPage(m_Rows);
+            // What's an app's own is there instead of its tiles.
+            var tiles = m_Shelf != Shelf.Page || !m_Page.ShowsOwn;
             for (var i = 0; i < view.Cells.Count; i++)
-                view.Cells[i].SetActive(i / perPage == view.Page);
+                view.Cells[i].SetActive(tiles && i / perPage == view.Page);
             for (var i = 0; i < view.Dots.Count; i++)
+            {
+                view.Dots[i].gameObject.SetActive(tiles);
                 view.Dots[i].color = i == view.Page ? M3Theme.Primary : M3Theme.Outline;
+            }
             if (m_Previous != null)
-                m_Previous.gameObject.SetActive(view.Page > 0);
+                m_Previous.gameObject.SetActive(tiles && view.Page > 0);
             if (m_Next != null)
-                m_Next.gameObject.SetActive(view.Page < view.Pages - 1);
+                m_Next.gameObject.SetActive(tiles && view.Page < view.Pages - 1);
             // A tile on the page just left may have been the one looked at.
             if (m_Tagline != null)
                 m_Tagline.text = Prompt;
         }
 
-        string Prompt => ShowsGames ? "Look at a game to see what it's for" : k_Prompt;
+        string Prompt => m_Shelf == Shelf.Page ? m_Page.ShowsOwn ? "" : m_Page.Prompt : ShowsGames ? "Look at a game to see what it's for" : k_Prompt;
 
         // One app: a big colored tile with its icon, the target, under its name, with a ring around it while it's looked
         // at and a dot under it while it's running. A game's has its console's name on it too.
-        void Tile(View view, DemoCatalog.Entry entry, string file, string title, string tagline, string icon, Color tint, string console = null)
+        void Tile(View view, DemoCatalog.Entry entry, string file, string title, string tagline, string icon, Color tint, string console = null, string game = null)
         {
             var cell = M3.Group($"App {title}", view.Root, CellPosition(view.Cells.Count, m_Room, m_Rows), new Vector2(k_CellWidth, k_CellHeight));
             view.Cells.Add(cell.gameObject);
@@ -588,15 +740,16 @@ namespace CardboardXR.Demos
                     ShowOriginals();
             });
             tile.gameObject.AddComponent<M3StateLayer>().Initialize(state, button, Color.white);
-            // A game's console is what tells it apart, so it keeps the icon.
-            var logo = console == null ? AppLogo.Put(tile.rectTransform, entry != null ? entry.Id : AppLogo.k_Originals, k_TileSize, Vector2.zero) : null;
+            // A game's console is what tells it apart, so it keeps the icon, unless it has a logo of its own.
+            var logo = console == null ? AppLogo.Put(tile.rectTransform, entry != null ? entry.Id : AppLogo.k_Originals, k_TileSize, Vector2.zero)
+                : game != null ? AppLogo.Put(tile.rectTransform, game, k_TileSize, Vector2.zero) : null;
             if (logo == null)
                 M3.Icon("Icon", tile.rectTransform, icon, 72f, new Vector2(0f, console == null ? 0f : 12f), Color.white);
             else
                 // The logo has the tile's color, and its corners aren't the tile's.
                 tile.color = Color.clear;
             state.transform.SetAsLastSibling();
-            if (console != null)
+            if (console != null && logo == null)
                 M3.Text("Console", tile.rectTransform, console, M3Theme.Type.LabelLarge, new Vector2(0f, -k_TileSize / 2f + 18f), new Vector2(k_TileSize - 8f, 20f),
                     Color.white).textWrappingMode = TextWrappingModes.NoWrap;
 
@@ -606,7 +759,7 @@ namespace CardboardXR.Demos
             var running = M3.Surface("Running", cell, new Vector2(0f, -k_CellHeight / 2f + 4f), new Vector2(8f, 8f), M3Theme.Primary,
                 M3Theme.k_ShapeFull).gameObject;
             running.SetActive(false);
-            tile.gameObject.AddComponent<AppTileGaze>().Initialize(m_Tagline, string.IsNullOrEmpty(tagline) ? title : tagline, Prompt,
+            tile.gameObject.AddComponent<AppTileGaze>().Initialize(m_Tagline, string.IsNullOrEmpty(tagline) ? title : tagline, () => Prompt,
                 name, ring.gameObject);
             view.Tiles.Add((entry, file, running));
         }

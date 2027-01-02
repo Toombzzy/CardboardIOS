@@ -126,7 +126,7 @@ def main():
 
     def compile_one(source):
         to = objects / f"{source.parent.name}_{source.name}.o"
-        language = ["-fobjc-arc", "-Wall", "-Werror=implicit-function-declaration"] if source.suffix == ".m" else ["-std=gnu11", "-w"]
+        language = ["-fobjc-arc", "-Wall", "-Werror=implicit-function-declaration"] if source.suffix == ".m" else ["-std=gnu11", "-w", "-include", HERE / "quick_threads.h"]
         done = subprocess.run([str(part) for part in [*cc, *language, *flags, "-c", source, "-o", to]], capture_output=True)
         return to, source.name, done.returncode, done.stderr.decode(errors="replace")
 

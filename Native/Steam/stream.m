@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The picture, the sound and the controls of a game that runs on the PC. moonlight-common-c brings them over the network; here the phone's video chip reads the pictures, Opus the sound, and Unity
-// takes the newest of both. Nothing waits in line: a picture that's been overtaken is never shown.
+// takes both. A picture waits only as long as it takes to show them as evenly as the PC made them, a frame or two, and one that's been overtaken is never shown.
 
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <VideoToolbox/VideoToolbox.h>
+#include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -30,14 +31,182 @@ static void SetEnded(void (^ended)(int, int))
 static int s_FailedStage, s_FailedError;
 
 // Counted since the stream began, for the log.
-static atomic_int s_Arrived, s_Read, s_Overtaken, s_Broken, s_Gaps;
+static atomic_int s_Arrived, s_Read, s_Shown, s_Overtaken, s_Broken, s_Gaps;
+// Pictures the PC was late to make, that the network was late to bring, and that never came whole; and what the PC took for how many of them, in tenths of a millisecond.
+static atomic_int s_LateThere, s_LateHere, s_Lost, s_HostTenths, s_HostCount;
 static atomic_llong s_ReadMicroseconds;
 static atomic_bool s_IsHevc;
 
 // ---- The picture
 
+// Read, and not shown yet, the oldest first. Times are in seconds: when the PC took it, by its own clock, and when it was ready here.
+typedef struct
+{
+    CVPixelBufferRef picture;
+    double taken;
+    double ready;
+} Waiting;
+
+enum { k_MostWaiting = 4 };
+// What the app shows, 60 a second (StereoRig.k_FrameRate).
+static const double k_Turn = 1.0 / 60.0;
+// No picture is kept longer than this many turns for the sake of evenness.
+static const double k_MostTurns = 2;
+// How long everything has to have been early before less is kept. That doubles each time it turns out wrong, since each change is a jerk of its own.
+static const double k_FirstWatch = 2;
+static const double k_LongestWatch = 60;
+static const double k_Margin = 0.003;
+
 static os_unfair_lock s_PictureLock = OS_UNFAIR_LOCK_INIT;
-static CVPixelBufferRef s_Newest;
+static Waiting s_Waiting[k_MostWaiting];
+static int s_Count;
+// How far showing them is, by the PC's clock, which goes on with every turn. Not a number before the first.
+static double s_Head;
+static double s_LastTurn;
+// The least time a picture was ready before its turn, of late and for longer, and since when.
+static double s_LeastShort, s_LeastLong, s_ShortSince, s_LongSince;
+static double s_Watch, s_LastCut;
+static float s_KeptFor;
+
+static double Seconds(void) { return LiGetMicroseconds() / 1e6; }
+
+static void ForgetPictures(void)
+{
+    CVPixelBufferRef old[k_MostWaiting];
+    os_unfair_lock_lock(&s_PictureLock);
+    int count = s_Count;
+    for (int i = 0; i < count; i++)
+        old[i] = s_Waiting[i].picture;
+    s_Count = 0;
+    s_Head = NAN;
+    s_LastTurn = Seconds();
+    s_Watch = k_FirstWatch;
+    s_LastCut = -k_LongestWatch;
+    s_KeptFor = 0;
+    os_unfair_lock_unlock(&s_PictureLock);
+    for (int i = 0; i < count; i++)
+        CVPixelBufferRelease(old[i]);
+}
+
+// Only inside the lock.
+static CVPixelBufferRef TakeFirst(void)
+{
+    CVPixelBufferRef first = s_Waiting[0].picture;
+    s_Count--;
+    memmove(s_Waiting, s_Waiting + 1, sizeof(s_Waiting[0]) * (size_t)s_Count);
+    return first;
+}
+
+static void WatchAnew(double now)
+{
+    s_LeastShort = s_LeastLong = 1;
+    s_ShortSince = s_LongSince = now;
+}
+
+// How many of the screen's turns went by since the last call, mostly 1. The app begins each a little early or late, though the screen is even, so only one that's nearly a whole turn late was missed.
+static double TurnsSince(double now)
+{
+    double late = now - (s_LastTurn + k_Turn);
+    double turns = 1 + (late > 0.75 * k_Turn ? floor(late / k_Turn + 0.25) : 0);
+    s_LastTurn += turns * k_Turn;
+    s_LastTurn += 0.1 * (now - s_LastTurn);
+    return turns;
+}
+
+// Each turn: the picture that's due, if there's one. Networks bring them in lumps, and always showing the newest skipped 3 to 7 of them every second on good Wi-Fi, and repeated as many
+// (2027-01-01). So they're shown as far apart as the PC took them, whatever the game's own rate is, and just so much later that nearly all of them are here by then.
+static CVPixelBufferRef TakeDue(void)
+{
+    CVPixelBufferRef due = NULL, passed[k_MostWaiting];
+    int passes = 0;
+    os_unfair_lock_lock(&s_PictureLock);
+    double now = Seconds();
+    double turns = TurnsSince(now);
+    if (!isnan(s_Head))
+        s_Head += turns * k_Turn;
+    if (s_Count > 0)
+    {
+        if (isnan(s_Head))
+        {
+            s_Head = s_Waiting[0].taken;
+            WatchAnew(now);
+        }
+        // All at once after the network stood still.
+        double newest = s_Waiting[s_Count - 1].taken;
+        if (newest - s_Head > (k_MostTurns + 0.5) * k_Turn)
+            s_Head = newest - k_MostTurns * k_Turn;
+        double taken = 0, ready = 0;
+        while (s_Count > 0 && s_Waiting[0].taken <= s_Head + k_Turn / 2)
+        {
+            if (due != NULL)
+                passed[passes++] = due;
+            taken = s_Waiting[0].taken;
+            ready = s_Waiting[0].ready;
+            due = TakeFirst();
+        }
+        double off = taken - s_Head;
+        if (due != NULL && off < -k_Turn / 2)
+        {
+            // It came too late for its turn, so from now on they're shown that much later.
+            s_Head = taken;
+            if (now - s_LastCut < s_Watch)
+                s_Watch = MIN(k_LongestWatch, 2 * s_Watch);
+            s_LastCut = -k_LongestWatch;
+            WatchAnew(now);
+        }
+        else if (due != NULL)
+        {
+            // The two clocks aren't quite the same.
+            s_Head += 0.1 * off;
+            double kept = now - ready;
+            s_KeptFor += (float)(0.05 * (kept - s_KeptFor));
+            s_LeastShort = MIN(s_LeastShort, kept);
+            s_LeastLong = MIN(s_LeastLong, kept);
+            bool isLess = false;
+            if (now - s_ShortSince > k_FirstWatch)
+            {
+                isLess = s_LeastShort > 2 * k_Turn + k_Margin;
+                s_LeastShort = 1;
+                s_ShortSince = now;
+            }
+            if (now - s_LongSince > s_Watch)
+            {
+                isLess |= s_LeastLong > k_Turn + k_Margin;
+                s_LeastLong = 1;
+                s_LongSince = now;
+            }
+            if (isLess)
+            {
+                s_Head += k_Turn;
+                s_LastCut = now;
+                WatchAnew(now);
+            }
+        }
+    }
+    os_unfair_lock_unlock(&s_PictureLock);
+    for (int i = 0; i < passes; i++)
+        CVPixelBufferRelease(passed[i]);
+    atomic_fetch_add(&s_Overtaken, passes);
+    if (due != NULL)
+        atomic_fetch_add(&s_Shown, 1);
+    return due;
+}
+
+// Takes the picture over.
+static void Keep(CVPixelBufferRef picture, double taken)
+{
+    CVPixelBufferRef old = NULL;
+    os_unfair_lock_lock(&s_PictureLock);
+    if (s_Count == k_MostWaiting)
+        old = TakeFirst();
+    s_Waiting[s_Count++] = (Waiting){ picture, taken, Seconds() };
+    os_unfair_lock_unlock(&s_PictureLock);
+    if (old != NULL)
+    {
+        CVPixelBufferRelease(old);
+        atomic_fetch_add(&s_Overtaken, 1);
+    }
+}
 
 // These only on the library's video thread, or while there's none.
 static int s_Format;
@@ -49,18 +218,30 @@ static NSData* s_Sets;
 static atomic_bool s_Reopen;
 static atomic_int s_LastError;
 
-static void Show(CVPixelBufferRef picture)
+// What the last picture was, to tell who was late with the next. 0 is none.
+static int s_LastNumber;
+static double s_LastTaken, s_LastCame, s_Apart;
+
+static void Watch(PDECODE_UNIT unit)
 {
-    os_unfair_lock_lock(&s_PictureLock);
-    CVPixelBufferRef old = s_Newest;
-    s_Newest = picture;
-    os_unfair_lock_unlock(&s_PictureLock);
-    if (old != NULL)
+    double taken = unit->presentationTimeUs / 1e6, came = unit->enqueueTimeUs / 1e6;
+    if (unit->frameHostProcessingLatency > 0)
     {
-        if (picture != NULL)
-            atomic_fetch_add(&s_Overtaken, 1);
-        CVPixelBufferRelease(old);
+        atomic_fetch_add(&s_HostTenths, unit->frameHostProcessingLatency);
+        atomic_fetch_add(&s_HostCount, 1);
     }
+    if (s_LastNumber > 0 && unit->frameNumber > s_LastNumber + 1)
+        atomic_fetch_add(&s_Lost, unit->frameNumber - s_LastNumber - 1);
+    else if (s_LastNumber > 0)
+    {
+        if (taken - s_LastTaken > 1.5 * s_Apart)
+            atomic_fetch_add(&s_LateThere, 1);
+        if ((came - s_LastCame) - (taken - s_LastTaken) > 0.75 * s_Apart)
+            atomic_fetch_add(&s_LateHere, 1);
+    }
+    s_LastNumber = unit->frameNumber;
+    s_LastTaken = taken;
+    s_LastCame = came;
 }
 
 static void CloseReader(void)
@@ -171,18 +352,22 @@ static int OnVideoSetup(int format, int width, int height, int rate, void* conte
 {
     s_Format = format;
     atomic_store(&s_IsHevc, (format & VIDEO_FORMAT_MASK_H265) != 0);
+    s_LastNumber = 0;
+    s_Apart = 1.0 / MAX(1, rate);
+    ForgetPictures();
     return 0;
 }
 
 static void OnVideoCleanup(void)
 {
     CloseReader();
-    Show(NULL);
+    ForgetPictures();
 }
 
 static int OnPicture(PDECODE_UNIT unit)
 {
     atomic_fetch_add(&s_Arrived, 1);
+    Watch(unit);
     if (unit->frameType == FRAME_TYPE_IDR)
     {
         if (atomic_exchange(&s_Reopen, false))
@@ -229,13 +414,14 @@ static int OnPicture(PDECODE_UNIT unit)
     if (CMSampleBufferCreateReady(kCFAllocatorDefault, block, s_How, 1, 0, NULL, 1, &size, &sample) == noErr)
     {
         uint64_t from = LiGetMicroseconds();
+        double taken = unit->presentationTimeUs / 1e6;
         OSStatus status = VTDecompressionSessionDecodeFrameWithOutputHandler(s_Reader, sample, kVTDecodeFrame_EnableAsynchronousDecompression, NULL,
             ^(OSStatus result, VTDecodeInfoFlags flags, CVImageBufferRef image, CMTime time, CMTime duration) {
                 if (image != NULL)
                 {
                     atomic_fetch_add(&s_Read, 1);
                     atomic_fetch_add(&s_ReadMicroseconds, (long long)(LiGetMicroseconds() - from));
-                    Show(CVPixelBufferRetain(image));
+                    Keep(CVPixelBufferRetain(image), taken);
                 }
                 else if (result != noErr)
                 {
@@ -473,6 +659,12 @@ int SteamStreamStart(const SteamStream* what, void (^ended)(int problem, int det
     atomic_store(&s_Arrived, 0);
     atomic_store(&s_Read, 0);
     atomic_store(&s_Overtaken, 0);
+    atomic_store(&s_Shown, 0);
+    atomic_store(&s_LateThere, 0);
+    atomic_store(&s_LateHere, 0);
+    atomic_store(&s_Lost, 0);
+    atomic_store(&s_HostTenths, 0);
+    atomic_store(&s_HostCount, 0);
     atomic_store(&s_Broken, 0);
     atomic_store(&s_Gaps, 0);
     atomic_store(&s_ReadMicroseconds, 0);
@@ -481,12 +673,7 @@ int SteamStreamStart(const SteamStream* what, void (^ended)(int problem, int det
     atomic_store(&s_Playing, true);
     int error = LiStartConnection(&pc, &how, &listener, &video, &sound, NULL, 0, NULL, 0);
     if (error == 0)
-    {
-        // An Xbox controller, which every game knows.
-        LiSendControllerArrivalEvent(0, 1, LI_CTYPE_XBOX, A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG | RB_FLAG | PLAY_FLAG | BACK_FLAG |
-            LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG, LI_CCAP_ANALOG_TRIGGERS);
         return STEAM_STREAM_FINE;
-    }
     atomic_store(&s_Playing, false);
     SetEnded(nil);
     *detail = s_FailedStage * 100000 + abs(s_FailedError != 0 ? s_FailedError : error) % 100000;
@@ -506,11 +693,18 @@ void SteamStreamStop(void)
 
 __attribute__((visibility("default"))) void* CardboardSteam_Picture(void)
 {
-    os_unfair_lock_lock(&s_PictureLock);
-    CVPixelBufferRef picture = s_Newest;
-    s_Newest = NULL;
-    os_unfair_lock_unlock(&s_PictureLock);
-    return picture;
+    return TakeDue();
+}
+
+__attribute__((visibility("default"))) void CardboardSteam_Plug(int kind)
+{
+    if (!atomic_load(&s_Playing))
+        return;
+    if (kind == STEAM_PAD_NONE)
+        LiSendMultiControllerEvent(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    else
+        LiSendControllerArrivalEvent(0, 1, kind == STEAM_PAD_PLAYSTATION ? LI_CTYPE_PS : LI_CTYPE_XBOX, A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG |
+            LB_FLAG | RB_FLAG | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG, LI_CCAP_ANALOG_TRIGGERS);
 }
 
 static short Stick(float value) { return (short)(MAX(-1.0f, MIN(1.0f, value)) * 32767.0f); }
@@ -546,8 +740,9 @@ __attribute__((visibility("default"))) void CardboardSteam_Stats(float* into, in
     int read = atomic_load(&s_Read);
     float all[] = { (float)atomic_load(&s_Arrived), (float)read, (float)atomic_load(&s_Overtaken), (float)atomic_load(&s_Broken),
         read > 0 ? (float)atomic_load(&s_ReadMicroseconds) / read / 1000.0f : 0.0f, (float)delay, (float)swing, network.byteCountReceived / 1e6f,
-        (float)network.packetCountFecRecovered, (float)network.packetCountFecFailed, (float)atomic_load(&s_Gaps),
-        atomic_load(&s_IsHevc) ? 1.0f : 0.0f, (float)atomic_load(&s_LastError) };
+        (float)atomic_load(&s_Shown), (float)atomic_load(&s_Lost), (float)atomic_load(&s_Gaps),
+        atomic_load(&s_IsHevc) ? 1.0f : 0.0f, (float)atomic_load(&s_LastError), (float)atomic_load(&s_LateThere), (float)atomic_load(&s_LateHere),
+        (float)atomic_load(&s_HostTenths), (float)atomic_load(&s_HostCount), 1000.0f * s_KeptFor };
     for (int i = 0; i < count; i++)
         into[i] = i < (int)(sizeof(all) / sizeof(all[0])) ? all[i] : 0.0f;
 }

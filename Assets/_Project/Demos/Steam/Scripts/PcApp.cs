@@ -16,7 +16,7 @@ namespace CardboardXR.Demos.Steam
             Title = title;
         }
 
-        bool IsBigPicture => Title.IndexOf("big picture", StringComparison.OrdinalIgnoreCase) >= 0;
+        public bool IsBigPicture => Title.IndexOf("big picture", StringComparison.OrdinalIgnoreCase) >= 0;
         public bool IsDesktop => Title.Equals("desktop", StringComparison.OrdinalIgnoreCase);
 
         // One a line, its number and its name with a tab between: Steam's Big Picture first, then the desktop, then the rest in the PC's own order.

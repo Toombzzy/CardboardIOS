@@ -108,6 +108,8 @@ namespace CardboardXR.Stereo.Tests
                 Assert.IsTrue(catalog.TryGet(catalog.IndexOf(id), out var entry) && entry.Original, id);
             foreach (var entry in catalog.Demos)
                 Assert.IsTrue(entry.PlaysGames || AppLogo.For(entry.Id) != null, $"{entry.Id} has a logo");
+            CollectionAssert.DoesNotContain(shown, "steam", "it has a round button beside the games'");
+            Assert.IsNotNull(AppLogo.For("steam-round"));
             Assert.IsNotNull(AppLogo.For(AppLogo.k_Originals));
             Assert.AreEqual(-1, catalog.IndexOf("scan-room"), "scanning is in My Room");
             Assert.IsTrue(catalog.TryGet(catalog.IndexOf("paint"), out var pencil) && pencil.ClosesMenu, "the menu isn't in the way of drawing");

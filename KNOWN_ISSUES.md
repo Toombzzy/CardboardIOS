@@ -88,9 +88,14 @@ corners and thin beams are still lumpy. How long an iPhone takes is in `session.
 `RoomTops` finds level tops by their height and makes them a rectangle, an oval or what was seen without its holes, if at least about two thirds of that was scanned. A glass table, or one so shiny that the scanner gets
 next to nothing back, still isn't there: put a cloth on it while scanning. How much of the tops was scanned is on the `[Room] Built the room anew` line.
 
-### Bramble's walk
+### The pets
 
-It works on a phone. The walk it has now, where each paw stays where it's set down until it's lifted, was only tried in the editor, as was its stepping back from walls. Without a scanned room it only knows the surfaces AR finds, which are often only the floor and a table.
+Bramble works on a phone. The walk it has now, where each paw stays where it's set down until it's lifted, was only tried in the editor, as was its stepping back from walls. Without a scanned room it only knows the surfaces AR finds, which are often only the floor and a table.
+
+Thistle was only tried in the editor: ten minutes in a made-up room, through nothing, and five with the cat. Its feathers are solid sheets with one layer, so it should cost far less than fur, but what it costs on an iPhone isn't known.
+It checks its way through the air against the room's scan, so what isn't in the scan, such as a lamp or a mirror, it flies through.
+
+If one of them can't be made, its face says "Couldn't come: pick again", and the log says why once: `[Pets] Thistle couldn't come: …`.
 
 ## iPhone 15 Pro
 
@@ -152,7 +157,7 @@ It seems to fit the scan somewhere else every few seconds, and the windows went 
 
 Ten blended layers of fur, each lit and shadowed for every pixel, took 60 to 130 ms a picture when the cat was near (two logs of 2027-01-01): 26 pictures a second and black flashes. The light is
 worked out at the skin's points now, and there are eight layers at most. On a PC that's about half the time; what it is on the iPhone isn't known yet. `FurBudget` takes layers away within a
-tenth of a second when pictures come late. `[Bramble] Room for … layers of fur` in the log says how many it got, and `[Camera] … pictures came out dark` whether any flash is the camera's own.
+tenth of a second when pictures come late. `[Pets] Bramble: room for … layers of fur` in the log says how many it got, and `[Camera] … pictures came out dark` whether any flash is the camera's own.
 
 ### Tables and chairs in a scan
 
@@ -160,11 +165,26 @@ ARKit's shape of a room leaves out much of thin, dark or shiny tops and of seats
 at least four times and isn't in the scan. Tried with made-up depth images only. A scan of only a part of a room is no longer closed into a tiny one: if less than 70% of it fits in the model,
 it's made flat as it is, with its tables whole (`RoomModel.WithTops`). Rooms saved before have to be scanned again for the tables; the rest is built anew by itself.
 
-### Steam's picture hasn't met a real PC yet
+### Steam games stutter on a slow connection
 
-Finding a PC, pairing and the list work on the iPhone (2027-01-01). The stream (`Native/Steam/stream.m`) was written without a Mac, an iPhone or a PC with Sunshine to try it on: it compiles and
-links, and has never run. `[Steam]` in `session.log` says how far it got: `Playing`, `The first picture after`, and then every ten seconds how many pictures came, were read and were overtaken, the delay,
-and what was lost. `Blocked` has the library's stage in front of its error number (`LiGetStageName`): 400000 and up is the handshake, 800000 and up the ports for the picture and the controls.
+Streaming works on the iPhone (2027-01-01), at 60 frames a second in the app throughout. What stuttered was the picture, for three reasons the log of that day showed:
+
+- The newest picture was always shown at once, so of 60 that came 3 to 7 were skipped every second and as many repeated. They're now shown as far apart as the PC took them, a frame or two later
+  (`TakeDue` in `Native/Steam/stream.m`). In a simulation that leaves 0 to 4 jerks a minute of hundreds, for 15 to 25 ms more delay; on a really bad connection about 60 a minute are left. Not tried on the phone yet.
+- 30 Mb was more than the connection carried, which was 18 at most: 11 to 30 whole pictures a second were left in busy scenes. With more than a tenth lost for 15 seconds it now goes to the next easier quality by itself.
+- Each press of the quality button started the stream again at once, and the PC refused when it was pressed several times in a row. It waits for the last press now.
+
+`[Steam]` in `session.log` says every ten seconds how many pictures came, were shown and were lost, and whether the PC or the network was late with them. If it's the PC, the game itself doesn't make 60.
+moonlight-common-c never fills in its own counts of packets lost and made good for the picture, so lost pictures are counted by their numbers. `Blocked` has the library's stage in front of its error
+number (`LiGetStageName`): 400000 and up is the handshake, 800000 and up the ports for the picture and the controls.
+
+### A Steam game that doesn't take the controller
+
+The Quarry didn't take the Joy-Cons where another game did (2027-01-01). It was Steam's own setting for that game, on the PC: in Steam, right-click the game, Properties, Controller, and change Steam Input there. If that isn't it,
+*Xbox pad* in the window unplugs the PC's controller and plugs in a PlayStation one instead, and back.
+
+### How the PC's picture is read
+
 The chip gives pictures as BGRA, which needs no shader of its own; reading its two planes directly would save it a little work.
 
 iOS normally stops an app from opening plain `http` and certificates nobody vouches for. Sunshine uses both, at an address only the user knows, so that's switched off for the app

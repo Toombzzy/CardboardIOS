@@ -11,11 +11,14 @@ namespace CardboardXR.Demos
     {
         TMP_Text m_Target;
         string m_Tagline;
-        string m_Prompt;
+        System.Func<string> m_Prompt;
         TMP_Text m_Name;
         GameObject m_Ring;
 
-        public void Initialize(TMP_Text target, string tagline, string prompt, TMP_Text name = null, GameObject ring = null)
+        public void Initialize(TMP_Text target, string tagline, string prompt, TMP_Text name = null, GameObject ring = null) => Initialize(target, tagline, () => prompt, name, ring);
+
+        // prompt: what to go back to, which may be another by then.
+        public void Initialize(TMP_Text target, string tagline, System.Func<string> prompt, TMP_Text name = null, GameObject ring = null)
         {
             m_Target = target;
             m_Tagline = tagline;
@@ -34,7 +37,7 @@ namespace CardboardXR.Demos
         public void OnPointerExit(PointerEventData eventData)
         {
             if (m_Target.text == m_Tagline)
-                m_Target.text = m_Prompt;
+                m_Target.text = m_Prompt();
             Mark(false);
         }
 

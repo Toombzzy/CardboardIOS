@@ -152,6 +152,9 @@ namespace CardboardXR.Demos
         // An app's way to the player's other games: the app library shows them.
         public event System.Action GamesAsked;
         public void ShowGames() => GamesAsked?.Invoke();
+        // The same for an app's own page in the app library (HomePage), by the app's ID.
+        public event System.Action<string> PageAsked;
+        public void ShowPage(string app) => PageAsked?.Invoke(app);
 
         // An app, or the lobby (null) with none open, finished loading.
         public event System.Action<DemoCatalog.Entry> Loaded;

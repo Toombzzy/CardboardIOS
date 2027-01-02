@@ -82,6 +82,48 @@ namespace CardboardXR.Demos.Steam.Tests
                 Assert.AreEqual(words[i].Contains("press Pair", StringComparison.OrdinalIgnoreCase), SteamWords.CanPair(SteamState.Failed, problems[i]), $"{problems[i]}: {words[i]}");
         }
 
+        // The window only has Try again and Your PC.
+        [Test]
+        public void TheWindowNamesItsOwnButtons()
+        {
+            foreach (SteamState state in Enum.GetValues(typeof(SteamState)))
+            {
+                foreach (SteamProblem problem in Enum.GetValues(typeof(SteamProblem)))
+                {
+                    var words = SteamWords.InWindow(state, problem, "GAMING-PC");
+                    StringAssert.DoesNotContain("press Connect", words.Replace("Press", "press"));
+                    Assert.IsTrue(words.Contains("ress Try again") || words.Contains("Your PC, below"), $"{state}, {problem}: {words}");
+                }
+            }
+        }
+
+        // What the PC can start, as the app library shows it, until it's told to show the buttons instead.
+        [Test]
+        public void ItsPageHasTheAppsOfThePc()
+        {
+            var before = SteamPc.Apps;
+            try
+            {
+                SteamPc.Set(new System.Collections.Generic.List<PcApp>());
+                var page = new SteamHome();
+                Assert.IsEmpty(page.Games);
+                Assert.IsTrue(page.ShowsOwn, "nothing to pick, so how to connect");
+                SteamPc.Set(PcApp.Parse("1\tDesktop\n2\tA game\n3\tSteam Big Picture"));
+                Assert.IsFalse(page.ShowsOwn);
+                CollectionAssert.AreEqual(new[] { "3", "1", "2" }, page.Games.Select(game => game.File));
+                CollectionAssert.AreEqual(new[] { "steam", null, null }, page.Games.Select(game => game.Logo));
+                Assert.IsTrue(page.Games.All(game => game.App == "steam"));
+                page.WantsOwn = true;
+                Assert.IsTrue(page.ShowsOwn);
+                Assert.AreEqual("Desktop", SteamPc.App("1").Title);
+                Assert.AreEqual("99", SteamPc.App("99").Id, "taken off the list since");
+            }
+            finally
+            {
+                SteamPc.Set(before);
+            }
+        }
+
         [Test]
         public void PairingIsOfferedOnlyWhereItHelps()
         {
@@ -107,6 +149,8 @@ namespace CardboardXR.Demos.Steam.Tests
         {
             var words = SteamWords.Speed(delay, worst);
             StringAssert.Contains(says, words);
+            StringAssert.StartsWith(SteamWords.Usual(delay), words);
+            Assert.Less(SteamWords.Usual(delay).Length, 75, "one line in the app library");
             Assert.AreEqual(stutters, words.Contains("stutters"));
         }
 
@@ -122,7 +166,8 @@ namespace CardboardXR.Demos.Steam.Tests
             var problems = Enum.GetNames(typeof(SteamProblem)).Select(name => name == "None" ? "fine" : Plain(name)).ToList();
             CollectionAssert.AreEqual(states.Concat(problems).Concat(new[] { "textpin", "textname", "textapps", "numberdelay", "numberworst", "numbervideo", "numberwifi" })
                 .Concat(Enum.GetNames(typeof(SteamStream)).Select(name => "stream" + Plain(name)))
-                .Concat(Enum.GetNames(typeof(SteamStreamProblem)).Select(name => "stream" + (name == "None" ? "fine" : Plain(name)))), names);
+                .Concat(Enum.GetNames(typeof(SteamStreamProblem)).Select(name => "stream" + (name == "None" ? "fine" : Plain(name))))
+                .Concat(Enum.GetNames(typeof(SteamPad)).Select(name => "pad" + Plain(name))), names);
         }
 
         [Test]
@@ -153,6 +198,16 @@ namespace CardboardXR.Demos.Steam.Tests
                 at = StreamQuality.Next(at);
             Assert.AreEqual(0, at);
             Assert.AreEqual(720, StreamQuality.Lightest.Height);
+            // A connection that can't carry 30 Mb gets 15, then 10, and then no less.
+            Assert.AreEqual(30, StreamQuality.At(1).Megabits);
+            at = StreamQuality.Easier(1);
+            Assert.AreEqual(15, StreamQuality.At(at).Megabits);
+            at = StreamQuality.Easier(at);
+            Assert.AreEqual(10, StreamQuality.At(at).Megabits);
+            Assert.AreEqual(at, StreamQuality.Easier(at));
+            Assert.IsTrue(SteamDemo.IsChoked(65f, 235f));
+            Assert.IsFalse(SteamDemo.IsChoked(295f, 5f));
+            Assert.IsFalse(SteamDemo.IsChoked(0f, 0f));
             Assert.AreEqual(6.75f, StreamQuality.At(0).GigabytesAnHour, 0.001f);
         }
 
@@ -160,7 +215,7 @@ namespace CardboardXR.Demos.Steam.Tests
         public void EveryReasonForNoPictureHasWords()
         {
             foreach (SteamStreamProblem problem in Enum.GetValues(typeof(SteamStreamProblem)))
-                StringAssert.Contains("press Connect", SteamWords.For(problem).Replace("Press", "press"));
+                StringAssert.Contains(problem == SteamStreamProblem.Forgotten ? "Press Your PC, then Pair" : "press Try again", SteamWords.For(problem).Replace("Press Try", "press Try"));
             Assert.IsTrue(SteamWords.MayComeBack(SteamStreamProblem.Lost));
             Assert.IsTrue(SteamWords.MayComeBack(SteamStreamProblem.NoScreen));
             Assert.IsFalse(SteamWords.MayComeBack(SteamStreamProblem.EndedThere));

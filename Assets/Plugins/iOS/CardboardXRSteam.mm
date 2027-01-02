@@ -29,6 +29,7 @@ static struct
     int (*StreamDetail)(void);
     void* (*Picture)(void);
     void (*Sound)(float*, int, int, int);
+    void (*Plug)(int);
     void (*Pad)(int, int, int, float, float, float, float);
     void (*Point)(float, float);
     void (*Press)(int);
@@ -68,7 +69,7 @@ extern "C" int CardboardXR_SteamIsBuilt()
         Find(library, "CardboardSteam_Text", s_Pc.Text) && Find(library, "CardboardSteam_Play", s_Pc.Play) && Find(library, "CardboardSteam_Leave", s_Pc.Leave) &&
         Find(library, "CardboardSteam_Stream", s_Pc.Stream) && Find(library, "CardboardSteam_StreamProblem", s_Pc.StreamProblem) &&
         Find(library, "CardboardSteam_StreamDetail", s_Pc.StreamDetail) && Find(library, "CardboardSteam_Picture", s_Pc.Picture) && Find(library, "CardboardSteam_Sound", s_Pc.Sound) &&
-        Find(library, "CardboardSteam_Pad", s_Pc.Pad) && Find(library, "CardboardSteam_Point", s_Pc.Point) && Find(library, "CardboardSteam_Press", s_Pc.Press) &&
+        Find(library, "CardboardSteam_Plug", s_Pc.Plug) && Find(library, "CardboardSteam_Pad", s_Pc.Pad) && Find(library, "CardboardSteam_Point", s_Pc.Point) && Find(library, "CardboardSteam_Press", s_Pc.Press) &&
         Find(library, "CardboardSteam_Stats", s_Pc.Stats);
     return s_Loaded;
 }
@@ -138,7 +139,7 @@ static void Keep(CVMetalTextureRef texture)
     s_Kept[k_Kept - 1] = texture;
 }
 
-// The newest picture as an MTLTexture, which is the video chip's own memory, or NULL if there's no newer one. It stays good for the next few.
+// Once for every frame: the picture that's due as an MTLTexture, which is the video chip's own memory, or NULL to go on with the last one. It stays good for the next few.
 extern "C" void* CardboardXR_SteamPicture(int* width, int* height)
 {
     CVPixelBufferRef picture = s_Loaded ? (CVPixelBufferRef)s_Pc.Picture() : NULL;
@@ -173,6 +174,12 @@ extern "C" void CardboardXR_SteamSound(float* samples, int frames, int channels,
 {
     if (s_Loaded)
         s_Pc.Sound(samples, frames, channels, rate);
+}
+
+extern "C" void CardboardXR_SteamPlug(int kind)
+{
+    if (s_Loaded)
+        s_Pc.Plug(kind);
 }
 
 extern "C" void CardboardXR_SteamPad(int buttons, int leftTrigger, int rightTrigger, float leftX, float leftY, float rightX, float rightY)

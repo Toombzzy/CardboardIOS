@@ -280,6 +280,21 @@ namespace CardboardXR.UI
             return Finish(root, M3Button.Variant.Swatch, button, container, outline, null, check, onClick, color);
         }
 
+        // A round picture to pick, such as a face: ringed in the primary color while it's selected. The picture is returned too, to dim while it isn't.
+        public static (M3Button button, RawImage picture) Portrait(string name, RectTransform parent, Texture picture, Vector2 position, float diameter, UnityAction onClick)
+        {
+            const float ring = 4f, gap = 4f;
+            var (root, button, container, outline) = ButtonBase(name, parent, position, new Vector2(diameter, diameter), M3Theme.k_ShapeFull, true, ring);
+            var image = Group("Picture", root, Vector2.zero, Vector2.one * (diameter - 2f * (ring + gap))).gameObject.AddComponent<RawImage>();
+            image.texture = picture;
+            image.raycastTarget = false;
+            // What's between the ring and the picture is the panel's own color.
+            var m3 = Finish(root, M3Button.Variant.Swatch, button, container, outline, null, null, onClick, M3Theme.SurfaceContainer);
+            // Lit from above the picture while it's looked at.
+            image.transform.SetSiblingIndex(container.transform.GetSiblingIndex() + 1);
+            return (m3, image);
+        }
+
         // A slider as wide as given, its target k_ButtonHeight tall around a track.
         public static M3Slider Slider(string name, RectTransform parent, Vector2 position, float width)
         {

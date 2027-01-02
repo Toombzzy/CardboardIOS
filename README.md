@@ -209,8 +209,10 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   anything moved since, and for people and pets.
   The first time a scan is opened, the phone builds a clean model of it: flat walls, floor and roof that share their corners, with holes filled, and the furniture closed and rounded off. Large holes it can't be sure
   about are marked in orange once you walk in, with *Fill* and *Leave open* on a card beside each. Virtual things stand on that model too, while lining up still goes by the scan itself.
-- **Bramble** (6DoF) is a gray and white cat that lives in your room: it walks around, jumps onto the sofa or a table and down again, washes, naps, and comes to sit in front of you every minute or two. It goes on
-  wherever you look. *Call* makes it come, and *Put here* puts it on the floor in front of you. Hold your hand to it and it closes its eyes. It knows its way around best in a room you've scanned.
+- **Pets** (6DoF) live in your room. Pick a face in its window to bring one in, and pick it again to send it home; its ring is lit while it's with you. *Call them over* makes those that are there come.
+  They go on wherever you look, and know their way around best in a room you've scanned. Hold your hand to one and it closes its eyes.
+  - **Bramble** is a gray and white cat: it walks around, jumps onto the sofa or a table and down again, washes, naps, and comes to sit in front of you every minute or two.
+  - **Thistle** is an African grey parrot, as large as a real one: it flies from perch to perch, around you or to you, likes to sit high up, sees to its feathers, stretches a wing, naps on one leg, and flies off when the cat comes too near.
 - **Volume by hand** (iPhone, in 6DoF): hold a thumbs up for a moment, then turn it. Upright is full volume, and a quarter
   turn to the left is silent. Keep still at the volume you want and it settles, and stays while you take your hand away; turn your thumb clearly and it
   follows again. It stops when you open your hand or take it away. A wheel beside your hand shows the phone's volume. *Thumbs up volume* on the Controls page turns it off.
@@ -293,11 +295,11 @@ phone's home screen. The app logs the options it received at startup (`[Stereo] 
   folder beside *ROMs*. Full screen, games and Mario 64 reach around you as far as *Game screen* on the *Comfort* page says. The emulators are RetroArch's, and Azahar for the 3DS, and are only in an
   app that `python3 Native/Consoles/build.py --app <the .app>` has put them in, as `codemagic.yaml` does. `Native/Consoles/test/play.cpp` runs
   the loader on a computer.
-- **Steam** (iPhone only) is your own gaming PC, over Tailscale or your home network. It finds the PC, pairs with it, and opens Steam Big Picture,
-  the desktop or whatever else Sunshine offers, with picture and sound, in the window, filling the view or in the cinema. Joy-Cons are an Xbox controller there, by what's printed on their buttons; *Steam menu*
-  is its logo button, and Home stays the app's. A pinch on the picture is a mouse click, and on the desktop the mouse goes where you look. *Leave* ends the picture, and what runs on the PC goes on. *Numbers* shows the frame rate, the delay and what got
-  lost, and a phone that iOS calls critically hot gets 720p by itself. Under the list it says how quickly the PC answers, and so how games will feel. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine). Press *Address* and type the number Tailscale shows for the PC, or copy it on the phone and press
-  *Paste*, then *Pair*, and type the PIN from the window on Sunshine's own page, under *PIN*. If something's in the way, the window says what: the PC asleep, Tailscale off, Sunshine not running or the phone
+- **Steam** (iPhone only) is your own gaming PC, over Tailscale or your home network. The round button with its logo, beside *Games* in the app library, shows what the PC can start, as tiles like your own games: Steam Big Picture,
+  the desktop or whatever else Sunshine offers. Each opens with picture and sound, in a window, filling the view or in the cinema. Joy-Cons are an Xbox controller there, by what's printed on their buttons; *Steam menu*
+  is its logo button, and Home stays the app's. *Xbox pad* unplugs the PC's controller and plugs in a PlayStation one, and back, for a game that doesn't take the first. A pinch on the picture is a mouse click, and on the desktop the mouse goes where you look. *Your PC* goes back to the list, and picking something else there takes its place. Closing the window ends the picture, and what runs on the PC goes on. *Numbers* shows the frame rate, the delay, whether the PC or
+  the network was late, and what got lost. A phone that iOS calls critically hot gets 720p by itself, and a connection that loses a tenth of the pictures the next easier quality. Under the list it says how quickly the PC answers, and so how games will feel. The PC needs [Sunshine](https://github.com/LizardByte/Sunshine). Until it's paired, the same page has the buttons for that, and later they're under *Your PC* there. Press *Address* and type the number Tailscale shows for the PC, or copy it on the phone and press
+  *Paste*, then *Pair*, and type the PIN it shows on Sunshine's own page, under *PIN*. If something's in the way, it says what: the PC asleep, Tailscale off, Sunshine not running or the phone
   not paired. The keys are in the iOS Keychain, on this phone only, and *Forget*, pressed twice, deletes them. It's only in an app that `python3 Native/Steam/build.py --app <the .app>` has added it to, as
   `codemagic.yaml` does.
 - **Bluetooth controllers** (Nintendo Joy-Cons and the Switch Pro Controller need iOS 16) work every

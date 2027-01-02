@@ -101,6 +101,14 @@ enum
     STEAM_STREAM_PROTECTED,
 };
 
+// The controller the PC believes it has.
+enum
+{
+    STEAM_PAD_NONE,
+    STEAM_PAD_XBOX,
+    STEAM_PAD_PLAYSTATION,
+};
+
 // host: a name or an address, IPv6 without brackets. port: Sunshine's for plain requests, 47989 unless it was changed.
 void CardboardSteam_Look(const char* host, int port);
 // Needs a Look first.
@@ -125,17 +133,20 @@ void CardboardSteam_Leave(void);
 int CardboardSteam_Stream(void);
 int CardboardSteam_StreamProblem(void);
 int CardboardSteam_StreamDetail(void);
-// The newest picture since the last call, a CVPixelBufferRef to be released, or NULL if there's no newer one.
+// Once for every frame that's shown: the picture that's due, a CVPixelBufferRef to be released, or NULL to go on with the last one.
 void* CardboardSteam_Picture(void);
 // Fills in the sound, on any thread.
 void CardboardSteam_Sound(float* samples, int frames, int channels, int rate);
+// Takes the PC's controller away, or gives it one, as if it's plugged in. Nothing may be sent for it in between. It has none until this is called.
+void CardboardSteam_Plug(int kind);
 // buttons: Limelight.h's flags. The triggers from 0 to 255, the sticks from -1 to 1, up and right above 0.
 void CardboardSteam_Pad(int buttons, int leftTrigger, int rightTrigger, float leftX, float leftY, float rightX, float rightY);
 // The mouse, from 0 to 1 across and down the picture, and its left button.
 void CardboardSteam_Point(float x, float y);
 void CardboardSteam_Press(int down);
-// Pictures that arrived, were read, were overtaken and couldn't be read; milliseconds to read one; milliseconds there and back, and how much that swings; megabytes, from 0 again after 4295; packets made good and
-// lost; gaps in the sound; 1 for HEVC; what the video chip last complained of. The counts are since it began.
+// Pictures that arrived, were read, were overtaken and couldn't be read; milliseconds to read one; milliseconds there and back, and how much that swings; megabytes, from 0 again after 4295; pictures shown;
+// pictures that never came whole; gaps in the sound; 1 for HEVC; what the video chip last complained of; pictures the PC was late to make, and the network was late to bring; tenths of a millisecond
+// the PC took, for how many pictures; milliseconds each waits here to be shown evenly. The counts are since it began.
 void CardboardSteam_Stats(float* into, int count);
 
 #ifdef __cplusplus

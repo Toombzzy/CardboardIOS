@@ -32,7 +32,7 @@ namespace ProjectGuide
             [k_Root + "Stereo"] = "materials the build makes",
             [k_Root + "Tests"] = "automatic checks",
             [k_Root + "UI"] = "fonts and licenses",
-            [k_Root + "Demos/Bramble"] = "a pink creature that lives in your room",
+            [k_Root + "Demos/Pets"] = "the cat and the parrot that live in your room",
             [k_Root + "Demos/Crunchyroll"] = "anime, from its own site; Netflix, Disney+ and Spotify are built on it",
             [k_Root + "Demos/Netflix"] = "films and series, from its own site",
             [k_Root + "Demos/Disney"] = "Disney+, from its own site",

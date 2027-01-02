@@ -167,6 +167,8 @@ namespace ProjectBootstrap
         // The settings panel alone, then with each page of the app library above it.
         static void RenderSettings(Camera camera, Scene scene, string folder, RectTransform panel, AppLibrary library)
         {
+            // As the app does as it starts.
+            CardboardXR.Demos.Steam.SteamHome.Shelve();
             var above = (RectTransform)panel.Find("App Library");
             CardboardXR.Hands.SettingsSummoner.Place(panel, above, Vector3.zero, 0f);
             Render(camera, Path.Combine(folder, "settings-bar.png"), -12f, 0f, scene);
@@ -212,6 +214,7 @@ namespace ProjectBootstrap
                 Render(camera, Path.Combine(folder, $"app-library-games-{page + 1}.png"), -6f, 0f, scene);
             }
             library.ShowGames(false);
+            RenderSteamPage(camera, folder, library, scene);
 
             // Off at once: fading out only works in play mode.
             above.gameObject.SetActive(false);
@@ -728,16 +731,17 @@ namespace ProjectBootstrap
                 Render(camera, Path.Combine(folder, "gaps.png"), 0f, 0f, scene);
                 Object.DestroyImmediate(cards.gameObject);
             }
-            var bramble = Demo("CardboardXR.Demos.Bramble.BrambleDemo, CardboardXR.Demos.Bramble");
-            if (bramble != null)
+            var pets = Demo("CardboardXR.Demos.Pets.PetsDemo, CardboardXR.Demos.Pets");
+            if (pets != null)
             {
-                Call(bramble, "BuildPanel");
+                Call(pets, "BuildPanel");
                 made?.Invoke();
-                ((TMP_Text)Get(bramble, "m_Status")).text = "Bramble has seen something to jump onto.";
-                var panel = Show(bramble, "m_Panel", 1.5f, 0f);
+                // One of them in the room, and the other not.
+                Call(pets, "Preview", 0, "About to jump up");
+                var panel = Show(pets, "m_Panel", 1.5f, 0f);
                 foreach (var button in panel.GetComponentsInChildren<M3Button>())
                     button.Interactable = true;
-                Render(camera, Path.Combine(folder, "bramble.png"), 0f, 0f, scene);
+                Render(camera, Path.Combine(folder, "pets.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
             var steam = Demo("CardboardXR.Demos.Steam.SteamDemo, CardboardXR.Demos.Steam");
@@ -745,34 +749,58 @@ namespace ProjectBootstrap
             {
                 Call(steam, "BuildPanel");
                 made?.Invoke();
-                Set(steam, "m_IsReady", true);
-                CardboardXR.Demos.Steam.PcAddress.TryParse("100.101.102.103", out var address);
                 var panel = Show(steam, "m_Panel", 1.5f, 0f);
-                void As(string file, CardboardXR.Demos.Steam.SteamState state, CardboardXR.Demos.Steam.SteamProblem problem, string pin, string apps)
-                {
-                    Call(steam, "Show", state, problem, pin, "GAMING-PC", CardboardXR.Demos.Steam.PcApp.Parse(apps));
-                    Render(camera, Path.Combine(folder, file), 0f, 0f, scene);
-                }
-                As("steam-first.png", CardboardXR.Demos.Steam.SteamState.Off, CardboardXR.Demos.Steam.SteamProblem.None, "", "");
-                Set(steam, "m_Address", address);
-                As("steam-pin.png", CardboardXR.Demos.Steam.SteamState.Pairing, CardboardXR.Demos.Steam.SteamProblem.None, "1234", "");
-                ((TMP_Text)Get(steam, "m_Speed")).text = CardboardXR.Demos.Steam.SteamWords.Speed(62, 140);
-                As("steam-apps.png", CardboardXR.Demos.Steam.SteamState.Ready, CardboardXR.Demos.Steam.SteamProblem.None, "", "1\tDesktop\n2\tLow Res Desktop\n3\tSteam Big Picture");
-                ((TMP_Text)Get(steam, "m_Speed")).text = "";
-                As("steam-asleep.png", CardboardXR.Demos.Steam.SteamState.Failed, CardboardXR.Demos.Steam.SteamProblem.NoAnswer, "", "");
-                Call(steam, "Type");
-                Render(camera, Path.Combine(folder, "steam-address.png"), 0f, 0f, scene);
-                Call(steam, "ShowStream", true);
                 Call(steam, "Say", "Opening Steam Big Picture on your PC…");
                 Render(camera, Path.Combine(folder, "steam-stream.png"), 0f, 0f, scene);
+                ((Component)Get(steam, "m_Again")).gameObject.SetActive(true);
+                Call(steam, "Say", CardboardXR.Demos.Steam.SteamWords.InWindow(CardboardXR.Demos.Steam.SteamState.Failed, CardboardXR.Demos.Steam.SteamProblem.NoAnswer, "GAMING-PC"));
+                Render(camera, Path.Combine(folder, "steam-asleep.png"), 0f, 0f, scene);
+                ((Component)Get(steam, "m_Again")).gameObject.SetActive(false);
                 // Over a bright game.
                 ((GameObject)Get(steam, "m_NumbersBack")).SetActive(true);
-                ((TMP_Text)Get(steam, "m_Numbers")).text = "60 fps   38 ms delay   6 ms to read   0 lost   15.2 Mb/s";
+                ((TMP_Text)Get(steam, "m_Numbers")).text = "60 fps   38 ms delay   15.2 Mb/s   late: PC 12, network 10   lost 0";
                 ((TMP_Text)Get(steam, "m_Words")).text = "";
                 ((UnityEngine.UI.RawImage)Get(steam, "m_Picture")).color = new Color(0.8f, 0.85f, 0.9f);
                 Render(camera, Path.Combine(folder, "steam-numbers.png"), 0f, 0f, scene);
                 panel.gameObject.SetActive(false);
             }
+        }
+
+        // Steam's page in the app library: how to connect, the PIN, and what the PC can start.
+        static void RenderSteamPage(Camera camera, string folder, AppLibrary library, Scene? scene)
+        {
+            var page = Get(library, "m_Page");
+            var before = (CardboardXR.Demos.Steam.SteamPc.Apps, PlayerPrefs.GetString("Steam.Address", ""));
+            void As(string file, CardboardXR.Demos.Steam.SteamState state, CardboardXR.Demos.Steam.SteamProblem problem, string pin, int delay)
+            {
+                library.ShowAppsPage();
+                Call(page, "Show", state, problem, pin, "GAMING-PC", delay, 140, true);
+                Call(library, "ShowPageOfApp");
+                Render(camera, Path.Combine(folder, file), -6f, 0f, scene);
+            }
+            CardboardXR.Demos.Steam.SteamPc.Address = default;
+            As("steam-first.png", CardboardXR.Demos.Steam.SteamState.Off, CardboardXR.Demos.Steam.SteamProblem.None, "", 0);
+            CardboardXR.Demos.Steam.PcAddress.TryParse("100.101.102.103", out var address);
+            CardboardXR.Demos.Steam.SteamPc.Address = address;
+            As("steam-pin.png", CardboardXR.Demos.Steam.SteamState.Pairing, CardboardXR.Demos.Steam.SteamProblem.None, "1234", 0);
+            As("steam-off.png", CardboardXR.Demos.Steam.SteamState.Failed, CardboardXR.Demos.Steam.SteamProblem.NotAllowed, "", 0);
+            CardboardXR.Demos.Steam.SteamPc.Set(CardboardXR.Demos.Steam.PcApp.Parse("1\tDesktop\n2\tLow Res Desktop\n3\tSteam Big Picture"));
+            As("steam-apps.png", CardboardXR.Demos.Steam.SteamState.Ready, CardboardXR.Demos.Steam.SteamProblem.None, "", 62);
+            ((HomePage)page).WantsOwn = true;
+            As("steam-pc.png", CardboardXR.Demos.Steam.SteamState.Ready, CardboardXR.Demos.Steam.SteamProblem.None, "", 62);
+            ((HomePage)page).WantsOwn = false;
+            Call(page, "Type");
+            // It only takes the whole window where the library is open.
+            Set(library, "m_PageShows", true);
+            Call(library, "ShowPageOfApp");
+            Render(camera, Path.Combine(folder, "steam-address.png"), -6f, 0f, scene);
+            Set(page, "m_IsTyping", false);
+            Call(library, "ShowPageOfApp");
+            Set(library, "m_PageShows", false);
+            CardboardXR.Demos.Steam.PcAddress.TryParse(before.Item2, out var kept);
+            CardboardXR.Demos.Steam.SteamPc.Address = kept;
+            CardboardXR.Demos.Steam.SteamPc.Set(before.Apps);
+            library.ShowGames(false);
         }
 
         // Detected surfaces as a scan shows them: a floor and a table-height patch, mid-wave and after.
@@ -876,15 +904,15 @@ namespace ProjectBootstrap
         const System.Reflection.BindingFlags k_Private = System.Reflection.BindingFlags.Instance |
                                                           System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
 
-        internal static void Call(Component target, string method, params object[] arguments) =>
+        internal static void Call(object target, string method, params object[] arguments) =>
             target.GetType().GetMethod(method, k_Private).Invoke(target, arguments);
 
-        internal static object Get(Component target, string field) => Field(target, field).GetValue(target);
+        internal static object Get(object target, string field) => Field(target, field).GetValue(target);
 
-        internal static void Set(Component target, string field, object value) => Field(target, field).SetValue(target, value);
+        internal static void Set(object target, string field, object value) => Field(target, field).SetValue(target, value);
 
         // Private ones of what it's built on too.
-        static System.Reflection.FieldInfo Field(Component target, string name)
+        static System.Reflection.FieldInfo Field(object target, string name)
         {
             for (var type = target.GetType(); type != null; type = type.BaseType)
             {

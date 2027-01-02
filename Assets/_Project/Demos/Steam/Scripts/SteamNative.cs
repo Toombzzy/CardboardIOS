@@ -59,6 +59,14 @@ namespace CardboardXR.Demos.Steam
         Protected,
     }
 
+    // The controller the PC believes it has, as there.
+    public enum SteamPad
+    {
+        None,
+        Xbox,
+        PlayStation,
+    }
+
     // The gaming PC (CardboardXRSteam.mm). Only on an iPhone, and only in an app built with it (Native/Steam/build.py). Everything returns at once.
     public static class SteamNative
     {
@@ -90,10 +98,11 @@ namespace CardboardXR.Demos.Steam
         public static SteamStream Stream => (SteamStream)CardboardXR_SteamStream();
         public static SteamStreamProblem StreamProblem => (SteamStreamProblem)CardboardXR_SteamStreamProblem();
         public static int StreamDetail => CardboardXR_SteamStreamDetail();
-        // The newest picture, a texture of the phone's graphics chip, or zero if it's been had already.
+        // Once for every frame: the picture that's due, a texture of the phone's graphics chip, or zero to go on with the last one.
         public static IntPtr Picture(out int width, out int height) => CardboardXR_SteamPicture(out width, out height);
         public static void DropPictures() => CardboardXR_SteamDropPictures();
         public static void Sound(float[] samples, int frames, int channels, int rate) => CardboardXR_SteamSound(samples, frames, channels, rate);
+        public static void Plug(SteamPad kind) => CardboardXR_SteamPlug((int)kind);
         public static void Pad(XboxPad pad) => CardboardXR_SteamPad(pad.Buttons, pad.LeftTrigger, pad.RightTrigger, pad.Left.x, pad.Left.y, pad.Right.x, pad.Right.y);
         public static void Point(float x, float y) => CardboardXR_SteamPoint(x, y);
         public static void Press(bool down) => CardboardXR_SteamPress(down ? 1 : 0);
@@ -118,6 +127,7 @@ namespace CardboardXR.Demos.Steam
         [DllImport("__Internal")] static extern IntPtr CardboardXR_SteamPicture(out int width, out int height);
         [DllImport("__Internal")] static extern void CardboardXR_SteamDropPictures();
         [DllImport("__Internal")] static extern void CardboardXR_SteamSound([In, Out] float[] samples, int frames, int channels, int rate);
+        [DllImport("__Internal")] static extern void CardboardXR_SteamPlug(int kind);
         [DllImport("__Internal")] static extern void CardboardXR_SteamPad(int buttons, int leftTrigger, int rightTrigger, float leftX, float leftY, float rightX, float rightY);
         [DllImport("__Internal")] static extern void CardboardXR_SteamPoint(float x, float y);
         [DllImport("__Internal")] static extern void CardboardXR_SteamPress(int down);
@@ -153,6 +163,7 @@ namespace CardboardXR.Demos.Steam
         }
         public static void DropPictures() { }
         public static void Sound(float[] samples, int frames, int channels, int rate) { }
+        public static void Plug(SteamPad kind) { }
         public static void Pad(XboxPad pad) { }
         public static void Point(float x, float y) { }
         public static void Press(bool down) { }

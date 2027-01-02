@@ -11,53 +11,23 @@ using UnityEngine.UI;
 
 namespace CardboardXR.Demos.Steam
 {
-    // The user's own gaming PC, which runs Sunshine, in a window: it finds the PC, pairs with it, and shows and plays what's opened on it.
-    //   Joy-Cons are an Xbox controller to the PC while the window is in use. A pinch on the picture is the mouse's left button there, and on the desktop the mouse goes where the head points.
-    //   Talking to the PC is a framework's work (Native/Steam), which also keeps the keys, in the iOS Keychain. The address is kept here.
+    // What's opened on the user's own gaming PC, in a window: its picture and sound, and playing it. The PC itself, pairing with it and the list of what it can start are in the app library
+    // (SteamHome), which opens this window with the one that was picked.
+    //   Joy-Cons are an Xbox or a PlayStation controller to the PC while the window is in use. A pinch on the picture is the mouse's left button there, and on the desktop the mouse goes where the head points.
+    //   Talking to the PC is a framework's work (Native/Steam), which also keeps the keys, in the iOS Keychain.
     // iOS only. Logs [Steam], without the address, the PIN or any name.
     public class SteamDemo : Demo, IControllerGame, IPinchHandler
     {
-        const string k_AddressKey = "Steam.Address";
         const float k_ToolbarHeight = 84f;
-        const float k_LookSeconds = 0.1f;
-        const float k_ConfirmSeconds = 4f;
-        const int k_Columns = 2;
-        const int k_Rows = 3;
-        const float k_CellWidth = 320f;
-        const float k_CellHeight = 56f;
-        const float k_CellGap = 12f;
         static readonly Vector2 k_Words = new(600f, 200f);
 
         RectTransform m_Panel;
-        RectTransform m_Main;
-        RectTransform m_Typing;
-        SearchKeyboard m_Keyboard;
-        TMP_Text m_Where;
-        TMP_Text m_Line;
-        TMP_Text m_Pin;
-        TMP_Text m_More;
-        TMP_Text m_Speed;
-        readonly List<M3Button> m_Cells = new();
-        List<PcApp> m_Apps = new();
-        M3Button m_Connect;
-        M3Button m_Pair;
-        M3Button m_Forget;
 
-        PcAddress m_Address;
-        bool m_IsReady;
-        float m_NextLook;
-        float m_ForgetUntil;
-        // What's shown, so that it's only laid out again when it changes.
-        (SteamState state, SteamProblem problem, bool hasPin, int delay)? m_Shown;
-        // Something about the address, until the next thing that's done.
-        string m_Told;
-
-        // The PIN stays readable while the user looks at the PC.
-        public override bool CanSleep => m_App == null && SteamNative.State != SteamState.Pairing;
+        public override bool CanSleep => !IsStreaming;
         // The PC goes on whether anybody looks or not, so the picture does too.
-        public override float BackgroundSeconds => m_App != null ? 0f : 1f;
+        public override float BackgroundSeconds => IsStreaming ? 0f : 1f;
         public override float FullAcross => VisionSettings.GameSize.Value;
-        public override float DwellSeconds => m_App != null ? WindowFocus.k_GameDwellSeconds : base.DwellSeconds;
+        public override float DwellSeconds => IsStreaming ? WindowFocus.k_GameDwellSeconds : base.DwellSeconds;
         public override Loudness Loudness => Loudness.Slider;
 
         protected override void OnVolume(float gain)
@@ -73,225 +43,83 @@ namespace CardboardXR.Demos.Steam
             BuildPanel();
             m_Sound = new GameObject("Steam Sound", typeof(AudioSource)).AddComponent<SteamSound>();
             m_Sound.transform.SetParent(transform, false);
-            m_Quality = PlayerPrefs.GetInt(k_QualityKey, 0);
-            m_IsReady = SteamNative.k_Available && SteamNative.IsBuilt;
-            PcAddress.TryParse(PlayerPrefs.GetString(k_AddressKey, ""), out m_Address);
-            Debug.Log($"[Steam] {(m_IsReady ? "Ready" : "Not in this copy of the app")}, its address: {m_Address.Kind}");
-            Connect();
+            m_Carried = m_Quality = PlayerPrefs.GetInt(k_QualityKey, 0);
+            Say(SteamWords.k_Pick);
         }
 
         public override void OnDemoExit(CoreServices core)
         {
             m_Closing = true;
             m_Sound.On = false;
-            SteamNative.Cancel();
+            if (IsStreaming)
+                SteamNative.Leave();
+            SteamPc.IsPlaying = false;
             DropPicture();
         }
 
-        // Back from Settings, Tailscale, or what iOS asked about the home network.
-        void OnApplicationFocus(bool focus)
+        // Picked in the app library: the one that's on its way already goes on, and anything else takes its place.
+        public override void OnGame(string file)
         {
-            if (focus && m_App == null && m_Panel != null && SteamWords.MayBeMended(SteamNative.State, SteamNative.Problem))
-                Connect();
-        }
-
-        void Connect()
-        {
-            m_Told = null;
-            if (m_IsReady && m_Address.IsSet)
-                SteamNative.Look(m_Address.Host, m_Address.Port);
-            Refresh(true);
-        }
-
-        // Pairs, or stops that.
-        void PairOrStop()
-        {
-            m_Told = null;
-            if (SteamNative.State == SteamState.Pairing)
-            {
-                Connect();
+            if (IsStreaming && m_App.Value.Id == file)
                 return;
-            }
-            SteamNative.Pair();
-            Refresh(true);
+            m_App = SteamPc.App(file);
+            m_Carried = m_Quality;
+            m_IsTooHot = m_WasTooHot = false;
+            m_QualityButton.Text = Quality.Name;
+            Debug.Log($"[Steam] Opening {(m_App.Value.IsDesktop ? "the desktop" : "an app")}");
+            Open();
         }
 
-        void Type()
+        // From the start, once the PC is ready for it.
+        void Open()
         {
-            var open = !m_Typing.gameObject.activeSelf;
-            m_Typing.gameObject.SetActive(open);
-            m_Main.gameObject.SetActive(!open);
-            if (open)
-                m_Keyboard.Text = m_Address.ToString();
-        }
-
-        void Typed(string text)
-        {
-            if (!PcAddress.TryParse(text, out var address))
-            {
-                m_Keyboard.ShowMessage(SteamWords.k_BadAddress);
+            if (m_Closing)
                 return;
-            }
-            Type();
-            Use(address);
+            m_Sound.On = false;
+            m_Tried = 0;
+            m_WasOn = m_IsOn = m_HasEnded = false;
+            m_TryAt = m_ChangeAt = 0f;
+            m_Again.gameObject.SetActive(false);
+            // The library asks the PC what it has each time it shows, which may still be going on.
+            if (SteamNative.State is not (SteamState.Ready or SteamState.Looking))
+                SteamPc.Look();
+            m_Waits = true;
+            SteamPc.IsPlaying = false;
+            Say("Looking for your PC…");
+            WaitForPc();
         }
 
-        // iOS asks the user whether to allow it.
-        void Paste()
+        void WaitForPc()
         {
-            if (m_Typing.gameObject.activeSelf)
-                Type();
-            if (PcAddress.TryParse(GUIUtility.systemCopyBuffer, out var address))
-            {
-                Use(address);
+            SteamPc.Update();
+            var state = SteamNative.State;
+            if (state == SteamState.Looking)
                 return;
-            }
-            m_Told = SteamWords.k_BadPaste;
-            Refresh(true);
-        }
-
-        void Use(PcAddress address)
-        {
-            m_Address = address;
-            PlayerPrefs.SetString(k_AddressKey, address.ToString());
-            PlayerPrefs.Save();
-            Debug.Log($"[Steam] A new address: {address.Kind}");
-            Connect();
-        }
-
-        // Pressed twice, as it means typing a PIN in again.
-        void Forget()
-        {
-            if (Time.unscaledTime >= m_ForgetUntil)
-            {
-                m_ForgetUntil = Time.unscaledTime + k_ConfirmSeconds;
-                return;
-            }
-            m_ForgetUntil = 0f;
-            m_Told = null;
-            SteamNative.Forget();
-            m_Address = default;
-            PlayerPrefs.DeleteKey(k_AddressKey);
-            PlayerPrefs.Save();
-            Debug.Log("[Steam] Forgot the PC and the keys");
-            Refresh(true);
+            m_Waits = false;
+            if (state == SteamState.Ready)
+                Begin();
+            else
+                End(SteamWords.InWindow(state, SteamNative.Problem, SteamNative.PcName));
         }
 
         void Update()
         {
-            if (m_App != null)
-            {
+            // Its window fades for a moment as it closes. What began then would go on with nobody there.
+            if (m_Panel == null || m_Core == null || m_Closing)
+                return;
+            Follow();
+            if (!IsStreaming)
+                return;
+            if (m_Waits)
+                WaitForPc();
+            else
                 Stream();
-                return;
-            }
-            if (m_Panel == null || Time.unscaledTime < m_NextLook)
-                return;
-            m_NextLook = Time.unscaledTime + k_LookSeconds;
-            Refresh(false);
-            m_Forget.Text = Time.unscaledTime < m_ForgetUntil ? "Sure?" : "Forget";
-        }
-
-        void Refresh(bool anyway)
-        {
-            var state = SteamNative.State;
-            var problem = SteamNative.Problem;
-            var pin = state == SteamState.Pairing ? SteamNative.Pin : "";
-            var now = (state, problem, pin.Length > 0, SteamNative.Delay);
-            if (!anyway && m_Shown.Equals(now))
-                return;
-            if (m_Shown?.state != state || m_Shown?.problem != problem)
-                Log(state, problem);
-            if (now.Delay > 0 && m_Shown?.delay != now.Delay)
-                Debug.Log($"[Steam] The PC answers in {now.Delay} ms, {SteamNative.WorstDelay} at worst, over {(SteamNative.IsOnWifi ? "Wi-Fi" : "mobile data")}. HEVC: {(SteamNative.HasHevc ? "yes" : "no")}");
-            m_Shown = now;
-            Show(state, problem, pin, SteamNative.PcName, state == SteamState.Ready ? PcApp.Parse(SteamNative.Apps) : new List<PcApp>());
-            m_Speed.text = state == SteamState.Ready && m_Told == null ? SteamWords.Speed(now.Delay, SteamNative.WorstDelay) : "";
-        }
-
-        static void Log(SteamState state, SteamProblem problem)
-        {
-            if (state == SteamState.Failed)
-                Debug.LogWarning($"[Steam] Failed: {problem} ({SteamNative.Detail}), Tailscale {(SteamNative.TailscaleIsOn ? "on" : "off")}");
-            else if (state != SteamState.Off)
-                Debug.Log($"[Steam] {state}{(problem != SteamProblem.None ? $", {problem}" : "")}, Tailscale {(SteamNative.TailscaleIsOn ? "on" : "off")}");
-        }
-
-        void Show(SteamState state, SteamProblem problem, string pin, string pc, List<PcApp> apps)
-        {
-            m_Where.text = m_Address.IsSet ? m_Address.ToString() : "No address yet";
-            m_Line.text = m_Told ?? (!SteamNative.k_Available && !Application.isEditor ? "Steam only works on an iPhone."
-                : !m_IsReady && !Application.isEditor ? "This copy of the app was made without PC streaming in it."
-                : !m_Address.IsSet ? SteamWords.k_NoAddress
-                : SteamWords.For(state, problem, pin.Length > 0, pc));
-            // Spaced, so that it's read one digit at a time.
-            m_Pin.text = string.Join(" ", pin.ToCharArray());
-
-            m_Apps = apps;
-            // The words move up for the PIN and the list.
-            var isList = state == SteamState.Ready && m_Told == null;
-            m_Line.rectTransform.anchoredPosition = new Vector2(0f, pin.Length > 0 ? 66f : isList ? 92f : 0f);
-            for (var i = 0; i < m_Cells.Count; i++)
-            {
-                var has = isList && i < apps.Count;
-                m_Cells[i].gameObject.SetActive(has);
-                if (has)
-                    m_Cells[i].Text = apps[i].Title;
-            }
-            m_More.text = !isList ? "" : apps.Count == 0 ? "Nothing yet. Add something in Sunshine on the PC."
-                : apps.Count > m_Cells.Count ? $"and {apps.Count - m_Cells.Count} more" : "";
-
-            m_Connect.Interactable = m_IsReady && m_Address.IsSet && state is not (SteamState.Looking or SteamState.Pairing);
-            m_Pair.Interactable = m_IsReady && m_Address.IsSet && (state == SteamState.Pairing || SteamWords.CanPair(state, problem));
-            m_Pair.Text = state == SteamState.Pairing ? "Stop" : "Pair";
-            m_Pair.Icon = state == SteamState.Pairing ? "close" : "lock_open";
-            m_Forget.Interactable = m_IsReady && m_Address.IsSet;
         }
 
         void BuildPanel()
         {
             m_Panel = WorldUi.Panel("Steam Window", transform, WorldUi.WindowSize, M3Theme.k_PanelDistance);
-            m_Main = WorldUi.CreateGroup("Main", m_Panel);
-            var top = WorldUi.k_InnerHeight / 2f;
-            M3.Text("Title", m_Main, "Your gaming PC", M3Theme.Type.TitleLarge, new Vector2(0f, top - 30f), new Vector2(k_Words.x, 30f));
-            m_Where = M3.Text("Address", m_Main, "", M3Theme.Type.BodyMedium, new Vector2(0f, top - 56f), new Vector2(k_Words.x, 22f), M3Theme.OnSurfaceVariant);
-            m_Line = M3.Text("Words", m_Main, "", M3Theme.Type.BodyLarge, Vector2.zero, k_Words);
-            m_Pin = M3.Text("PIN", m_Main, "", M3Theme.Type.HeadlineSmall, new Vector2(0f, -36f), new Vector2(k_Words.x, 110f), M3Theme.Primary);
-            m_Pin.fontSize = 88f;
-            // Whole, whatever its size: cut short to fit, it would be a different number.
-            m_Pin.textWrappingMode = TextWrappingModes.NoWrap;
-            m_Pin.overflowMode = TextOverflowModes.Overflow;
-
-            for (var i = 0; i < k_Columns * k_Rows; i++)
-            {
-                var at = new Vector2((i % k_Columns - (k_Columns - 1) / 2f) * (k_CellWidth + k_CellGap), 34f - i / k_Columns * (k_CellHeight + k_CellGap));
-                var which = i;
-                var cell = M3.Button($"App {i + 1}", m_Main, "App", M3Button.Variant.Tonal, at, () => Open(which), "play_arrow", k_CellWidth);
-                cell.Label.textWrappingMode = TextWrappingModes.NoWrap;
-                cell.Label.overflowMode = TextOverflowModes.Ellipsis;
-                m_Cells.Add(cell);
-            }
-            m_More = M3.Text("More", m_Main, "", M3Theme.Type.BodyMedium, new Vector2(0f, -top + 50f), new Vector2(k_Words.x, 22f), M3Theme.OnSurfaceVariant);
-            m_Speed = M3.Text("Speed", m_Main, "", M3Theme.Type.BodyMedium, new Vector2(0f, -top + 24f), new Vector2(WorldUi.k_InnerWidth - 48f, 22f), M3Theme.OnSurface);
-
-            m_Typing = WorldUi.CreateGroup("Typing", m_Panel);
-            m_Keyboard = SearchKeyboard.ForEntry(m_Typing, "Your PC's address, such as 100.101.102.103", "Done");
-            m_Keyboard.Submitted += Typed;
-            m_Typing.gameObject.SetActive(false);
-
-            var bar = m_Buttons = M3.Group("Buttons", WorldUi.Bar("Bar", m_Panel, k_ToolbarHeight), Vector2.zero, new Vector2(WorldUi.k_InnerWidth, k_ToolbarHeight));
-            var places = new (string icon, string label, UnityEngine.Events.UnityAction pressed)[]
-            {
-                ("bolt", "Connect", Connect), ("lock_open", "Pair", PairOrStop), ("keyboard", "Address", Type), ("add", "Paste", Paste), ("delete", "Forget", Forget),
-            };
-            const float across = WorldUi.k_InnerWidth;
-            var width = across / places.Length;
-            M3Button Item(int i) => M3.ToolbarItem(places[i].label, bar, places[i].icon, places[i].label, new Vector2(-across / 2f + (i + 0.5f) * width, 0f), width, places[i].pressed);
-            m_Connect = Item(0);
-            m_Pair = Item(1);
-            Item(2);
-            Item(3);
-            m_Forget = Item(4);
-            BuildStream((RectTransform)bar.parent);
+            BuildStream(WorldUi.Bar("Bar", m_Panel, k_ToolbarHeight));
         }
 
         // ---------- what runs on the PC ----------
@@ -310,7 +138,16 @@ namespace CardboardXR.Demos.Steam
         const float k_PictureSeconds = 12f;
         // Where the numbers of SteamNative.Stats start again from 0: megabytes that are counted in 32 bits.
         const float k_StatsAgain = 4294.967f;
-        const int k_StatsCount = 13;
+        const int k_StatsCount = 18;
+        // Each change of quality starts the stream again, which also unplugs the PC's controller, so it waits for the last press of several (2027-01-01: seven in a row, and the PC refused).
+        const float k_ChangeSeconds = 1.5f;
+        // More than this share of the pictures lost, so many times in a row, is more than the connection carries.
+        const float k_CarrySeconds = 5f;
+        const float k_MostLost = 0.1f;
+        const int k_MostChoked = 3;
+        const string k_PadKey = "Steam.Pad";
+        // Long enough for a game to notice that its controller is gone.
+        const float k_UnpluggedSeconds = 1f;
         // The mouse: how far the head has to turn for it to move, as a share of the picture, and how far while pinching before it's a drag and not a click that wasn't quite still.
         const float k_Move = 0.0015f;
         const float k_Drag = 0.02f;
@@ -318,10 +155,9 @@ namespace CardboardXR.Demos.Steam
 
         CoreServices m_Core;
         SteamSound m_Sound;
-        RectTransform m_Buttons;
-        RectTransform m_StreamButtons;
         RawImage m_Picture;
         TMP_Text m_Words;
+        M3Button m_Again;
         M3Button m_QualityButton;
         M3Button m_Big;
         M3Button m_Theatre;
@@ -331,9 +167,20 @@ namespace CardboardXR.Demos.Steam
         bool m_HasPicture;
         float m_AskedAt;
         bool m_IsFull;
-        // What's open on the PC, or null.
+        // What was picked, or null.
         PcApp? m_App;
+        // It's over, and the window says why.
+        bool m_HasEnded;
+        // Until the PC has said that it's there.
+        bool m_Waits;
         int m_Quality;
+        // The same, or an easier one if the connection couldn't carry it.
+        int m_Carried;
+        // When to ask for another quality, or 0.
+        float m_ChangeAt;
+        readonly float[] m_LastCarried = new float[k_StatsCount];
+        float m_CarriedAt;
+        int m_Choked;
         bool m_Closing;
         bool m_IsOn;
         bool m_WasOn;
@@ -343,6 +190,11 @@ namespace CardboardXR.Demos.Steam
         float m_TryAt;
         XboxPad m_Pad;
         int m_PlayedFrame = -1;
+        SteamPad m_PadKind = SteamPad.Xbox;
+        M3Button m_PadButton;
+        // When the PC gets its controller back, or 0.
+        float m_PlugAt;
+        bool m_HasPlayed;
         float m_SteamUntil;
         bool m_Pressing;
         bool m_Dragging;
@@ -361,53 +213,45 @@ namespace CardboardXR.Demos.Steam
         bool m_IsTooHot;
         bool m_WasTooHot;
 
-        void Open(int which)
-        {
-            if (which >= m_Apps.Count || SteamNative.State != SteamState.Ready)
-                return;
-            m_App = m_Apps[which];
-            m_Tried = 0;
-            m_WasOn = m_IsTooHot = m_WasTooHot = false;
-            Debug.Log($"[Steam] Opening {(m_App.Value.IsDesktop ? "the desktop" : "an app")}");
-            ShowStream(true);
-            Begin();
-        }
-
         void Begin()
         {
-            m_TryAt = 0f;
-            m_IsOn = m_HasPicture = false;
+            SteamPc.IsPlaying = true;
+            m_TryAt = m_ChangeAt = m_PlugAt = 0f;
+            m_IsOn = m_HasPicture = m_HasPlayed = false;
+            m_Choked = 0;
             m_AskedAt = Time.unscaledTime;
             m_Pad = default;
             m_Pointed = -Vector2.one;
             var how = Quality;
             int.TryParse(m_App.Value.Id, out var id);
-            Say(m_IsTooHot ? "Your phone is very hot, so the picture is made lighter for now…" : m_WasOn ? "Reconnecting…" :
+            Say(m_IsTooHot ? "Your phone is very hot, so the picture is made lighter for now…" :
+                m_Carried != m_Quality ? $"Your connection can't carry {StreamQuality.At(m_Quality).Name}, so this is {how.Name} for now…" : m_WasOn ? "Reconnecting…" :
                 $"Opening {m_App.Value.Title} on your PC…" + (SteamNative.IsOnWifi ? "" : $"\nOn mobile data this takes about {how.GigabytesAnHour:F0} GB an hour."));
             SteamNative.Play(id, how.Width, how.Height, StreamQuality.k_PerSecond, how.Megabits * 1000);
             Debug.Log($"[Steam] Asked for {how.Name}");
         }
 
-        StreamQuality Quality => m_IsTooHot ? StreamQuality.Lightest : StreamQuality.At(m_Quality);
+        StreamQuality Quality => m_IsTooHot ? StreamQuality.Lightest : StreamQuality.At(m_Carried);
 
-        // Back to the list. It goes on running on the PC. told: why, or null if the user wanted to.
-        void Leave(string told)
+        // No longer shown. It goes on running on the PC.
+        void End(string why)
         {
-            m_App = null;
-            m_IsOn = false;
-            m_TryAt = 0f;
+            m_HasEnded = true;
+            m_IsOn = m_Waits = false;
+            m_TryAt = m_ChangeAt = 0f;
             m_Sound.On = false;
+            if (SteamPc.IsPlaying)
+                SteamNative.Leave();
+            SteamPc.IsPlaying = false;
             if (m_Core.Demos.IsFull(gameObject.scene))
                 m_Core.Demos.ToggleFull(m_Panel);
-            SteamNative.Leave();
             DropPicture();
-            ShowStream(false);
-            Connect();
-            m_Told = told;
-            Refresh(true);
+            Say(why);
+            m_Again.gameObject.SetActive(true);
         }
 
-        void Stream()
+        // Its size and the buttons for it.
+        void Follow()
         {
             var full = m_Core.Demos.IsFull(gameObject.scene);
             if (full != m_IsFull)
@@ -416,10 +260,20 @@ namespace CardboardXR.Demos.Steam
             var theatre = m_Core.Demos.IsTheatre(gameObject.scene);
             if (m_Theatre.Selected != theatre)
                 m_Theatre.Selected = theatre;
+        }
+
+        void Stream()
+        {
             if (m_TryAt > 0f)
             {
                 if (Time.unscaledTime >= m_TryAt)
                     Begin();
+                return;
+            }
+            if (m_ChangeAt > 0f && Time.unscaledTime >= m_ChangeAt)
+            {
+                m_Sound.On = false;
+                Begin();
                 return;
             }
             switch (SteamNative.Stream)
@@ -428,11 +282,13 @@ namespace CardboardXR.Demos.Steam
                     if (!m_IsOn)
                     {
                         m_IsOn = m_WasOn = true;
-                        m_OnSince = m_StatsAt = m_ShownAt = Time.unscaledTime;
+                        m_OnSince = m_StatsAt = m_ShownAt = m_CarriedAt = Time.unscaledTime;
                         Array.Clear(m_LastStats, 0, m_LastStats.Length);
                         Array.Clear(m_LastShown, 0, m_LastShown.Length);
+                        Array.Clear(m_LastCarried, 0, m_LastCarried.Length);
                         m_Sound.On = true;
-                        Debug.Log($"[Steam] Playing, over {(SteamNative.IsOnWifi ? "Wi-Fi" : "mobile data")}");
+                        SteamNative.Plug(m_PadKind);
+                        Debug.Log($"[Steam] Playing with the {m_PadKind} controller, over {(SteamNative.IsOnWifi ? "Wi-Fi" : "mobile data")}");
                     }
                     if (Time.unscaledTime - m_OnSince > k_FineSeconds)
                         m_Tried = 0;
@@ -443,6 +299,12 @@ namespace CardboardXR.Demos.Steam
                         Ended(SteamStreamProblem.NoVideo);
                         break;
                     }
+                    if (m_PlugAt > 0f && Time.unscaledTime >= m_PlugAt)
+                    {
+                        m_PlugAt = 0f;
+                        m_Pad = default;
+                        SteamNative.Plug(m_PadKind);
+                    }
                     MoveMouse();
                     // Nobody plays while a menu is open, or another window is in use. Nothing may stay held on the PC then.
                     if (m_PlayedFrame != Time.frameCount)
@@ -450,6 +312,7 @@ namespace CardboardXR.Demos.Steam
                     LogStats(false);
                     ShowNumbers();
                     Cool();
+                    Ease();
                     break;
                 case SteamStream.Ended:
                     Ended(SteamNative.StreamProblem);
@@ -464,7 +327,9 @@ namespace CardboardXR.Demos.Steam
             m_IsOn = false;
             if (!m_WasOn || !SteamWords.MayComeBack(problem) || m_Tried >= k_Tries)
             {
-                Leave(SteamWords.For(problem));
+                End(SteamWords.For(problem));
+                // So that the library knows by then what it has, and whether it still knows this phone.
+                SteamPc.Look();
                 return;
             }
             m_Tried++;
@@ -475,7 +340,7 @@ namespace CardboardXR.Demos.Steam
         // iOS cuts the connection soon after the app is out of sight, so it's ended properly, and taken up again after.
         void OnApplicationPause(bool paused)
         {
-            if (m_App == null || m_Closing)
+            if (!IsStreaming || m_Waits || m_Closing)
                 return;
             if (paused)
             {
@@ -554,8 +419,10 @@ namespace CardboardXR.Demos.Steam
             m_StatsAt = Time.unscaledTime;
             SteamNative.Stats(m_Stats);
             float Since(int i) => Grown(m_LastStats[i], m_Stats[i]);
-            Debug.Log($"[Steam] {Since(0) / seconds:F0} pictures a second came, {Since(1) / seconds:F0} read in {m_Stats[4]:F1} ms each, {Since(2) / seconds:F0} overtaken, {Since(3):F0} broken{(m_Stats[12] != 0f ? $" ({m_Stats[12]:F0})" : "")}; " +
-                      $"{m_Stats[5]:F0} ms there and back, give or take {m_Stats[6]:F0}; {8f * Since(7) / seconds:F1} Mb/s; packets {Since(8):F0} made good, {Since(9):F0} lost; {Since(10):F0} gaps in the sound");
+            var made = Since(16);
+            Debug.Log($"[Steam] {Since(0) / seconds:F0} pictures a second came, {Since(8) / seconds:F0} shown, {Since(9):F0} lost, {Since(2):F0} overtaken; late {Since(13):F0} times by the PC and {Since(14):F0} by the network; " +
+                      $"the PC took {(made > 0f ? 0.1f * Since(15) / made : 0f):F1} ms for each, reading it {m_Stats[4]:F1}, and it was kept for {m_Stats[17]:F0}; {Since(3):F0} broken{(m_Stats[12] != 0f ? $" ({m_Stats[12]:F0})" : "")}; " +
+                      $"{m_Stats[5]:F0} ms there and back, give or take {m_Stats[6]:F0}; {8f * Since(7) / seconds:F1} Mb/s; {Since(10):F0} gaps in the sound");
             Array.Copy(m_Stats, m_LastStats, m_Stats.Length);
         }
 
@@ -571,17 +438,44 @@ namespace CardboardXR.Demos.Steam
             m_ShownAt = Time.unscaledTime;
             SteamNative.Stats(m_Stats);
             float Since(int i) => Grown(m_LastShown[i], m_Stats[i]);
-            m_Numbers.text = NumbersOf(Since(1) / seconds, m_Stats[5], m_Stats[4], Since(9), 8f * Since(7) / seconds);
+            m_Numbers.text = NumbersOf(Since(8) / seconds, m_Stats[5], 8f * Since(7) / seconds, Since(13), Since(14), Since(9));
             Array.Copy(m_Stats, m_LastShown, m_Stats.Length);
         }
 
-        static string NumbersOf(float pictures, float delay, float read, float lost, float megabits) =>
-            $"{pictures:F0} fps   {delay:F0} ms delay   {read:F0} ms to read   {lost:F0} lost   {megabits:F1} Mb/s";
+        // Who was late tells where a stutter comes from: the game on the PC, or what's between them.
+        static string NumbersOf(float pictures, float delay, float megabits, float there, float here, float lost) =>
+            $"{pictures:F0} fps   {delay:F0} ms delay   {megabits:F1} Mb/s   late: PC {there:F0}, network {here:F0}   lost {lost:F0}";
+
+        // A connection that's asked for more than it carries loses most pictures in busy scenes: 11 to 30 a second were left of 60 at 30 Mb, where it carried 18 (2027-01-01).
+        // The next easier quality then, for this time only: it's asked for 30 Mb again when it's next opened.
+        void Ease()
+        {
+            if (Time.unscaledTime - m_CarriedAt < k_CarrySeconds)
+                return;
+            m_CarriedAt = Time.unscaledTime;
+            SteamNative.Stats(m_Stats);
+            var came = Grown(m_LastCarried[0], m_Stats[0]);
+            var lost = Grown(m_LastCarried[9], m_Stats[9]);
+            Array.Copy(m_Stats, m_LastCarried, m_Stats.Length);
+            m_Choked = IsChoked(came, lost) ? m_Choked + 1 : 0;
+            var easier = StreamQuality.Easier(m_Carried);
+            if (m_Choked < k_MostChoked || m_IsTooHot || m_ChangeAt > 0f || easier == m_Carried)
+                return;
+            LogStats(true);
+            m_Carried = easier;
+            m_QualityButton.Text = Quality.Name;
+            m_Sound.On = false;
+            Debug.LogWarning($"[Steam] The connection lost {lost:F0} of {came + lost:F0} pictures, so it's now {Quality.Name}");
+            Begin();
+        }
+
+        // Public, for testing.
+        public static bool IsChoked(float came, float lost) => lost > k_MostLost * (came + lost);
 
         // Only once iOS itself would slow the phone down, not before.
         void Cool()
         {
-            if (m_WasTooHot || !DeviceState.IsHot || StreamQuality.At(m_Quality).Height == StreamQuality.Lightest.Height)
+            if (m_WasTooHot || !DeviceState.IsHot || StreamQuality.At(m_Carried).Height == StreamQuality.Lightest.Height)
                 return;
             m_IsTooHot = m_WasTooHot = true;
             m_QualityButton.Text = Quality.Name;
@@ -608,6 +502,8 @@ namespace CardboardXR.Demos.Steam
             m_NumbersButton.Selected = m_ShowsNumbers;
         }
 
+        bool IsStreaming => m_App != null && !m_HasEnded;
+
         public bool IsPlaying => m_IsOn && !m_Closing && IsInUse;
 
         // Steam has a use for it, as an Xbox controller's View button.
@@ -618,12 +514,19 @@ namespace CardboardXR.Demos.Steam
         public void Play(PadButtons buttons, Vector2 left, Vector2 right)
         {
             m_PlayedFrame = Time.frameCount;
-            Send(new XboxPad(buttons, left, right, IsSteamHeld));
+            var pad = new XboxPad(buttons, left, right, IsSteamHeld);
+            if (!m_HasPlayed && !pad.Equals(default))
+            {
+                m_HasPlayed = true;
+                foreach (var one in Controllers.Pads)
+                    Debug.Log($"[Steam] Played with {one.Status}");
+            }
+            Send(pad);
         }
 
         void Send(XboxPad pad)
         {
-            if (pad.Equals(m_Pad))
+            if (m_PlugAt > 0f || pad.Equals(m_Pad))
                 return;
             m_Pad = pad;
             SteamNative.Pad(pad);
@@ -685,15 +588,33 @@ namespace CardboardXR.Demos.Steam
         {
             // From the one for a hot phone back to what was chosen.
             if (!m_IsTooHot)
-                m_Quality = StreamQuality.Next(m_Quality);
+                m_Quality = StreamQuality.Next(m_Carried);
+            m_Carried = m_Quality;
             m_IsTooHot = false;
+            m_Tried = 0;
             PlayerPrefs.SetInt(k_QualityKey, m_Quality);
             PlayerPrefs.Save();
             m_QualityButton.Text = StreamQuality.At(m_Quality).Name;
-            // The same once more, sent differently.
-            m_Sound.On = false;
-            Begin();
+            // The same once more, sent differently. One that's being tried again asks for it anyway.
+            if (m_TryAt <= 0f)
+                m_ChangeAt = Time.unscaledTime + k_ChangeSeconds;
         }
+
+        // Takes the PC's controller away and gives it one of the other kind. Some games only know one of them, and some only notice one that's plugged in while they run.
+        void ChangePad()
+        {
+            m_PadKind = m_PadKind == SteamPad.Xbox ? SteamPad.PlayStation : SteamPad.Xbox;
+            PlayerPrefs.SetInt(k_PadKey, (int)m_PadKind);
+            PlayerPrefs.Save();
+            m_PadButton.Text = PadName;
+            Debug.Log($"[Steam] The {m_PadKind} controller from now on");
+            if (!m_IsOn)
+                return;
+            SteamNative.Plug(SteamPad.None);
+            m_PlugAt = Time.unscaledTime + k_UnpluggedSeconds;
+        }
+
+        string PadName => m_PadKind == SteamPad.PlayStation ? "PS pad" : "Xbox pad";
 
         void BuildStream(RectTransform bar)
         {
@@ -706,37 +627,28 @@ namespace CardboardXR.Demos.Steam
             m_Picture.rectTransform.sizeDelta = new Vector2(WorldUi.k_InnerWidth, k_PictureHeight);
             m_Words = M3.Text("Stream Words", m_Picture.rectTransform, "", M3Theme.Type.TitleMedium, Vector2.zero, k_Words, Color.white);
 
-            m_StreamButtons = M3.Group("Stream Buttons", bar, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, k_ToolbarHeight));
+            m_Again = M3.Button("Again", m_Picture.rectTransform, "Try again", M3Button.Variant.Tonal, new Vector2(0f, -k_PictureHeight / 2f + 52f), Open, "refresh", 190f);
+            m_Again.gameObject.SetActive(false);
+
+            var buttons = M3.Group("Stream Buttons", bar, Vector2.zero, new Vector2(WorldUi.k_InnerWidth, k_ToolbarHeight));
             // Dark behind, to be read over any game.
-            m_NumbersBack = M3.Surface("Numbers Back", m_Picture.rectTransform, new Vector2(0f, k_PictureHeight / 2f - 20f), new Vector2(520f, 28f), new Color(0f, 0f, 0f, 0.7f), 14f).gameObject;
-            m_Numbers = M3.Text("Numbers", (RectTransform)m_NumbersBack.transform, "", M3Theme.Type.BodyMedium, Vector2.zero, new Vector2(500f, 24f), Color.white);
-            const float width = WorldUi.k_InnerWidth / 6f;
+            m_NumbersBack = M3.Surface("Numbers Back", m_Picture.rectTransform, new Vector2(0f, k_PictureHeight / 2f - 20f), new Vector2(600f, 28f), new Color(0f, 0f, 0f, 0.7f), 14f).gameObject;
+            m_Numbers = M3.Text("Numbers", (RectTransform)m_NumbersBack.transform, "", M3Theme.Type.BodyMedium, Vector2.zero, new Vector2(584f, 24f), Color.white);
+            const float width = WorldUi.k_InnerWidth / 7f;
+            m_PadKind = PlayerPrefs.GetInt(k_PadKey, (int)SteamPad.Xbox) == (int)SteamPad.PlayStation ? SteamPad.PlayStation : SteamPad.Xbox;
             M3Button Item(int i, string icon, string label, UnityEngine.Events.UnityAction pressed) =>
-                M3.ToolbarItem(label, m_StreamButtons, icon, label, new Vector2(-WorldUi.k_InnerWidth / 2f + (i + 0.5f) * width, 0f), width, pressed);
-            Item(0, "arrow_back", "Leave", () => Leave(null));
-            Item(1, "sports_esports", "Steam menu", PressSteam);
-            m_QualityButton = Item(2, "tune", StreamQuality.At(m_Quality).Name, ChangeQuality);
-            m_Big = Item(3, "fullscreen", "Big screen", () => m_Core.Demos.ToggleFull(m_Panel));
-            m_Theatre = Item(4, "movie", "Theatre", () => m_Core.Demos.ShowTheatre(m_Panel, !m_Core.Demos.IsTheatre(gameObject.scene)));
-            m_NumbersButton = Item(5, "speed", "Numbers", ToggleNumbers);
+                M3.ToolbarItem(label, buttons, icon, label, new Vector2(-WorldUi.k_InnerWidth / 2f + (i + 0.5f) * width, 0f), width, pressed);
+            // It stays open meanwhile. Closing the window ends it.
+            Item(0, "arrow_back", "Your PC", () => m_Core.Demos.ShowPage("steam"));
+            Item(1, "apps", "Steam menu", PressSteam);
+            m_PadButton = Item(2, "sports_esports", PadName, ChangePad);
+            m_QualityButton = Item(3, "tune", StreamQuality.At(m_Quality).Name, ChangeQuality);
+            m_Big = Item(4, "fullscreen", "Big screen", () => m_Core.Demos.ToggleFull(m_Panel));
+            m_Theatre = Item(5, "movie", "Theatre", () => m_Core.Demos.ShowTheatre(m_Panel, !m_Core.Demos.IsTheatre(gameObject.scene)));
+            m_NumbersButton = Item(6, "speed", "Numbers", ToggleNumbers);
             m_ShowsNumbers = PlayerPrefs.GetInt(k_NumbersKey, 0) != 0;
             ShowNumbersButton();
-            ShowStream(false);
-        }
-
-        // The window for the picture, or for the list.
-        void ShowStream(bool on)
-        {
-            m_Picture.gameObject.SetActive(on);
-            m_StreamButtons.gameObject.SetActive(on);
-            m_Buttons.gameObject.SetActive(!on);
-            m_Typing.gameObject.SetActive(false);
-            m_Main.gameObject.SetActive(!on);
-            m_QualityButton.Text = Quality.Name;
-            if (on)
-                LayOut(false);
-            else
-                m_Panel.sizeDelta = WorldUi.WindowSize;
+            LayOut(false);
         }
 
         // Full screen it has no edge.

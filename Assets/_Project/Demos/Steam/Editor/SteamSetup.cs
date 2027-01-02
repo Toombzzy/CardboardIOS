@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace ProjectBootstrap
 {
-    // Steam: only the demo itself, which makes its window.
+    // Steam: only the demo itself, which makes its window. What it opens is picked on its page in the app library (SteamHome).
     class SteamSetup : DemoSetup
     {
         public override string Name => "Steam";
@@ -18,6 +18,7 @@ namespace ProjectBootstrap
             Tagline = "Play from your gaming PC",
             Icon = "sports_esports",
             Tint = new Color(0.1f, 0.3f, 0.42f),
+            PlaysGames = true,
             Requirements = new DemoRequirements(),
         };
 
